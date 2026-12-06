@@ -1078,6 +1078,9 @@ pub fn run(sock: &str) -> std::io::Result<()> {
         "server_start",
         &json!({"version": env!("CARGO_PKG_VERSION"), "exe": std::env::current_exe().ok(), "pid": std::process::id()}),
     );
+    // restart は exec で同じ pid のまま入れ替わるので、前の版が回収しなかった子を引き継ぐ。何も起動しないうちに拾って回収する
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    start_reaper(sock);
     // hook.log はフックのシェルも直に足すので、起動時にも大きさを見る
     rotate_log(&std::path::Path::new(sock).with_file_name("hook.log"));
     #[cfg(unix)]
@@ -1322,6 +1325,67 @@ fn new_tab(
         });
     }
     Ok(id)
+}
+
+/// 子を回収する仕組み。子を起動した側が wait するのが基本で、これは取りこぼしを拾う。
+/// - 起動時: 既にいる子は前の版から引き継いだもの (restart は exec で同じ pid のまま) なので、終わっていれば全部回収する
+/// - 稼働中: REAP_GRACE より長くゾンビのままの子を回収する。起動した側の wait は終わった直後に回収するので、
+///   それを横取りしない (終了の状態を読めなくしない) よう、すぐには回収しない
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn start_reaper(sock: &str) {
+    let mut inherited = crate::sys::child_pids();
+    let found = inherited.len();
+    crate::sys::reap(&mut inherited);
+    if found > 0 {
+        log_event(
+            sock,
+            "reap",
+            &json!({"inherited": found, "running": inherited.len()}),
+        );
+    }
+    std::thread::spawn(move || {
+        let mut seen = std::collections::HashMap::new();
+        loop {
+            std::thread::sleep(REAP_EVERY);
+            // 引き継いだ子はほかに待つ者がいないので、終わったらすぐ回収する
+            crate::sys::reap(&mut inherited);
+            sweep(
+                crate::sys::child_pids(),
+                &mut seen,
+                std::time::Instant::now(),
+                REAP_GRACE,
+            );
+        }
+    });
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const REAP_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+/// 子を起動した側は wait か 0.1 秒おきの try_wait で待つので、これだけ残っていれば誰も待っていない
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const REAP_GRACE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// kids のうち grace より長くゾンビのものを回収し、回収した数を返す。seen はゾンビになったのを最初に見た時刻
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn sweep(
+    kids: Vec<crate::sys::Pid>,
+    seen: &mut std::collections::HashMap<crate::sys::Pid, std::time::Instant>,
+    now: std::time::Instant,
+    grace: std::time::Duration,
+) -> usize {
+    let zombies: Vec<crate::sys::Pid> = kids
+        .into_iter()
+        .filter(|&p| crate::sys::exited(p))
+        .collect();
+    // 回収された pid は使い回されうるので、ゾンビでなくなったものの時刻は捨てる
+    seen.retain(|p, _| zombies.contains(p));
+    let mut old: Vec<crate::sys::Pid> = zombies
+        .into_iter()
+        .filter(|p| now.duration_since(*seen.entry(*p).or_insert(now)) >= grace)
+        .collect();
+    let n = old.len();
+    crate::sys::reap(&mut old);
+    n - old.len()
 }
 
 /// 終わったタブを外して tab_closed を出す

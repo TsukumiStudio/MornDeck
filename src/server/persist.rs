@@ -166,7 +166,7 @@ pub(super) fn restart(s: &Shared, except: Option<u64>, exe: Option<std::path::Pa
     for t in &mut st.tabs {
         let _ = t.child.kill();
     }
-    // 止めたシェルをできるだけ回収してから入れ替える (exec しても子の親は同じ pid のままで、回収しないとゾンビで残る)
+    // 止めたシェルをできるだけ回収してから入れ替える (exec しても子の親は同じ pid のまま)。間に合わなかったものは新しい版が起動時に回収する (start_reaper)
     let deadline = std::time::Instant::now() + Duration::from_secs(1);
     for t in &mut st.tabs {
         while matches!(t.child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {

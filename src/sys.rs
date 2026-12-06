@@ -217,3 +217,68 @@ pub fn credential(filter: &str) -> Option<String> {
     unsafe { CredFree(list as *const _) };
     found.filter(|k| !k.is_empty())
 }
+
+/// 自分の子プロセスの pid (終わって回収待ちのものも含む)
+#[cfg(target_os = "macos")]
+pub fn child_pids() -> Vec<Pid> {
+    let me = std::process::id() as Pid;
+    // 子が増えても取りこぼさないよう、数を聞いてから余裕を持って取る
+    let n = unsafe { libc::proc_listchildpids(me, std::ptr::null_mut(), 0) };
+    let mut buf: Vec<Pid> = vec![0; n.max(0) as usize + 64];
+    let size = (buf.len() * std::mem::size_of::<Pid>()) as libc::c_int;
+    let got = unsafe { libc::proc_listchildpids(me, buf.as_mut_ptr().cast(), size) };
+    buf.truncate(got.max(0) as usize);
+    buf.retain(|p| *p > 0);
+    buf
+}
+
+#[cfg(target_os = "linux")]
+pub fn child_pids() -> Vec<Pid> {
+    let me = std::process::id().to_string();
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    dir.flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<Pid>().ok())
+        .filter(|pid| {
+            // stat の 4 つ目が親の pid。2 つ目のコマンド名は空白や括弧を含みうるので最後の ')' の後ろを読む
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| {
+                    let rest = s.rsplit_once(')')?.1.to_string();
+                    rest.split_whitespace().nth(1).map(|p| p == me)
+                })
+                .unwrap_or(false)
+        })
+        .collect()
+}
+
+/// 自分の子 pid が終わって回収待ち (ゾンビ) か。回収はしない (WNOWAIT)
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn exited(pid: Pid) -> bool {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+    if unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, flags) } != 0 {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    let got = info.si_pid;
+    #[cfg(target_os = "linux")]
+    let got = unsafe { info.si_pid() };
+    got == pid
+}
+
+/// pids のうち終わったものを回収して外す。まだ動いているものは残し、止めない。自分の子でなくなったものも外す
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn reap(pids: &mut Vec<Pid>) {
+    pids.retain(|&pid| {
+        loop {
+            match unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } {
+                0 => return true,
+                -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+                }
+                _ => return false,
+            }
+        }
+    });
+}

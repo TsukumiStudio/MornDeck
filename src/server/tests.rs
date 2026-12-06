@@ -3787,3 +3787,84 @@ fn removed_tab_shell_is_reaped_when_it_exits_later() {
     assert!(reaped, "shell {pid} was left as a zombie");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// 起動時に引き継いだ子は、終わったものだけ回収し、動いているものは止めずに残す
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn reap_takes_only_exited_children() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let done = std::process::Command::new("sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .unwrap();
+    let mut running = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let (dp, rp) = (done.id() as i32, running.id() as i32);
+    drop(done); // wait しない (前の版が回収しなかった子と同じ)
+    let kids = crate::sys::child_pids();
+    assert!(
+        kids.contains(&dp) && kids.contains(&rp),
+        "{dp} {rp} not in {kids:?}"
+    );
+    let mut pids = vec![dp, rp];
+    let reaped = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        crate::sys::reap(&mut pids);
+        !pids.contains(&dp)
+    });
+    assert!(reaped && gone(dp), "exited child {dp} was not reaped");
+    assert_eq!(pids, vec![rp]);
+    assert!(
+        !gone(rp) && running.try_wait().unwrap().is_none(),
+        "running child was touched"
+    );
+    let _ = running.kill();
+    let _ = running.wait();
+}
+
+/// 稼働中: 誰も wait しない子は、終わって grace を過ぎたら回収される。grace の間は回収せず (起動した側の wait に任せる)、
+/// 動いている子には触らない
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn sweep_reaps_unwaited_children_after_grace_only() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let grace = std::time::Duration::from_secs(30);
+    #[allow(clippy::zombie_processes)] // わざと wait しない子を作る
+    let mut done: Vec<i32> = (0..5)
+        .map(|_| {
+            let c = std::process::Command::new("sh")
+                .args(["-c", "exit 0"])
+                .spawn()
+                .unwrap();
+            c.id() as i32 // wait しないまま捨てる
+        })
+        .collect();
+    let mut running = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let rp = running.id() as i32;
+    let mut kids = done.clone();
+    kids.push(rp);
+    let all_exited = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        done.iter().all(|&p| crate::sys::exited(p))
+    });
+    assert!(all_exited, "children did not exit");
+    assert!(!crate::sys::exited(rp));
+    let mut seen = std::collections::HashMap::new();
+    let t0 = std::time::Instant::now();
+    assert_eq!(super::sweep(kids.clone(), &mut seen, t0, grace), 0);
+    assert!(done.iter().all(|&p| !gone(p)), "reaped before the grace");
+    assert_eq!(super::sweep(kids.clone(), &mut seen, t0 + grace, grace), 5);
+    done.retain(|&p| !gone(p));
+    assert!(done.is_empty(), "left as zombies: {done:?}");
+    assert!(
+        !gone(rp) && running.try_wait().unwrap().is_none(),
+        "running child was touched"
+    );
+    let _ = running.kill();
+    let _ = running.wait();
+}
