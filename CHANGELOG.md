@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.23
+
+### Fixed
+
+- The server no longer leaves finished processes behind as zombies. A tab's shell is collected even when it exits after the tab is gone, `mdeck restart` collects the shells it stops, the server collects any finished processes it inherits when it starts (including right after `mdeck restart`), and while it runs it collects any finished child that nothing has collected for 30 seconds. Updating with `mdeck restart` clears the zombies an older version left.
+
 ## 0.5.22
 
 ### Fixed
