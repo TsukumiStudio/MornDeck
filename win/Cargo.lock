@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "mdeck-win"
-version = "0.5.22"
+version = "0.5.23"
 dependencies = [
  "tauri-winrt-notification",
 ]
