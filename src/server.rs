@@ -1330,8 +1330,10 @@ fn remove_tab(s: &Shared, id: u32) {
     changed(s, &mut st);
     if let Some(i) = st.tabs.iter().position(|t| t.id == id) {
         let j = st.tab_json(i);
-        let mut t = st.tabs.remove(i);
-        let _ = t.child.try_wait();
+        let t = st.tabs.remove(i);
+        // 読み口が閉じた時点ではシェルがまだ終わっていないことがある。1 回の try_wait で済ませるとゾンビが残る
+        let mut child = t.child;
+        std::thread::spawn(move || child.wait());
         if st.active > i || st.active >= st.tabs.len() {
             st.active = st.active.saturating_sub(1);
         }

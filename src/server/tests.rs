@@ -3748,3 +3748,42 @@ fn webhooks_are_retried_on_connection_failures_and_5xx() {
     assert_ne!(super::event_id(), super::event_id());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// pid のプロセスが回収されて無くなったか。macOS の kill(pid, 0) はゾンビにも ESRCH を返すので ps で見る
+#[cfg(unix)]
+fn gone(pid: i32) -> bool {
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().is_empty()
+}
+
+/// タブを外した時点でシェルがまだ終わっていなくても、終わったら回収される (ゾンビで残らない)。
+/// 読み口が閉じてからシェルが終わるまでの間に外れることがあり、以前は 1 回の try_wait で済ませてゾンビを残していた
+#[cfg(unix)]
+#[test]
+fn removed_tab_shell_is_reaped_when_it_exits_later() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-reap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
+    let id = super::api(
+        &s,
+        &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}),
+    )
+    .unwrap()["tab"]["id"]
+        .as_u64()
+        .unwrap() as u32;
+    let pid = super::lock(&s).tab(id).unwrap().child.process_id().unwrap() as i32;
+    super::remove_tab(&s, id);
+    assert!(super::lock(&s).tab(id).is_none());
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    let reaped = (0..60).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        gone(pid)
+    });
+    assert!(reaped, "shell {pid} was left as a zombie");
+    let _ = std::fs::remove_dir_all(dir);
+}

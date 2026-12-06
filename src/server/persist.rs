@@ -166,6 +166,13 @@ pub(super) fn restart(s: &Shared, except: Option<u64>, exe: Option<std::path::Pa
     for t in &mut st.tabs {
         let _ = t.child.kill();
     }
+    // 止めたシェルをできるだけ回収してから入れ替える (exec しても子の親は同じ pid のままで、回収しないとゾンビで残る)
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    for t in &mut st.tabs {
+        while matches!(t.child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     let mut cmd = std::process::Command::new(exe.unwrap_or_else(server_exe));
     cmd.arg("server");
     exec_server(cmd)
