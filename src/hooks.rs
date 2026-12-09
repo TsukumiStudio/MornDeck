@@ -633,9 +633,16 @@ fn claude_bin() -> Option<PathBuf> {
             "/opt/homebrew/bin".into(),
             "/usr/local/bin".into(),
         ])
-        .map(|d| d.join("claude"))
+        .flat_map(|d| CLAUDE_NAMES.iter().map(move |n| d.join(n)))
         .find(|f| f.is_file())
 }
+
+/// Windows では、npm のフォルダに sh 用の拡張子の無い claude もあるが実行できない。
+/// 公式の入れ方の claude.exe と、npm の claude.cmd を探す
+#[cfg(windows)]
+const CLAUDE_NAMES: &[&str] = &["claude.exe", "claude.cmd"];
+#[cfg(not(windows))]
+const CLAUDE_NAMES: &[&str] = &["claude"];
 
 /// `claude plugin ...` を実行する。失敗したら出力の最初の行を返す
 /// deadline を過ぎたら止める (一連の操作全体の期限)
