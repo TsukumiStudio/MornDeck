@@ -47,11 +47,21 @@ C:\mdeck-native\mdeck.exe --version
 C:\mdeck-native\mdeck.exe hooks install
 ```
 
+codex と copilot を入れているなら、それぞれ下も実行します (`hooks install` だけでは claude の分しか入りません)。
+
+```powershell
+C:\mdeck-native\mdeck.exe hooks install codex
+```
+
+```powershell
+C:\mdeck-native\mdeck.exe hooks install copilot
+```
+
 ```powershell
 C:\mdeck-native\mdeck.exe doctor
 ```
 
-`doctor` の `hooks` の行が 3 つとも `installed` になれば入っています。5・6 のあとにもう一度実行し、`received` の行に数が出ればフックが届いています。
+`doctor` の `hooks` の行が、入れているエージェントの分だけ `installed` になれば入っています。codex は初回の起動でフックの確認画面 (`hooks need review`) を出すので、`t` で信頼してから頼みます。5・6 のあとにもう一度実行し、`received` の行に数が出ればフックが届いています。
 
 ### タブのフォルダ (11)
 
