@@ -10,8 +10,10 @@ WSL を使わずに Windows で直接動く `mdeck.exe` を、配る前に実機
 
 ## 入手
 
-1. GitHub の [Actions → Test](https://github.com/TsukumiStudio/MornDeck/actions/workflows/test.yml) で、main の一番新しい成功した実行を開く
-2. Artifacts から `mdeck-native-X64` (ARM の PC は `mdeck-native-ARM64`) を落とし、`mdeck.exe` を `C:\mdeck-native\` に置く
+1. [最新のリリース](https://github.com/TsukumiStudio/MornDeck/releases/latest)から `MornDeck-<版>-windows-x64.zip` (ARM の PC は `-arm64.zip`) を落とす
+2. 中の `mdeck.exe` を `C:\mdeck-native\` に置く
+
+リリース前の main を試すときは、[Actions → Test](https://github.com/TsukumiStudio/MornDeck/actions/workflows/test.yml) の一番新しい成功した実行の Artifacts から `mdeck-native-X64` (ARM は `mdeck-native-ARM64`) を落とします (署名なし)。
 
 以下のコマンドは PowerShell で、このフォルダの exe をフルパスで呼びます (WSL 版の `mdeck` と取り違えないため)。
 
@@ -35,6 +37,9 @@ C:\mdeck-native\mdeck.exe --version
 | 8 | サイドバーの下の使用量 | Claude と Copilot (入れていれば Codex も) に数字が出る |
 | 9 | 別の PowerShell で下の「起動し直し」を実行 | 数秒で画面がつながり直し、claude・codex のタブは同じ会話に戻る |
 | 10 | 画面の窓を閉じて、もう一度 `C:\mdeck-native\mdeck.exe` | タブが残っている (サーバーは裏で動き続ける) |
+| 11 | タブで `cd` してから、別の PowerShell で下の「タブのフォルダ」を実行 | そのタブの `cwd` が `cd` した先になっている |
+| 12 | 新しい版が出ているとき、F12 → Config → Install update | 新しいタブで zip を落として入れ替え、数秒で画面がつながり直す。`mdeck.exe --version` が新しい版 |
+| 13 | タブで `codex` を `cd` した先で起動して何か頼む | サイドバーの状態が working → done と変わる (フォルダで codex をタブに結び付けている) |
 
 ### フック (5・6 の前に)
 
@@ -47,6 +52,12 @@ C:\mdeck-native\mdeck.exe doctor
 ```
 
 `doctor` の `hooks` の行が 3 つとも `installed` になれば入っています。5・6 のあとにもう一度実行し、`received` の行に数が出ればフックが届いています。
+
+### タブのフォルダ (11)
+
+```powershell
+C:\mdeck-native\mdeck.exe tabs
+```
 
 ### 起動し直し (9)
 
@@ -77,5 +88,4 @@ Get-Content $env:USERPROFILE\.mdeck\events.log -Tail 50
 ## 分かっている制限
 
 - Copilot を npm で入れたもの (中身が node.exe) は、フックが届くまで Copilot のタブだと分かりません
-- 「Install update」は、入れ替え方を出すだけです (winget に載ってから自動にします)
 - Copilot の使用量のトークンは、資格情報マネージャーの `copilot-cli` で始まる名前のものを読みます。名前の付け方は推測なので、8 で Copilot に数字が出なければ教えてください

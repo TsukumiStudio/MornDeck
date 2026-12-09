@@ -4,7 +4,7 @@
 
 MornDeck は、ターミナルの中で動くタブ型のターミナルです。Claude Code・Codex CLI・GitHub Copilot CLI が作業中・入力待ち・完了のどれかをサイドバーに出します。端末を閉じてもタブは動き続けます。
 
-macOS 11 以降 (Apple Silicon / Intel)・Linux (x86_64 / aarch64)・Windows 10 (バージョン 2004 以降) と 11 (x64 / arm64) で動きます。Windows では本体が WSL 2 の中で動き、Windows 側から `mdeck.exe` で起動します。画面とメッセージは英語です。
+macOS 11 以降 (Apple Silicon / Intel)・Linux (x86_64 / aarch64)・Windows 10 (バージョン 1809 以降) と 11 (x64 / arm64) で動きます。画面とメッセージは英語です。
 
 ![MornDeck の画面](docs/screenshot.svg)
 
@@ -20,11 +20,10 @@ brew install --cask tsukumistudio/tap/morndeck
 
 ### Windows
 
-1. WSL 2 を入れます。管理者の PowerShell で `wsl --install` を実行して再起動します ([Microsoft の手順](https://learn.microsoft.com/ja-jp/windows/wsl/install))。
-2. [最新のリリース](https://github.com/TsukumiStudio/MornDeck/releases/latest)から `MornDeck-<版>-windows-x64.zip` (Arm なら `-arm64.zip`) を落として展開します。
-3. PowerShell か Windows Terminal で、展開したフォルダで `.\mdeck.exe` を実行します。初回は同じ版を WSL の中へ入れます。PATH を通す必要はありません。
+1. [最新のリリース](https://github.com/TsukumiStudio/MornDeck/releases/latest)から `MornDeck-<版>-windows-x64.zip` (Arm なら `-arm64.zip`) を落とし、使い続けるフォルダ (パスに空白の無いところ) に展開します。
+2. PowerShell か Windows Terminal で、展開したフォルダで `.\mdeck.exe` を実行します。PATH を通す必要はありません。
 
-claude・codex・copilot は WSL の中に入れてください。winget (`winget install TsukumiStudio.MornDeck`) は登録の審査中で、まだ使えません。
+タブでは PowerShell が動くので、claude・codex・copilot は Windows に入れてください。winget (`winget install TsukumiStudio.MornDeck`) は登録の審査中で、まだ使えません。
 
 ### Linux
 

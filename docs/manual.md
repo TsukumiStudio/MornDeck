@@ -12,15 +12,16 @@ The sidebar tells you when a new version is out. Update with "Check for updates"
 
 ## Windows
 
-`mdeck.exe` is signed (Azure Artifact Signing). winget is under review and does not work yet; once it is accepted, `winget install TsukumiStudio.MornDeck` will install it and add the `mdeck` command to PATH (in newly opened terminals).
+`mdeck.exe` runs natively and is signed (Azure Artifact Signing). winget is under review and does not work yet; once it is accepted, `winget install TsukumiStudio.MornDeck` will install it and add the `mdeck` command to PATH (in newly opened terminals).
 
-- It needs Windows 10 version 2004 (build 19041) or later, or Windows 11, on x64 or arm64, with WSL 2 and a Linux distribution.
-- MornDeck itself runs inside WSL, and so do the agents: install claude, codex and copilot in the Linux distribution, not in Windows.
-- Run `mdeck` from PowerShell or Windows Terminal, not from a WSL shell. The first time (and after each update) it downloads the matching Linux `mdeck` from the GitHub release into WSL (`~/.local/bin/mdeck`), checking it against the SHA-256 built into the signed `mdeck.exe`. Then it starts the server from Windows so that WSL keeps running and opens the screen. Closing the window keeps the tabs running in WSL.
-- MornDeck uses the default WSL distribution. Set `MDECK_WSL_DISTRO` to use another one. The distribution needs `curl` (for that download, webhooks, update checks and the usage gauge).
+- It needs Windows 10 version 1809 (build 17763) or later, or Windows 11, on x64 or arm64.
+- The tabs run PowerShell 7 (`pwsh`) if it is installed, otherwise Windows PowerShell. Set `SHELL` to use another shell. Install claude, codex and copilot in Windows.
+- Keep `mdeck.exe` in a folder with no spaces in its path, and put it there before you first run it: the hooks call it by that path. If you move it later, run `mdeck kill`, then `mdeck`, and press `Enter` on each row under "Hooks" in the settings.
+- MornDeck wraps the PowerShell prompt so that it reports the current folder (OSC 7); the prompt looks the same. MornDeck uses that folder to match codex to its tab and to reopen tabs where they were.
+- Closing the window keeps the tabs running; run `mdeck` again to come back to them.
 - Popups appear as Windows notifications from "MornDeck". There are no completion sounds on Windows.
-- Installed with winget: "Check for updates" runs `winget upgrade` in a new window. Close the MornDeck screens when it asks; it then reopens MornDeck, on the new version if winget has it.
-- Installed from the zip: close the MornDeck screens (`F12`, then Exit), replace `mdeck.exe` with the one from the [latest release](https://github.com/TsukumiStudio/MornDeck/releases/latest), and run it. It updates MornDeck inside WSL and restarts the server; the tabs and conversations stay.
+- "Check for updates" downloads the zip for your PC from the latest release in a new tab, moves the running `mdeck.exe` aside as `mdeck.old-<number>.exe` (removed on the next update), puts the new one in its place and restarts the server. The tabs come back and the agents resume their conversations, but the screen reconnects after a moment (Windows cannot swap a running server in place).
+- Until 0.5.23, `mdeck.exe` ran MornDeck inside WSL. The Windows version does not take over those tabs; run `mdeck kill` with the old `mdeck.exe` first if you want to stop them.
 
 ## Linux
 
@@ -29,7 +30,7 @@ Each release on GitHub (from 0.5.0) has `mdeck-<version>-linux-x86_64.tar.gz` an
 - `curl` is needed for webhooks, update checks and the usage gauge. Popups use `notify-send` (package `libnotify-bin` on Debian and Ubuntu); without it there are no popups. There are no completion sounds.
 - Put `mdeck` in its final place before you first run it: the hooks call it by that path. If you move it later, run `mdeck kill`, then `mdeck`, and press `Enter` on each row under "Hooks" in the settings.
 - To update, download the new tarball and run the same `install -D -m 755 …` command with it (plain `cp` fails with "Text file busy" while the server runs), then run `mdeck restart` (the tabs come back). The sidebar tells you when there is a new version.
-- On Windows, use the Windows version (see above). The tarball also works inside WSL, but the tabs stop when WSL shuts down.
+- On Windows, use the Windows version (see above). The tarball also works inside WSL, with the agents installed in WSL, but the tabs stop when WSL shuts down.
 - The Linux version is tested on Ubuntu (x86_64 and aarch64) in CI: the server, tabs, hooks, the API and restarts. Popups, the look in different terminals and desktops, and the agents on other distributions have not been checked on a real machine yet.
 
 ## Basic controls

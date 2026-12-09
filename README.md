@@ -4,7 +4,7 @@ English | [日本語](README.ja.md)
 
 MornDeck is a tabbed terminal that runs inside your terminal, with a sidebar that shows whether Claude Code, Codex CLI and GitHub Copilot CLI are working, waiting or done. Tabs keep running after you close the terminal.
 
-It runs on macOS 11 or later (Apple Silicon and Intel), on Linux (x86_64 and aarch64), and on Windows 10 (version 2004 or later) and 11 (x64 and arm64), where it runs inside WSL 2 and `mdeck.exe` starts it from Windows.
+It runs on macOS 11 or later (Apple Silicon and Intel), on Linux (x86_64 and aarch64), and on Windows 10 (version 1809 or later) and 11 (x64 and arm64).
 
 ![MornDeck screen](docs/screenshot.svg)
 
@@ -20,11 +20,10 @@ Use the tap name: other tools are also called `mdeck`.
 
 ### Windows
 
-1. Install WSL 2: run `wsl --install` in an administrator PowerShell and restart ([Microsoft's guide](https://learn.microsoft.com/windows/wsl/install)).
-2. Download `MornDeck-<version>-windows-x64.zip` (or `-arm64.zip`) from the [latest release](https://github.com/TsukumiStudio/MornDeck/releases/latest) and unzip it.
-3. In PowerShell or Windows Terminal, run `.\mdeck.exe` in that folder. The first run installs the same version into WSL. No PATH setup is needed.
+1. Download `MornDeck-<version>-windows-x64.zip` (or `-arm64.zip`) from the [latest release](https://github.com/TsukumiStudio/MornDeck/releases/latest) and unzip it into a folder you will keep, with no spaces in its path.
+2. In PowerShell or Windows Terminal, run `.\mdeck.exe` in that folder. No PATH setup is needed.
 
-Install claude, codex and copilot inside WSL. winget (`winget install TsukumiStudio.MornDeck`) is under review and does not work yet.
+The tabs run PowerShell, so install claude, codex and copilot in Windows. winget (`winget install TsukumiStudio.MornDeck`) is under review and does not work yet.
 
 ### Linux
 
