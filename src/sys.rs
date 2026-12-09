@@ -115,6 +115,26 @@ pub fn detach(cmd: &mut Command) {
     }
 }
 
+/// 切り離して起動する。Windows では、呼んだ側のジョブ (ssh のセッションなど) からも抜けて起動する。
+/// 抜けないと、ssh を切ったときにジョブごと止められる。抜けるのを許さないジョブなら、抜けずに起動する
+pub fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+    detach(cmd);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{
+            CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+        };
+        let flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        cmd.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB);
+        if let Ok(c) = cmd.spawn() {
+            return Ok(c);
+        }
+        cmd.creation_flags(flags);
+    }
+    cmd.spawn()
+}
+
 /// 呼んだ側の入出力 (mdeck tabs | … のパイプなど) を子に引き継がせない。引き継ぐとパイプが閉じず、呼んだ側が待ち続ける
 #[cfg(windows)]
 fn no_inherit_std_handles() {

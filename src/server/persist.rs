@@ -200,8 +200,7 @@ fn exec_server(mut cmd: std::process::Command) -> ! {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    crate::sys::detach(&mut cmd);
-    if let Err(e) = cmd.spawn() {
+    if let Err(e) = crate::sys::spawn_detached(&mut cmd) {
         eprintln!("restart: spawn: {e}");
     }
     std::process::exit(0);
