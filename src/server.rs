@@ -336,14 +336,14 @@ fn alert(st: &State, i: usize) {
 /// 通知は MornDeck.app の名前で出す (crate::notify)
 #[cfg(target_os = "macos")]
 const POPUP_FIX: &str = "System Settings → Notifications → MornDeck";
-/// WSL の中では Windows 側の mdeck.exe がトーストを出す。Linux 単体では notify-send
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 fn popup_fix() -> &'static str {
-    if std::env::var_os("MDECK_WIN_EXE").is_some() {
-        "Windows Settings → System → Notifications → MornDeck"
-    } else {
-        "install notify-send (libnotify-bin) and run a desktop notification service"
-    }
+    "Windows Settings → System → Notifications → MornDeck"
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn popup_fix() -> &'static str {
+    "install notify-send (libnotify-bin) and run a desktop notification service"
 }
 
 #[cfg(target_os = "macos")]
@@ -795,10 +795,9 @@ const RELEASES_URL: &str = "https://github.com/TsukumiStudio/MornDeck/releases/l
 #[cfg(target_os = "macos")]
 const UPGRADE_CMD: &str = r#"brew update --quiet; HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_ASK=1 brew upgrade --cask morndeck && mdeck --version && mdeck api "{\"cmd\":\"restart\",\"except\":$MDECK_TAB}""#;
 
-// WSL の中では、Windows 側の mdeck.exe が winget で更新する (新しい窓で続け、WSL の中の本体の入れ替えとサーバーの起動し直しもする)。
-// Linux 単体 (tar.gz で入れたもの) では、入れ替え方を案内する。タブのシェルが fish などでも動くよう、sh に渡す
+// Linux (tar.gz で入れたもの) では、入れ替え方を案内する。タブのシェルが fish などでも動くよう、sh に渡す
 #[cfg(all(unix, not(target_os = "macos")))]
-const UPGRADE_CMD: &str = r#"sh -c 'if [ -n "$MDECK_WIN_EXE" ]; then "$MDECK_WIN_EXE" update; else echo "Download the new mdeck-<version>-linux-$(uname -m).tar.gz from https://github.com/TsukumiStudio/MornDeck/releases/latest, install the mdeck inside it over the current one with: install -m 755 <folder>/mdeck \"$(command -v mdeck)\" (cp fails while the server runs), then run: mdeck restart"; fi'"#;
+const UPGRADE_CMD: &str = r#"sh -c 'echo "Download the new mdeck-<version>-linux-$(uname -m).tar.gz from https://github.com/TsukumiStudio/MornDeck/releases/latest, install the mdeck inside it over the current one with: install -m 755 <folder>/mdeck \"$(command -v mdeck)\" (cp fails while the server runs), then run: mdeck restart"'"#;
 
 // ネイティブの Windows 版 (タブのシェルは PowerShell)。動いている exe は上書きできないが名前は変えられるので、
 // リリースの zip を落として開き、動いている exe を mdeck.old-*.exe へ退けてから新しいものを置き、新しい版でサーバーを起動し直す。
