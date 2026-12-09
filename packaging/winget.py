@@ -8,8 +8,8 @@ ID = "TsukumiStudio.MornDeck"
 PUBLISHER = "TSUKUMI STUDIO"
 REPO = "https://github.com/TsukumiStudio/MornDeck"
 MANIFEST_VERSION = "1.12.0"
-# WSL 2 と wsl --install が使える Windows 10 2004
-MIN_OS = "10.0.19041.0"
+# タブに使う ConPTY が入った Windows 10 1809 (AF_UNIX のソケットは 1803 から)
+MIN_OS = "10.0.17763.0"
 
 
 def sha256(path):
@@ -43,8 +43,8 @@ PackageName: MornDeck
 PackageUrl: {REPO}
 License: Unlicense
 LicenseUrl: {REPO}/blob/main/LICENSE
-ShortDescription: Terminal multiplexer for AI coding agents, running in WSL
-Description: MornDeck runs Claude Code, Codex CLI and GitHub Copilot CLI in tabs inside WSL, with a sidebar that shows whether each agent is working, waiting or done. Requires WSL 2 with a Linux distribution; on first run mdeck.exe downloads the matching Linux build from the GitHub release into WSL.
+ShortDescription: Terminal multiplexer for AI coding agents
+Description: MornDeck runs Claude Code, Codex CLI and GitHub Copilot CLI in PowerShell tabs, with a sidebar that shows whether each agent is working, waiting or done. Tabs keep running in the background when the window closes.
 Moniker: mdeck
 Tags:
 - ai
@@ -52,7 +52,6 @@ Tags:
 - codex
 - terminal
 - tui
-- wsl
 ReleaseNotesUrl: {REPO}/releases/tag/v{version}
 ManifestType: defaultLocale
 ManifestVersion: {MANIFEST_VERSION}

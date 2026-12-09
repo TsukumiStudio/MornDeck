@@ -14,9 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: THIRD_PARTY_LICENSES is up to date
-        run: python3 packaging/licenses.py --check && python3 packaging/licenses.py --win --check
-      - name: mdeck and mdeck-win have the same version
-        run: test "$(cargo pkgid | sed 's/.*[#@]//')" = "$(cd win && cargo pkgid | sed 's/.*[#@]//')"
+        run: python3 packaging/licenses.py --check
       - name: cargo fmt
         run: cargo fmt --check
       - name: cargo clippy
@@ -30,7 +28,7 @@ jobs:
       - name: end-to-end (server, hooks, send, restart)
         run: cargo build --locked && ci/e2e.sh target/debug/mdeck
 
-  # WSL の中で動かす Linux 版
+  # Linux 版
   linux:
     strategy:
       fail-fast: false
@@ -47,7 +45,7 @@ jobs:
           cargo test --locked 2>&1 | tee test.log || { grep -E 'panicked|^    [a-z:_]+$' test.log | head -20 | sed 's/^/::error::/'; exit 1; }
       - name: end-to-end (server, hooks, send, restart)
         run: cargo build --locked && ci/e2e.sh target/debug/mdeck
-      # Windows の zip に入れるのは musl の静的ビルド。リリースのときに初めて壊れないよう、ここでも作って通しで確かめる
+      # Linux 版で配るのは musl の静的ビルド。リリースのときに初めて壊れないよう、ここでも作って通しで確かめる
       - name: end-to-end with the static (musl) build
         run: |
           set -euo pipefail
@@ -78,24 +76,3 @@ jobs:
           name: mdeck-native-${{ runner.arch }}
           path: target/debug/mdeck.exe
           retention-days: 14
-
-  # Windows 側の mdeck.exe (win/)。WSL の中の本体を起動する
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: win
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: cargo fmt
-        run: cargo fmt --check
-      - name: cargo clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: cargo test
-        run: cargo test --locked
-      - name: mdeck.exe runs
-        run: cargo run --locked -- --version
