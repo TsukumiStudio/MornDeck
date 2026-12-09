@@ -94,7 +94,11 @@ fn main() {
         },
         Some("hooks") => match args.get(1).map(String::as_str) {
             // 既定 (プラグイン。だめなら settings.json に入れて理由を出す)
-            Some("install") => hooks::install_claude().map(|m| println!("{m}")).map_err(std::io::Error::other),
+            Some("install") => match args.get(2).map(String::as_str) {
+                None | Some("claude") => hooks::install_claude().map(|m| println!("{m}")).map_err(std::io::Error::other),
+                Some(a @ ("codex" | "copilot")) => install_hooks(a),
+                Some(a) => Err(std::io::Error::other(format!("unknown agent: {a} (claude, codex or copilot)"))),
+            },
             Some("plugin") => hooks::choose_settings(false)
                 .and_then(|_| hooks::install_plugin())
                 .map(|_| println!("installed the claude hooks as a plugin. Running claude sessions report again after a restart (mdeck restart restarts every tab) or /reload-plugins"))
@@ -203,6 +207,7 @@ usage: mdeck [command]
   wait <tab> [secs]   wait until the agent in a tab replies or asks (default 1800 s)
   mcp           run as a stdio MCP server
   hooks install install the claude hooks: as a Claude Code plugin, or in settings.json if the plugin cannot be installed
+  hooks install codex|copilot   install the hooks of that agent (the same as Enter on its row under Hooks in the settings)
   hooks plugin  install the claude hooks as a Claude Code plugin (the default)
   hooks settings      use settings.json for the claude hooks instead of the plugin
   mcp install   register the MCP server with claude, codex and copilot (mcp uninstall removes it)
@@ -515,8 +520,7 @@ fn connect(sock: &str) -> std::io::Result<UnixStream> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log);
-    sys::detach(&mut cmd);
-    cmd.spawn()?;
+    sys::spawn_detached(&mut cmd)?;
     for _ in 0..50 {
         std::thread::sleep(Duration::from_millis(50));
         if let Ok(c) = UnixStream::connect(sock) {
@@ -715,6 +719,25 @@ fn api(sock: &str, req: &str) -> std::io::Result<()> {
 /// fork した子は CLOEXEC が付く前のソケットを引き継ぐことがあるので、ソケットを作るテストと子を起動するテストを並べない。
 #[cfg(test)]
 pub static FORK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// codex と copilot のフックを入れ、入ったかを確かめる (エージェントが無ければ何も書かない)
+fn install_hooks(agent: &str) -> std::io::Result<()> {
+    hooks::install(agent).map_err(std::io::Error::other)?;
+    match hooks::status().into_iter().find(|(a, _)| *a == agent) {
+        Some((_, hooks::Status::Current)) => {
+            println!(
+                "installed the {agent} hooks. Running {agent} sessions load them after a restart (mdeck restart restarts every tab)"
+            );
+            Ok(())
+        }
+        Some((_, hooks::Status::NoAgent)) => {
+            Err(std::io::Error::other(format!("{agent} is not installed")))
+        }
+        _ => Err(std::io::Error::other(format!(
+            "the {agent} hooks did not install; see mdeck doctor"
+        ))),
+    }
+}
 
 /// つながらなければ None (connect と違ってサーバーを起動しない)
 fn running_version(sock: &str) -> Option<String> {
