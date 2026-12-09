@@ -1360,7 +1360,7 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             log_event(&st.sock, "ui", &json!({"update": m.update}));
             // 進み具合と失敗が見えるよう、更新は新しいタブで走らせる
             drop(st);
-            let _ = new_tab(s, None, Some(UPGRADE_CMD), None, true, None, false);
+            let _ = new_tab(s, None, Some(&upgrade_cmd()), None, true, None, false);
             return 1;
         }
         (b'\r', Row::Update) => {

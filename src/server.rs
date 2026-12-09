@@ -801,10 +801,28 @@ const UPGRADE_CMD: &str = r#"brew update --quiet; HOMEBREW_NO_AUTO_UPDATE=1 HOME
 const UPGRADE_CMD: &str = r#"sh -c 'if [ -n "$MDECK_WIN_EXE" ]; then "$MDECK_WIN_EXE" update; else echo "Download the new mdeck-<version>-linux-$(uname -m).tar.gz from https://github.com/TsukumiStudio/MornDeck/releases/latest, install the mdeck inside it over the current one with: install -m 755 <folder>/mdeck \"$(command -v mdeck)\" (cp fails while the server runs), then run: mdeck restart"; fi'"#;
 
 // ネイティブの Windows 版 (タブのシェルは PowerShell)。動いている exe は上書きできないが名前は変えられるので、
-// 退けてから新しいものを置き、新しい版でサーバーを起動し直す
-// ponytail: 案内だけ。winget の登録が通ったら winget upgrade で自動にする
+// リリースの zip を落として開き、動いている exe を mdeck.old-*.exe へ退けてから新しいものを置き、新しい版でサーバーを起動し直す。
+// 前回退けた exe は、そのサーバーが止まっていれば消せるので消す。Windows PowerShell 5.1 でも動く書き方にする
+#[cfg(any(windows, test))]
+const UPGRADE_PS: &str = r#"$ErrorActionPreference = 'Stop'; $exe = '{EXE}'; $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; $rel = Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/TsukumiStudio/MornDeck/releases/latest; $asset = $rel.assets | Where-Object { $_.name -like "MornDeck-*-windows-$arch.zip" } | Select-Object -First 1; if (-not $asset) { throw "no Windows $arch zip in $($rel.tag_name)" }; $tmp = Join-Path $env:TEMP "mdeck-update-$PID"; New-Item -ItemType Directory -Force $tmp | Out-Null; Write-Host "Downloading $($asset.name)"; Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile "$tmp\m.zip"; Expand-Archive -Force "$tmp\m.zip" "$tmp\x"; & "$tmp\x\mdeck.exe" --version; if ($LASTEXITCODE) { throw 'the downloaded mdeck.exe does not run' }; $dir = Split-Path $exe; Get-ChildItem $dir -Filter 'mdeck.old-*.exe' | Remove-Item -ErrorAction SilentlyContinue; Rename-Item $exe "mdeck.old-$PID.exe"; Copy-Item "$tmp\x\mdeck.exe" $exe; Remove-Item -Recurse -Force $tmp; & $exe --version; & $exe api ('{"cmd":"restart","except":' + $env:MDECK_TAB + '}')"#;
+
+/// Config の「Install update」で、新しいタブに打ち込む更新のコマンド
+#[cfg(not(windows))]
+fn upgrade_cmd() -> String {
+    UPGRADE_CMD.into()
+}
+
 #[cfg(windows)]
-const UPGRADE_CMD: &str = r#"Write-Host 'Download MornDeck-<version>-windows-x64.zip (arm64 on ARM) from https://github.com/TsukumiStudio/MornDeck/releases/latest. Then rename the running mdeck.exe (Rename-Item (Get-Command mdeck).Source mdeck.old.exe), put the new mdeck.exe in its place, and run: mdeck restart'"#;
+fn upgrade_cmd() -> String {
+    let exe = std::env::current_exe().unwrap_or_else(|_| persist::server_exe());
+    upgrade_ps(&exe.to_string_lossy())
+}
+
+/// exe のパスは PowerShell の '…' に入れる (' は 2 つ重ねる)
+#[cfg(any(windows, test))]
+fn upgrade_ps(exe: &str) -> String {
+    UPGRADE_PS.replace("{EXE}", &exe.replace('\'', "''"))
+}
 
 /// フックの行。「フック」の見出しの下に 1 段下げて並べる
 fn hook_item(hooks: &[(&str, hooks::Status)], i: usize) -> (String, String) {

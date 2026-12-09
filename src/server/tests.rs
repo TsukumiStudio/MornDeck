@@ -3913,3 +3913,62 @@ fn powershell_gets_the_osc7_prompt_hook() {
     assert!(!super::is_powershell("cmd.exe"));
     assert!(!super::is_powershell("/bin/zsh"));
 }
+
+/// 更新のコマンドに exe のパスを入れる。' を含むパスでも PowerShell の文字列が閉じない
+#[test]
+fn windows_upgrade_command_quotes_the_exe_path() {
+    let c = super::upgrade_ps(r"C:\Users\o'brien\mdeck\mdeck.exe");
+    assert!(
+        c.contains(r"$exe = 'C:\Users\o''brien\mdeck\mdeck.exe';"),
+        "{c}"
+    );
+    assert!(!c.contains("{EXE}"));
+}
+
+/// Windows の PowerShell が、タブに渡すコマンドと更新のコマンドを構文の誤り無く読める
+#[cfg(windows)]
+#[test]
+fn powershell_parses_the_commands_mdeck_types() {
+    for script in [
+        super::PWSH_OSC7.to_string(),
+        super::upgrade_ps(r"C:\x\mdeck.exe"),
+    ] {
+        let out = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($env:MDECK_TEST_PS, [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.Message }; exit 1 }",
+            ])
+            .env("MDECK_TEST_PS", &script)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}\n{script}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
+}
+
+/// 包んだプロンプトが、今のフォルダを OSC 7 で知らせ、元のプロンプトも出す
+#[cfg(windows)]
+#[test]
+fn powershell_prompt_reports_the_folder_with_osc7() {
+    let dir = std::env::temp_dir();
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command"])
+        .arg(format!("{}; prompt", super::PWSH_OSC7))
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut tail = Vec::new();
+    let got = super::scan_osc7(&mut tail, &out.stdout).expect(&text);
+    // テンプのパスは短い名前 (RUNNER~1) のことがあるので、両方を正規化して比べる
+    assert_eq!(
+        std::fs::canonicalize(&got).unwrap(),
+        std::fs::canonicalize(&dir).unwrap(),
+        "{got}"
+    );
+    assert!(text.contains("PS "), "the original prompt is gone: {text}");
+}
