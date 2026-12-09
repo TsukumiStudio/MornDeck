@@ -2,6 +2,23 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.24
+
+### Changed
+
+- The Windows zip now holds a `mdeck.exe` that runs natively on Windows 10 1809 or later (x64 and arm64); WSL is no longer needed. Tabs run PowerShell 7 (`pwsh`) if installed, otherwise Windows PowerShell; set `MDECK_SHELL` to use another shell. A tab's folder follows `cd` (PowerShell reports it through its prompt). Tabs of the old WSL-based version are not carried over.
+- On Windows, Install update downloads the release zip, swaps `mdeck.exe` and restarts the server by itself.
+- The release no longer ships a separate Linux build for WSL.
+
+### Added
+
+- `mdeck hooks install codex` and `mdeck hooks install copilot` install that agent's hooks from the command line.
+
+### Fixed
+
+- On Windows, a server started from an ssh session keeps running after ssh disconnects, and the ssh session ends normally.
+- On Windows, `mdeck hooks install` installs the Claude Code plugin with `claude.exe` or npm's `claude.cmd` instead of falling back to settings.json.
+
 ## 0.5.23
 
 ### Fixed
