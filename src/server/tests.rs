@@ -3972,3 +3972,18 @@ fn powershell_prompt_reports_the_folder_with_osc7() {
     );
     assert!(text.contains("PS "), "the original prompt is gone: {text}");
 }
+
+/// Windows のコマンドラインの引数の囲み方 (CommandLineToArgvW と同じ読み方で戻る形)
+#[test]
+fn windows_command_line_quoting() {
+    use crate::sys::quote_arg;
+    assert_eq!(quote_arg("server"), "server");
+    assert_eq!(
+        quote_arg(r"C:\Program Files\mdeck.exe"),
+        r#""C:\Program Files\mdeck.exe""#
+    );
+    assert_eq!(quote_arg(""), r#""""#);
+    assert_eq!(quote_arg(r#"a"b"#), r#""a\"b""#);
+    assert_eq!(quote_arg(r#"a\"b"#), r#""a\\\"b""#);
+    assert_eq!(quote_arg(r"C:\dir with space\"), r#""C:\dir with space\\""#);
+}

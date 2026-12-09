@@ -94,9 +94,10 @@ pub fn is_executable(path: &Path) -> bool {
     m.is_ok_and(|m| m.is_file())
 }
 
-/// 起動した端末や ssh セッション (Windows は窓) が閉じても巻き添えで終了しないよう切り離す
-pub fn detach(cmd: &mut Command) {
-    #[cfg(unix)]
+/// 起動した端末や ssh セッションが閉じても巻き添えで終了しないよう切り離す
+#[cfg(unix)]
+fn detach(cmd: &mut Command) {
+    // SAFETY: fork の後に呼ぶのは setsid だけ
     unsafe {
         use std::os::unix::process::CommandExt;
         cmd.pre_exec(|| {
@@ -104,55 +105,110 @@ pub fn detach(cmd: &mut Command) {
             Ok(())
         });
     }
-    // 見えないコンソールを持たせる (DETACHED_PROCESS だとコンソールが無く、
-    // そこから起動するものがそのたびに窓を出しうる)。画面の窓を閉じても別のコンソールなので残る
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
-        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-        no_inherit_std_handles();
-    }
 }
 
-/// 切り離して起動する。Windows では、呼んだ側のジョブ (ssh のセッションなど) からも抜けて起動する。
-/// 抜けないと、ssh を切ったときにジョブごと止められる。抜けるのを許さないジョブなら、抜けずに起動する
-pub fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
+/// 切り離して起動する (サーバー)。待たない
+#[cfg(unix)]
+pub fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
     detach(cmd);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        use windows_sys::Win32::System::Threading::{
-            CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
-        };
-        let flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
-        cmd.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB);
-        if let Ok(c) = cmd.spawn() {
-            return Ok(c);
-        }
-        cmd.creation_flags(flags);
-    }
-    cmd.spawn()
+    cmd.spawn().map(drop)
 }
 
-/// 呼んだ側の入出力 (mdeck tabs | … のパイプなど) を子に引き継がせない。引き継ぐとパイプが閉じず、呼んだ側が待ち続ける
+/// Windows では、見えないコンソールを持たせ (DETACHED_PROCESS だとコンソールが無く、そこから起動するものがそのたびに窓を出しうる)、
+/// ハンドルを 1 つも引き継がせず、呼んだ側のジョブ (ssh のセッションなど) からも抜けて起動する。
+/// std の spawn は継承できるハンドルを全部渡すので、ssh の通信のパイプがサーバーに残り、ssh が終わらなくなる。
+/// ジョブから抜けないと、ssh を切ったときにジョブごと止められる。抜けるのを許さないジョブなら抜けずに起動する。
+/// 標準入出力は渡せないので、子は見えないコンソールに書く (サーバーの記録は events.log)
 #[cfg(windows)]
-fn no_inherit_std_handles() {
-    use windows_sys::Win32::Foundation::{
-        HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation,
+pub fn spawn_detached(cmd: &mut Command) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
+        CREATE_UNICODE_ENVIRONMENT, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
     };
-    use windows_sys::Win32::System::Console::{
-        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-    };
-    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        // SAFETY: 引数は決まった値。無効なハンドルには触らない
+    let mut line: Vec<u16> = std::iter::once(cmd.get_program())
+        .chain(cmd.get_args())
+        .map(|a| quote_arg(&a.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // 今の環境に cmd.env の分を重ねる
+    let mut env: std::collections::BTreeMap<std::ffi::OsString, std::ffi::OsString> =
+        std::env::vars_os().collect();
+    for (k, v) in cmd.get_envs() {
+        match v {
+            Some(v) => env.insert(k.to_os_string(), v.to_os_string()),
+            None => env.remove(k),
+        };
+    }
+    let mut block: Vec<u16> = Vec::new();
+    for (k, v) in &env {
+        block.extend(
+            k.encode_wide()
+                .chain([b'=' as u16])
+                .chain(v.encode_wide())
+                .chain([0]),
+        );
+    }
+    block.push(0);
+    let cwd: Option<Vec<u16>> = cmd
+        .get_current_dir()
+        .map(|d| d.as_os_str().encode_wide().chain([0]).collect());
+    let base = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT;
+    for flags in [base | CREATE_BREAKAWAY_FROM_JOB, base] {
+        // SAFETY: 構造体は大きさを入れてから渡す。文字列と環境は NUL で終わり、呼び出しの間生きている
         unsafe {
-            let h = GetStdHandle(which);
-            if !h.is_null() && h != INVALID_HANDLE_VALUE {
-                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            let mut si: STARTUPINFOW = std::mem::zeroed();
+            si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+            let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
+            let ok = CreateProcessW(
+                std::ptr::null(),
+                line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                flags,
+                block.as_ptr().cast(),
+                cwd.as_ref().map_or(std::ptr::null(), |c| c.as_ptr()),
+                &si,
+                &mut pi,
+            );
+            if ok != 0 {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+                return Ok(());
             }
         }
     }
+    Err(std::io::Error::last_os_error())
+}
+
+/// Windows のコマンドラインの 1 つの引数 (MSVC の読み方: " の前の \ は 2 倍にし、" は \" にする)
+#[cfg(any(windows, test))]
+pub fn quote_arg(a: &str) -> String {
+    if !a.is_empty() && !a.contains([' ', '\t', '"']) {
+        return a.to_string();
+    }
+    let mut out = String::from('"');
+    let mut slashes = 0;
+    for c in a.chars() {
+        match c {
+            '\\' => slashes += 1,
+            // 前の \ はもう書いたので、同じ数と " の分の \ を足す
+            '"' => {
+                out.push_str(&"\\".repeat(slashes + 1));
+                slashes = 0;
+            }
+            _ => slashes = 0,
+        }
+        out.push(c);
+    }
+    out.push_str(&"\\".repeat(slashes));
+    out.push('"');
+    out
 }
 
 /// Windows のプロセス一覧 (pid, 親の pid, 実行ファイル名)
