@@ -358,6 +358,12 @@ const DEFAULT_SHELL: &str = "/bin/sh";
 #[cfg(windows)]
 const DEFAULT_SHELL: &str = "powershell.exe";
 
+/// タブのシェルを決める環境変数。Windows の SHELL は決まりが無く、OpenSSH は ssh のセッションに cmd.exe を入れるので見ない
+#[cfg(windows)]
+const SHELL_ENV: &str = "MDECK_SHELL";
+#[cfg(not(windows))]
+const SHELL_ENV: &str = "SHELL";
+
 /// SHELL が無いときのシェル。Windows は PowerShell 7 (pwsh) が入っていればそちら
 fn default_shell() -> String {
     #[cfg(windows)]
@@ -1328,7 +1334,7 @@ fn new_tab(
             pixel_height: 0,
         })
         .map_err(|e| e.to_string())?;
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| default_shell());
+    let shell = std::env::var(SHELL_ENV).unwrap_or_else(|_| default_shell());
     let mut cmd = CommandBuilder::new(&shell);
     // ログインシェル (~/.profile の PATH など)。PowerShell には無く、毎回プロファイルを読む
     cmd.arg(if cfg!(windows) { "-NoLogo" } else { "-l" });

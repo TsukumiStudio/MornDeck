@@ -15,7 +15,7 @@ The sidebar tells you when a new version is out. Update with "Check for updates"
 `mdeck.exe` runs natively and is signed (Azure Artifact Signing). winget is under review and does not work yet; once it is accepted, `winget install TsukumiStudio.MornDeck` will install it and add the `mdeck` command to PATH (in newly opened terminals).
 
 - It needs Windows 10 version 1809 (build 17763) or later, or Windows 11, on x64 or arm64.
-- The tabs run PowerShell 7 (`pwsh`) if it is installed, otherwise Windows PowerShell. Set `SHELL` to use another shell. Install claude, codex and copilot in Windows.
+- The tabs run PowerShell 7 (`pwsh`) if it is installed, otherwise Windows PowerShell. Set `MDECK_SHELL` to use another shell (`SHELL` is not used on Windows: OpenSSH sets it to `cmd.exe` in ssh sessions). Install claude, codex and copilot in Windows.
 - Keep `mdeck.exe` in a folder with no spaces in its path, and put it there before you first run it: the hooks call it by that path. If you move it later, run `mdeck kill`, then `mdeck`, and press `Enter` on each row under "Hooks" in the settings.
 - MornDeck wraps the PowerShell prompt so that it reports the current folder (OSC 7); the prompt looks the same. MornDeck uses that folder to match codex to its tab and to reopen tabs where they were.
 - Closing the window keeps the tabs running; run `mdeck` again to come back to them.

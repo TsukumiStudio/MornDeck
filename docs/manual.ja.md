@@ -15,7 +15,7 @@
 `mdeck.exe` は Windows でそのまま動き、署名済みです (Azure Artifact Signing)。winget は登録の審査中で、まだ使えません。通ったら `winget install TsukumiStudio.MornDeck` で入れられるようになり、`mdeck` のコマンドが PATH に入ります (新しく開いた端末から)。
 
 - Windows 10 バージョン 1809 (ビルド 17763) 以降か Windows 11 (x64・arm64) で動きます。
-- タブでは、PowerShell 7 (`pwsh`) が入っていればそれを、無ければ Windows PowerShell を動かします。別のシェルを使うときは `SHELL` を設定します。claude・codex・copilot は Windows に入れてください。
+- タブでは、PowerShell 7 (`pwsh`) が入っていればそれを、無ければ Windows PowerShell を動かします。別のシェルを使うときは `MDECK_SHELL` を設定します (Windows では `SHELL` は見ません。OpenSSH が ssh のセッションに `cmd.exe` を入れるため)。claude・codex・copilot は Windows に入れてください。
 - `mdeck.exe` はパスに空白の無いフォルダに置き、初めて実行する前にそこへ置いてください。フックがそのパスで呼びます。あとで動かしたときは、`mdeck kill`、`mdeck` の順に実行し、設定の「Hooks」の各行で `Enter` を押します。
 - PowerShell のプロンプトを包み、今のフォルダを知らせさせます (OSC 7)。プロンプトの見た目は変わりません。このフォルダで codex をタブに結び付け、タブを元のフォルダで開き直します。
 - 窓を閉じてもタブは動き続けます。もう一度 `mdeck` を実行すると戻れます。
