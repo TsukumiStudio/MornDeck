@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """THIRD_PARTY_LICENSES を作り直す。配るバイナリに入る crate (通常の依存) の許諾文を、同じ文面ごとにまとめる。
-本体 (mdeck) は macOS と、WSL で動かす Linux 版の依存を合わせる。--win を付けると Windows 側の mdeck.exe (win/) のもの。
+macOS・Linux・Windows の各版の依存を合わせる (どの版にも同じファイルを入れる)。
 --check を付けると、今のファイルと違えば 1 で終わる。"""
 import glob, json, os, subprocess, sys
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WIN = "--win" in sys.argv
-ROOT = os.path.join(TOP, "win") if WIN else TOP
+ROOT = TOP
 OUT = os.path.join(ROOT, "THIRD_PARTY_LICENSES")
-TARGETS = (["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] if WIN
-           else ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"])
+TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl",
+           "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
 NAMES = ["LICEN[SC]E*", "COPYING*", "NOTICE*", "UNLICENSE*", "COPYRIGHT*"]
 
 
@@ -47,9 +46,8 @@ def main():
         out += ["=" * 78, *labels, "=" * 78, "", text, ""]
     # 標準ライブラリも静的に入る
     bare.append("Rust standard library (MIT OR Apache-2.0) https://github.com/rust-lang/rust")
-    if not WIN:
-        # Linux 版は musl の libc を静的に含む
-        bare.append("musl libc (MIT, Copyright © 2005-2020 Rich Felker, et al.), statically linked into the Linux build https://musl.libc.org")
+    # Linux 版は musl の libc を静的に含む
+    bare.append("musl libc (MIT, Copyright © 2005-2020 Rich Felker, et al.), statically linked into the Linux build https://musl.libc.org")
     out += ["=" * 78, "Components that ship no license file (the text of the named license above applies)", "=" * 78, "", *bare, ""]
     body = "\n".join(out)
     if "--check" in sys.argv:
