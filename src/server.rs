@@ -98,6 +98,10 @@ struct Tab {
     auto_entered: bool,
     /// 答えなかったメニューの画面 (auto_yes.log に同じ画面を何度も書かない)
     auto_skipped: Option<Vec<String>>,
+    /// シェルが OSC 7 で知らせた今のフォルダ。他のプロセスのフォルダを読めない OS (Windows) で使う
+    osc_cwd: Option<String>,
+    /// 出力の切れ目で途切れた OSC 7 の頭 (次の出力とつなげて読む)
+    osc_tail: Vec<u8>,
     /// フックではなく画面の確認 (screen_waits) で waiting にした
     screen_wait: bool,
     /// ログイン切れ (auth_required) をもう知らせた。次に回答が届く (done) まで、同じタブで何度も知らせない
@@ -353,6 +357,119 @@ const DEFAULT_SHELL: &str = "/bin/zsh";
 const DEFAULT_SHELL: &str = "/bin/sh";
 #[cfg(windows)]
 const DEFAULT_SHELL: &str = "powershell.exe";
+
+/// SHELL が無いときのシェル。Windows は PowerShell 7 (pwsh) が入っていればそちら
+fn default_shell() -> String {
+    #[cfg(windows)]
+    if let Some(p) = std::env::var_os("PATH")
+        .iter()
+        .flat_map(std::env::split_paths)
+        .map(|d| d.join("pwsh.exe"))
+        .find(|p| crate::sys::is_executable(p))
+    {
+        return p.to_string_lossy().into_owned();
+    }
+    DEFAULT_SHELL.into()
+}
+
+fn is_powershell(shell: &str) -> bool {
+    let name = shell
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    name == "powershell" || name == "pwsh"
+}
+
+/// PowerShell は今のフォルダを端末へ知らせない。プロンプトを出すたびに OSC 7 で知らせるよう、
+/// 利用者のプロファイルを読んだ後のプロンプトを包む (表示は変えない)。Windows PowerShell 5.1 でも動く書き方にする
+const PWSH_OSC7: &str = r#"$global:__mdeck_prompt = $function:prompt; function global:prompt { $l = $executionContext.SessionState.Path.CurrentLocation; if ($l.Provider.Name -eq 'FileSystem') { [Console]::Write([char]27 + ']7;file://' + $env:COMPUTERNAME + '/' + ($l.ProviderPath -replace '\\', '/') + [char]7) }; & $global:__mdeck_prompt }"#;
+
+/// 出力から OSC 7 (ESC ] 7 ; file://host/path BEL か ESC \) を探し、最後に知らせたフォルダを返す。
+/// 出力の切れ目で途切れた頭は tail に残し、次の出力とつなげる
+fn scan_osc7(tail: &mut Vec<u8>, buf: &[u8]) -> Option<String> {
+    const HEAD: &[u8] = b"\x1b]7;";
+    let joined: Vec<u8>;
+    let data: &[u8] = if tail.is_empty() {
+        buf
+    } else {
+        joined = [tail.as_slice(), buf].concat();
+        &joined
+    };
+    let mut found = None;
+    let mut rest = data;
+    let mut left: &[u8] = &[];
+    while let Some(i) = rest.windows(HEAD.len()).position(|w| w == HEAD) {
+        let body = &rest[i + HEAD.len()..];
+        let end = body
+            .iter()
+            .position(|&b| b == 0x07)
+            .map(|e| (e, e + 1))
+            .into_iter()
+            .chain(
+                body.windows(2)
+                    .position(|w| w == b"\x1b\\")
+                    .map(|e| (e, e + 2)),
+            )
+            .min();
+        match end {
+            Some((e, next)) => {
+                if let Some(d) = osc7_path(&body[..e]) {
+                    found = Some(d);
+                }
+                rest = &body[next..];
+            }
+            None => {
+                left = &rest[i..];
+                break;
+            }
+        }
+    }
+    // 途切れた頭が無ければ、末尾が ESC ] 7 の途中でないかだけ見る
+    if left.is_empty() {
+        let keep = (1..HEAD.len())
+            .rev()
+            .find(|&k| data.ends_with(&HEAD[..k]))
+            .unwrap_or(0);
+        left = &data[data.len() - keep..];
+    }
+    // 終わりの来ない長いものは捨てる
+    *tail = if left.len() <= 4096 {
+        left.to_vec()
+    } else {
+        Vec::new()
+    };
+    found
+}
+
+/// file://host/path を今のフォルダにする。%XX は戻す。Windows の /C:/x は C:\x にする
+fn osc7_path(body: &[u8]) -> Option<String> {
+    let url = std::str::from_utf8(body).ok()?.strip_prefix("file://")?;
+    let path = &url[url.find('/')?..];
+    let mut out = Vec::new();
+    let b = path.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = path
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    let p = String::from_utf8(out).ok()?;
+    let p = match p.as_bytes() {
+        [b'/', d, b':', ..] if d.is_ascii_alphabetic() => p[1..].replace('/', "\\"),
+        _ => p,
+    };
+    (!p.is_empty()).then_some(p)
+}
 
 /// macOS 以外には代わりの出し方が無い
 #[cfg(not(target_os = "macos"))]
@@ -1194,10 +1311,13 @@ fn new_tab(
             pixel_height: 0,
         })
         .map_err(|e| e.to_string())?;
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| DEFAULT_SHELL.into());
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| default_shell());
     let mut cmd = CommandBuilder::new(&shell);
     // ログインシェル (~/.profile の PATH など)。PowerShell には無く、毎回プロファイルを読む
     cmd.arg(if cfg!(windows) { "-NoLogo" } else { "-l" });
+    if is_powershell(&shell) {
+        cmd.args(["-NoExit", "-Command", PWSH_OSC7]);
+    }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     cmd.cwd(cwd.unwrap_or(&home));
     cmd.env("TERM", "xterm-256color");
@@ -1266,6 +1386,8 @@ fn new_tab(
         codex_prompt: None,
         gone: None,
         auto_skipped: None,
+        osc_cwd: None,
+        osc_tail: Vec::new(),
         screen_wait: false,
         auth_alerted: false,
         auth_lines: 0,
@@ -1294,6 +1416,9 @@ fn new_tab(
             let shown = st.tabs.get(st.active).is_some_and(|t| t.id == id);
             let Some(t) = st.tab(id) else { break };
             let title = t.title.clone();
+            if let Some(d) = scan_osc7(&mut t.osc_tail, &buf[..n]) {
+                t.osc_cwd = Some(d);
+            }
             t.parser.advance(&mut t.term, &buf[..n]);
             while let Ok(e) = t.events.try_recv() {
                 handle_term_event(t, e, cols, rows);

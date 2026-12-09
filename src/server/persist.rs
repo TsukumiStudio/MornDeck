@@ -52,6 +52,7 @@ pub(super) fn tab_cwd(t: &Tab) -> Option<String> {
     t.child
         .process_id()
         .and_then(proc_cwd)
+        .or_else(|| t.osc_cwd.clone())
         .or_else(|| cfg!(windows).then(|| t.start_cwd.clone()))
 }
 

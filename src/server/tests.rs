@@ -3868,3 +3868,48 @@ fn sweep_reaps_unwaited_children_after_grace_only() {
     let _ = running.kill();
     let _ = running.wait();
 }
+
+/// シェルが OSC 7 で知らせた今のフォルダを読む。出力の切れ目で途切れても、次の出力とつなげて読む
+#[test]
+fn osc7_reports_the_current_folder_across_chunks() {
+    let mut tail = Vec::new();
+    let scan = |tail: &mut Vec<u8>, s: &[u8]| super::scan_osc7(tail, s);
+    assert_eq!(
+        scan(
+            &mut tail,
+            b"PS> \x1b]7;file://PC/C:/Users/me/My%20Work\x07PS> "
+        ),
+        Some(r"C:\Users\me\My Work".to_string())
+    );
+    assert!(tail.is_empty());
+    // 2 つあれば後のもの。ESC \ で終わるものも読む
+    assert_eq!(
+        scan(
+            &mut tail,
+            b"\x1b]7;file://h/tmp/a\x07x\x1b]7;file://h/tmp/b\x1b\\"
+        ),
+        Some("/tmp/b".to_string())
+    );
+    // 途中で切れたもの
+    assert_eq!(scan(&mut tail, b"out\x1b]7;file://PC/D:/pro"), None);
+    assert_eq!(
+        scan(&mut tail, "jects/日本語\x07".as_bytes()),
+        Some(r"D:\projects\日本語".to_string())
+    );
+    // ESC ] 7 の途中で切れたもの
+    assert_eq!(scan(&mut tail, b"abc\x1b]"), None);
+    assert_eq!(scan(&mut tail, b"7;file://h/x\x07"), Some("/x".to_string()));
+    // ほかの OSC やただの出力では変えない
+    assert_eq!(scan(&mut tail, b"\x1b]0;title\x07plain text"), None);
+    assert!(tail.is_empty());
+}
+
+#[test]
+fn powershell_gets_the_osc7_prompt_hook() {
+    assert!(super::is_powershell(
+        r"C:\Program Files\PowerShell\7\pwsh.exe"
+    ));
+    assert!(super::is_powershell("powershell.exe"));
+    assert!(!super::is_powershell("cmd.exe"));
+    assert!(!super::is_powershell("/bin/zsh"));
+}
