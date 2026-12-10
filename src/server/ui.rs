@@ -2279,15 +2279,21 @@ pub(super) fn preview_lines(lines: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// 中のアプリのリンク (OSC 8) の URL を、全角の句読点・かっこや生の非 ASCII 文字の手前で切る。
-/// claude は「…/pull/1）。ウチが…」のように URL の後ろの文までリンクに含めることがある
+/// 中のアプリのリンク (OSC 8) の URL を、全角の句読点・かっこ (生でも %XX でも) の手前で切る。
+/// claude は「…/pull/1）。ウチが…」のように URL の後ろの文までリンクに含めることがある。
+/// 日本語の名前の入った本物の URL (…/wiki/東京) は、句読点やかっこが無いので切らない
 pub(super) fn trim_link_uri(uri: &str) -> &str {
     let b = uri.as_bytes();
     let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
     let mut i = 0;
     while i < b.len() {
         if !b[i].is_ascii() {
-            return &uri[..i];
+            let c = uri[i..].chars().next().unwrap_or(' ');
+            if fullwidth_punct(c) {
+                return &uri[..i];
+            }
+            i += c.len_utf8();
+            continue;
         }
         // %XX で書かれた UTF-8 を 1 文字ぶん読む
         if b[i] == b'%' {
@@ -2301,7 +2307,7 @@ pub(super) fn trim_link_uri(uri: &str) -> &str {
                 j += 3;
                 if let Ok(s) = std::str::from_utf8(&bytes) {
                     let c = s.chars().next().unwrap_or(' ');
-                    if matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}') {
+                    if fullwidth_punct(c) {
                         return &uri[..i];
                     }
                     break;
@@ -2316,4 +2322,9 @@ pub(super) fn trim_link_uri(uri: &str) -> &str {
         i += 1;
     }
     uri
+}
+
+/// 全角の句読点・かっこ・記号 (URL の後ろの文の始まりとみなす)
+fn fullwidth_punct(c: char) -> bool {
+    matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ff0f}' | '\u{ff1a}'..='\u{ff20}' | '\u{ff3b}'..='\u{ff40}' | '\u{ff5b}'..='\u{ff65}')
 }

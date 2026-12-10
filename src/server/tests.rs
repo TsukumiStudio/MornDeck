@@ -4971,6 +4971,30 @@ fn osc8_link_stops_before_fullwidth_text() {
     assert_eq!(links[cols].as_deref(), Some("https://x.example/a"));
 }
 
+/// 日本語をそのまま (または %XX で) 入れた本物の URL は切らない。切るのは全角の句読点・かっこの手前だけ
+#[test]
+fn osc8_link_keeps_japanese_in_real_urls() {
+    let t = super::trim_link_uri;
+    assert_eq!(
+        t("https://ja.wikipedia.org/wiki/東京"),
+        "https://ja.wikipedia.org/wiki/東京"
+    );
+    assert_eq!(
+        t("https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC"),
+        "https://ja.wikipedia.org/wiki/%E6%9D%B1%E4%BA%AC"
+    );
+    assert_eq!(
+        t("https://x.example/東京）。次は"),
+        "https://x.example/東京"
+    );
+    assert_eq!(t("https://x.example/a、b"), "https://x.example/a");
+    assert_eq!(
+        t("https://x.example/ＡＢ１"),
+        "https://x.example/ＡＢ１",
+        "全角の英数字は切らない"
+    );
+}
+
 /// 通知を押したときに戻る先: 最後に操作した画面の端末アプリ (SSH 越しの画面なら無し) と、通知を出したタブ。
 /// 押されたら show_tab でそのタブを画面に出す
 #[cfg(unix)]
