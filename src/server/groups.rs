@@ -52,9 +52,25 @@ pub(super) fn group_labels(keys: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// 1 回分の見回り。描くときにも調べるが、cd のあとシェルが黙っていると描かれないので、ここで拾って描き直す
+pub(super) fn group_tick(s: &Shared) {
+    let mut st = lock(s);
+    if st.refresh_groups() {
+        mark(s, &mut st);
+    }
+}
+
+/// グループの見回りを 1 秒ごとに回す
+pub(super) fn group_loop(s: Shared) {
+    loop {
+        std::thread::sleep(GROUP_TTL);
+        group_tick(&s);
+    }
+}
+
 impl State {
-    /// 古くなったタブのグループを調べ直し、変わっていれば並べ直す
-    pub(super) fn refresh_groups(&mut self) {
+    /// 古くなったタブのグループを調べ直し、変わっていれば並べ直す。並べ直したら true
+    pub(super) fn refresh_groups(&mut self) -> bool {
         let now = std::time::Instant::now();
         let mut changed = false;
         for t in self.tabs.iter_mut() {
@@ -71,6 +87,7 @@ impl State {
         if changed {
             self.regroup();
         }
+        changed
     }
 
     /// 同じグループのタブが続けて並ぶように並べ直す。グループは最初に出てくる順、中は今の順。表示中のタブと F12 のカーソルは同じものを指したまま

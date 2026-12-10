@@ -4604,6 +4604,13 @@ fn collapsed_group_still_shows_active_tab() {
         assert_eq!(st.cursor_row(), Some(Header(1)));
         assert_eq!(st.active, 1, "見出しでは表示中のタブを変えない");
     }
+    // 閉じたグループから出ると、そのタブの行は消える。カーソルは移った先のタブ (c) を指したまま
+    super::sidebar_input(&s, b"j", &mut fwd);
+    {
+        let st = super::lock(&s);
+        assert_eq!(st.active, 2);
+        assert_eq!(st.cursor_row(), Some(Tab(2)));
+    }
     close_group_tabs(&s, &dir);
 }
 
@@ -4814,4 +4821,29 @@ fn restore_reads_collapsed_groups() {
     super::restore(&s);
     assert!(super::lock(&s).collapsed.contains("/x/a"));
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 画面に何も出なくても、1 秒ごとの見回りでグループが変わったタブを並べ直して描き直す (cd のあとシェルが黙っていても見出しが出る)
+#[cfg(unix)]
+#[test]
+fn group_tick_regroups_and_redraws_without_output() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("tick", &["a", "b"]);
+    {
+        let mut st = super::lock(&s);
+        // 古い調べた結果 (別のグループ) が残っている状態
+        st.tabs[0].group = "/old".into();
+        st.tabs[0].group_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(5));
+        st.tabs[1].group_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(5));
+        st.dirty = false;
+    }
+    super::group_tick(&s);
+    let st = super::lock(&s);
+    assert_eq!(
+        st.tabs[0].group, st.tabs[1].group,
+        "今いるフォルダで調べ直した"
+    );
+    assert!(st.dirty, "描き直す");
+    drop(st);
+    close_group_tabs(&s, &dir);
 }

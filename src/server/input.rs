@@ -104,6 +104,8 @@ pub(super) fn sidebar_input(s: &Shared, rest: &[u8], fwd: &mut Vec<u8>) -> (usiz
     // タブの行に止まったときだけ表示を移す (見出しでは移さない)
     if let Some(SideRow::Tab(i)) = st.cursor_row() {
         st.active = i;
+        // 閉じたグループの表示中のタブの行は、表示が移ると消える。カーソルは移った先のタブに付け直す
+        st.cursor = st.row_of_tab(i).unwrap_or(st.cursor);
     }
     mark(s, &mut st);
     (used, false)

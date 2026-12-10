@@ -1337,6 +1337,8 @@ pub fn run(sock: &str) -> std::io::Result<()> {
     let r = shared.clone();
     std::thread::spawn(move || save_loop(r));
     let r = shared.clone();
+    std::thread::spawn(move || group_loop(r));
+    let r = shared.clone();
     std::thread::spawn(move || usage_loop(r));
     let r = shared.clone();
     std::thread::spawn(move || auto_yes_loop(r));

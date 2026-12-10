@@ -27,7 +27,7 @@ pub(super) fn render_loop(s: Shared) {
         {
             t.unread = false;
         }
-        st.refresh_groups();
+        let _ = st.refresh_groups();
         let full =
             std::mem::take(&mut st.full_redraw) || size != (st.cols, st.rows) || term.is_none();
         let mut out = b"\x1b[?2026h".to_vec();
