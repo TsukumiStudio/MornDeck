@@ -37,29 +37,39 @@ pub(super) fn group_key(
     key
 }
 
-/// 見出しの名前。最後の名前が他のグループと同じときだけ親の名前も付ける。ホームフォルダは ~
+/// 見出しの名前。最後の名前が他のグループと同じときは、ほかと区別できるまで親の名前を前に足す
+/// (x/a/app と y/a/app は x/a/app と y/a/app、b/app はそのまま b/app)。ホームフォルダは ~
 pub(super) fn group_labels(keys: &[String]) -> Vec<String> {
     let home = std::env::var("HOME").ok();
-    let base = |k: &str| {
+    let names = |k: &str| -> Vec<String> {
         Path::new(k)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(k)
-            .to_string()
+            .components()
+            .filter_map(|c| match c {
+                std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect()
     };
+    // 後ろから d 個の名前
+    let tail = |n: &[String], d: usize| n[n.len().saturating_sub(d)..].join("/");
+    let all: Vec<Vec<String>> = keys.iter().map(|k| names(k)).collect();
     keys.iter()
-        .map(|k| {
+        .zip(&all)
+        .enumerate()
+        .map(|(i, (k, n))| {
             if home.as_deref() == Some(k.as_str()) {
                 return "~".into();
             }
-            let b = base(k);
-            if keys.iter().filter(|o| base(o) == b).count() < 2 {
-                return b;
+            if n.is_empty() {
+                return k.clone();
             }
-            match Path::new(k).parent().and_then(|p| p.file_name()) {
-                Some(p) => format!("{}/{b}", p.to_string_lossy()),
-                None => b,
-            }
+            let unique = |d: usize| {
+                all.iter()
+                    .enumerate()
+                    .all(|(j, o)| j == i || tail(o, d) != tail(n, d))
+            };
+            let d = (1..=n.len()).find(|&d| unique(d)).unwrap_or(n.len());
+            tail(n, d)
         })
         .collect()
 }

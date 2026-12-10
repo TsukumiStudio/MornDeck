@@ -4260,6 +4260,11 @@ fn group_labels_disambiguate_same_basename() {
         super::group_labels(&k(&["/x/a/app", "/x/b/app", "/x/MornDeck"])),
         k(&["a/app", "b/app", "MornDeck"])
     );
+    // 親の名前も同じなら、区別できるところまでさかのぼる
+    assert_eq!(
+        super::group_labels(&k(&["/x/a/app", "/y/a/app", "/z/b/app", "/app"])),
+        k(&["x/a/app", "y/a/app", "b/app", "app"])
+    );
     // Windows のテストには HOME が無い (本番は main で USERPROFILE から作る)
     if let Ok(home) = std::env::var("HOME") {
         assert_eq!(super::group_labels(&k(&[&home, "?"])), k(&["~", "?"]));
