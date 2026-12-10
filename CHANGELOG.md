@@ -2,6 +2,17 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.30
+
+### Added
+
+- The unread preview on the right can be turned off and on: "Unread preview" in the settings, or `p` while the `F12` sidebar menu is open. It stays on by default, and the choice is saved.
+- The width of the unread preview can be changed by dragging its left border or with "Unread preview width" in the settings (`Enter` there goes back to fitting the screen). The width is saved. On a narrow screen the column shrinks so that the tab keeps 40 columns.
+
+### Changed
+
+- The manual describes when a tab becomes read, that a tab closes when its shell exits, that a `cd` inside an agent does not move its tab to another group, and that groups have no command, API or MCP operations. A leftover sentence about Script Editor in the Japanese manual is gone.
+
 ## 0.5.29
 
 ### Changed
