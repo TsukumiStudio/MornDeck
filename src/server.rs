@@ -130,7 +130,7 @@ fn now_secs() -> u64 {
 
 #[derive(Default)]
 struct State {
-    /// 最後に操作した画面を出している端末アプリ (macOS の bundle id)。SSH 越しの画面なら None。通知を押したときに前に出す
+    /// 最後に操作した画面を出している端末アプリ (macOS の bundle id)。アプリが分からなければ "local"、SSH 越しの画面なら None (押しても何もしない)。通知を押したときに前に出す
     focus_app: Option<String>,
     tabs: Vec<Tab>,
     active: usize,

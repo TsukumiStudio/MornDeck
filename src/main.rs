@@ -689,17 +689,21 @@ fn terminal_app_from(env: impl Fn(&str) -> Option<String>) -> Option<String> {
     if let Some(id) = env("__CFBundleIdentifier").filter(|id| !id.is_empty() && id != APP_ID) {
         return Some(id);
     }
-    let id = match env("TERM_PROGRAM")?.as_str() {
+    let id = match env("TERM_PROGRAM").unwrap_or_default().as_str() {
         "Apple_Terminal" => "com.apple.Terminal",
         "iTerm.app" => "com.googlecode.iterm2",
         "ghostty" => "com.mitchellh.ghostty",
         "WezTerm" => "com.github.wez.wezterm",
         "vscode" => "com.microsoft.VSCode",
         "WarpTerminal" => "dev.warp.Warp-Stable",
-        _ => return None,
+        // この Mac の端末だが、どのアプリか分からない。押したらタブだけ切り替える
+        _ => LOCAL,
     };
     Some(id.into())
 }
+
+/// この Mac の端末だがアプリが分からないとき
+const LOCAL: &str = "local";
 
 /// MornDeck.app の bundle id (build.sh)
 const APP_ID: &str = "studio.tsukumi.MornDeck";
@@ -724,13 +728,13 @@ fn parse_click(id: &str) -> Option<(Option<u32>, Option<String>)> {
 }
 
 /// 押された通知のタブを画面に出し、その画面の端末アプリを前に出す。押した知らせが届かなければ、最後に出した通知を使う。
-/// サーバーが動いていなければ起動しない
+/// 画面が SSH 越し (端末アプリが無い) なら何もしない。サーバーが動いていなければ起動しない
 #[cfg(target_os = "macos")]
 fn notification_clicked(sock: &str) {
     let id = notify::clicked(Duration::from_secs(3)).or_else(|| {
         std::fs::read_to_string(std::path::Path::new(sock).with_file_name("last-alert")).ok()
     });
-    let Some((tab, app)) = id.as_deref().and_then(parse_click) else {
+    let Some((tab, Some(app))) = id.as_deref().and_then(parse_click) else {
         return;
     };
     if let Some(tab) = tab
@@ -738,7 +742,7 @@ fn notification_clicked(sock: &str) {
     {
         let _ = request(sock, &json!({"cmd": "show_tab", "tab": tab}));
     }
-    if let Some(app) = app {
+    if app != LOCAL {
         let _ = Command::new("/usr/bin/open").args(["-b", &app]).status();
     }
 }
@@ -835,7 +839,11 @@ fn notification_clicks_know_the_tab_and_terminal() {
         None,
         "SSH 越し"
     );
-    assert_eq!(terminal_app_from(env(&[("TERM_PROGRAM", "tmux")])), None);
+    assert_eq!(
+        terminal_app_from(env(&[("TERM_PROGRAM", "tmux")])).as_deref(),
+        Some(LOCAL),
+        "この Mac の、分からない端末"
+    );
 }
 
 #[cfg(test)]
