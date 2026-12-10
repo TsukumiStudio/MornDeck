@@ -1570,6 +1570,8 @@ fn remove_tab(s: &Shared, id: u32) {
         if st.active > i || st.active >= st.tabs.len() {
             st.active = st.active.saturating_sub(1);
         }
+        // タブが 1 つになったグループは見出しを外して上へ移す
+        st.sort_groups();
         // 表示中のタブが閉じたときは、上で選び直したタブのまま (覚えた id がもう無いので restore_place は変えない)
         st.restore_place(keep);
         st.emit(json!({"event": "tab_closed", "tab": j}));

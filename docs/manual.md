@@ -69,7 +69,7 @@ The menu has:
 
 ### Folder groups
 
-The sidebar groups tabs by the folder they are in. Inside a git repository, the group is the repository's top folder. After a `cd` in a tab, the tab moves to its new group within about a second. A folder that becomes a repository later (`git init`) turns into its group within about 10 seconds. With only one group, no headings are shown.
+The sidebar groups tabs by the folder they are in. Inside a git repository, the group is the repository's top folder. After a `cd` in a tab, the tab moves to its new group within about a second. A folder that becomes a repository later (`git init`) turns into its group within about 10 seconds. Only folders with two or more tabs get a heading; tabs alone in their folder are listed together at the top without one. With nothing to separate (one group, or every tab in its own folder), no headings are shown.
 
 - A heading reads `▾ folder-name`. When two folders share a name, the parent is added, as in `work/app`; if the parents match too, more of the path is added until the headings differ (`x/a/app` and `y/a/app`).
 - Click a heading, or select it with `F12` and press `Enter` or `→`, to collapse or expand the group. A collapsed heading reads `▸ folder-name (number of tabs)`.

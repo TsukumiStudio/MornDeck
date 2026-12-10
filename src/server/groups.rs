@@ -123,7 +123,8 @@ impl State {
         self.restore_place(keep);
     }
 
-    fn sort_groups(&mut self) {
+    /// タブが 1 つだけのフォルダ (見出しを付けない) を先に、2 つ以上のグループをあとに並べる。それぞれの中は最初に出てくる順
+    pub(super) fn sort_groups(&mut self) {
         let active = self.tabs.get(self.active).map(|t| t.id);
         let mut order: Vec<String> = Vec::new();
         for t in &self.tabs {
@@ -131,8 +132,18 @@ impl State {
                 order.push(t.group.clone());
             }
         }
-        self.tabs
-            .sort_by_key(|t| order.iter().position(|g| *g == t.group));
+        let count = |g: &str| self.tabs.iter().filter(|t| t.group == g).count();
+        let rank: Vec<(bool, String)> = order.iter().map(|g| (count(g) > 1, g.clone())).collect();
+        let pos = |g: &str| {
+            let (multi, i) = rank
+                .iter()
+                .enumerate()
+                .find(|(_, (_, k))| k == g)
+                .map(|(i, (m, _))| (*m, i))
+                .unwrap_or((true, usize::MAX));
+            (multi, i)
+        };
+        self.tabs.sort_by_key(|t| pos(&t.group));
         if let Some(i) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
             self.active = i;
         }
@@ -205,14 +216,20 @@ impl State {
         out
     }
 
-    /// サイドバーのタブの欄の行。グループが 1 つなら見出しを出さない。閉じたグループのタブは、表示中のタブだけ出す
+    /// サイドバーのタブの欄の行。見出しはタブが 2 つ以上のグループにだけ付ける (タブが 1 つだけのフォルダは見出し無しで上に並ぶ)。
+    /// 見出しで分けるものが無い (グループが 1 つだけ、または全部 1 つずつ) なら見出しを出さない。閉じたグループのタブは、表示中のタブだけ出す
     pub(super) fn side_rows(&self) -> Vec<SideRow> {
         let groups = self.groups();
-        if groups.len() < 2 {
+        let multi = groups.iter().filter(|(_, r)| r.len() > 1).count();
+        if multi == 0 || groups.len() < 2 {
             return (0..self.tabs.len()).map(SideRow::Tab).collect();
         }
         let mut rows = Vec::new();
         for (g, (key, range)) in groups.iter().enumerate() {
+            if range.len() < 2 {
+                rows.push(SideRow::Tab(range.start));
+                continue;
+            }
             rows.push(SideRow::Header(g));
             let closed = self.collapsed.contains(key);
             rows.extend(

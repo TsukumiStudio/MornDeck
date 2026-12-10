@@ -4295,7 +4295,8 @@ fn regroup_keeps_active_and_cursor_on_same_tab() {
         }
         st.regroup();
         let names: Vec<_> = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
-        assert_eq!(names, ["t0", "t1", "t3", "t2"]);
+        // タブが 1 つだけの A (t2) は見出し無しで上へ
+        assert_eq!(names, ["t2", "t0", "t1", "t3"]);
         assert_eq!(st.tabs[st.active].name.as_deref(), Some("t2"));
     }
     close_group_tabs(&s, &dir);
@@ -4326,14 +4327,14 @@ fn side_rows_single_group_has_no_headers() {
 fn side_rows_two_groups_have_headers() {
     use super::SideRow::*;
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("rows2", &["a", "b", "c"]);
-    set_groups(&s, &["A", "A", "B"]);
+    let (s, dir) = group_tabs("rows2", &["a", "b", "c", "d"]);
+    set_groups(&s, &["A", "A", "B", "B"]);
     let st = super::lock(&s);
     assert_eq!(
         st.side_rows(),
-        [Header(0), Tab(0), Tab(1), Header(1), Tab(2)]
+        [Header(0), Tab(0), Tab(1), Header(1), Tab(2), Tab(3)]
     );
-    assert_eq!(st.plus_row(), super::CUR_TABS + 5);
+    assert_eq!(st.plus_row(), super::CUR_TABS + 6);
     assert_eq!(st.row_of_tab(2), Some(super::CUR_TABS + 4));
     drop(st);
     close_group_tabs(&s, &dir);
@@ -4344,13 +4345,16 @@ fn side_rows_two_groups_have_headers() {
 fn collapsed_group_still_shows_active_tab() {
     use super::SideRow::*;
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("rows3", &["a", "b", "c"]);
-    set_groups(&s, &["A", "A", "B"]);
+    let (s, dir) = group_tabs("rows3", &["a", "b", "c", "d"]);
+    set_groups(&s, &["A", "A", "B", "B"]);
     {
         let mut st = super::lock(&s);
         st.collapsed.insert("A".into());
         st.active = 1;
-        assert_eq!(st.side_rows(), [Header(0), Tab(1), Header(1), Tab(2)]);
+        assert_eq!(
+            st.side_rows(),
+            [Header(0), Tab(1), Header(1), Tab(2), Tab(3)]
+        );
         assert_eq!(st.row_of_tab(0), None, "隠れたタブ");
         st.prefix = true;
         st.cursor = super::CUR_TABS;
@@ -4415,8 +4419,8 @@ fn side_text(s: &super::Shared) -> Vec<String> {
 #[test]
 fn headers_appear_when_second_group_exists() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("hdr1", &["a", "b"]);
-    set_groups(&s, &["/x/proj_a", "/x/proj_b"]);
+    let (s, dir) = group_tabs("hdr1", &["a", "b", "c", "d"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_b", "/x/proj_b"]);
     let text = side_text(&s);
     assert!(
         text.iter().any(|l| l.trim_start().starts_with("▾ proj_a")),
@@ -4426,7 +4430,7 @@ fn headers_appear_when_second_group_exists() {
         text.iter().any(|l| l.trim_start().starts_with("▾ proj_b")),
         "{text:#?}"
     );
-    set_groups(&s, &["/x/proj_a", "/x/proj_a"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_a", "/x/proj_a"]);
     let text = side_text(&s);
     assert!(!text.iter().any(|l| l.contains('▾')), "{text:#?}");
     close_group_tabs(&s, &dir);
@@ -4436,8 +4440,8 @@ fn headers_appear_when_second_group_exists() {
 #[test]
 fn collapsed_header_shows_count_and_marks() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("hdr2", &["aaa", "bbb", "ccc"]);
-    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_b"]);
+    let (s, dir) = group_tabs("hdr2", &["aaa", "bbb", "ccc", "ddd"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_b", "/x/proj_b"]);
     {
         let mut st = super::lock(&s);
         st.tabs[0].unread = true;
@@ -4463,8 +4467,8 @@ fn collapsed_header_shows_count_and_marks() {
 #[test]
 fn clicking_header_toggles_collapse() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("hdr3", &["a", "b"]);
-    set_groups(&s, &["/x/proj_a", "/x/proj_b"]);
+    let (s, dir) = group_tabs("hdr3", &["a", "b", "c", "d"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_b", "/x/proj_b"]);
     let active = super::lock(&s).active;
     let top = super::rows(24).2 as i32 + 1; // 1 始まりの行。最初の見出し
     let mut inp = super::Input::default();
@@ -4483,8 +4487,8 @@ fn clicking_header_toggles_collapse() {
 #[test]
 fn f12_enter_on_header_toggles_collapse() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("hdr4", &["a", "b"]);
-    set_groups(&s, &["/x/proj_a", "/x/proj_b"]);
+    let (s, dir) = group_tabs("hdr4", &["a", "b", "c", "d"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_b", "/x/proj_b"]);
     {
         let mut st = super::lock(&s);
         st.prefix = true;
@@ -4518,12 +4522,12 @@ fn tab_names(s: &super::Shared) -> String {
 #[test]
 fn move_tab_stays_in_group() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("mv1", &["a", "b", "c"]);
-    set_groups(&s, &["A", "A", "B"]);
+    let (s, dir) = group_tabs("mv1", &["a", "b", "c", "d"]);
+    set_groups(&s, &["A", "A", "B", "B"]);
     super::lock(&s).move_tab(0, 2);
-    assert_eq!(tab_names(&s), "bac", "B の前で止まる");
+    assert_eq!(tab_names(&s), "bacd", "B の前で止まる");
     super::lock(&s).move_tab(2, 0);
-    assert_eq!(tab_names(&s), "bac", "B のタブは A へ入らない");
+    assert_eq!(tab_names(&s), "bacd", "B のタブは A へ入らない");
     close_group_tabs(&s, &dir);
 }
 
@@ -4531,9 +4535,9 @@ fn move_tab_stays_in_group() {
 #[test]
 fn drag_stops_at_group_edge() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("mv2", &["a", "b", "c"]);
-    set_groups(&s, &["/x/A", "/x/A", "/x/B"]);
-    // 行: 見出し A, a, b, 見出し B, c
+    let (s, dir) = group_tabs("mv2", &["a", "b", "c", "d"]);
+    set_groups(&s, &["/x/A", "/x/A", "/x/B", "/x/B"]);
+    // 行: 見出し A, a, b, 見出し B, c, d
     let top = super::rows(24).2 as i32 + 1;
     let mut inp = super::Input::default();
     side_text(&s);
@@ -4542,12 +4546,12 @@ fn drag_stops_at_group_edge() {
         side_text(&s);
         inp.feed(&s, format!("\x1b[<32;6;{}M", top + dy).as_bytes());
     }
-    assert_eq!(tab_names(&s), "bac");
+    assert_eq!(tab_names(&s), "bacd");
     // 端で止まったあとも、引きずっているのは a のまま。上の行 (b) へ戻すと a が上へ
     side_text(&s);
     inp.feed(&s, format!("\x1b[<32;6;{}M", top + 1).as_bytes());
     inp.feed(&s, format!("\x1b[<0;6;{}m", top + 1).as_bytes());
-    assert_eq!(tab_names(&s), "abc");
+    assert_eq!(tab_names(&s), "abcd");
     close_group_tabs(&s, &dir);
 }
 
@@ -4589,20 +4593,20 @@ fn sort_tabs_sorts_within_group() {
     close_group_tabs(&s, &dir);
 }
 
+/// 閉じたグループは保存しない (起動し直すと全部開く)
 #[test]
 fn snapshot_does_not_save_collapsed_groups() {
     let s: super::Shared = Default::default();
     let mut st = super::lock(&s);
-/// 閉じたグループは保存しない (起動し直すと全部開く)
     st.collapsed.insert("/x/a".into());
     assert!(super::snapshot(&st).get("collapsed").is_none());
 }
 
+/// 前の版が保存した閉じたグループは読まない (全部開いた状態で始まる)
 #[test]
 fn restore_opens_collapsed_groups() {
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-collapsed-{}", std::process::id()));
-/// 前の版が保存した閉じたグループは読まない (全部開いた状態で始まる)
     std::fs::create_dir_all(&dir).unwrap();
     let sock = dir.join("t.sock").to_string_lossy().into_owned();
     super::lock(&s).sock = sock.clone();
@@ -5128,20 +5132,27 @@ fn headers_appearing_keep_the_cursor() {
     super::lock(&s).cursor = super::CUR_TABS + 1; // b
     // 別のフォルダのタブを開くと見出しが出る。カーソルは b のまま
     let c = open("c", &q);
-    assert_eq!(super::lock(&s).cursor_row(), Some(Tab(1)));
+    let on = |s: &super::Shared| {
+        let st = super::lock(s);
+        match st.cursor_row() {
+            Some(Tab(i)) => st.tabs[i].name.clone(),
+            _ => None,
+        }
+    };
+    assert_eq!(on(&s).as_deref(), Some("b"));
     settle(&s);
     assert!(super::lock(&s).groups().len() == 2);
-    assert_eq!(
-        super::lock(&s).cursor_row(),
-        Some(Tab(1)),
-        "グループが決まったあとも b"
-    );
+    assert_eq!(on(&s).as_deref(), Some("b"), "グループが決まったあとも b");
     // 「+」にいるときに見出しが消えても「+」のまま
     {
         let mut st = super::lock(&s);
         st.cursor = st.plus_row();
     }
-    let _ = super::lock(&s).tabs[2].child.kill();
+    {
+        let mut st = super::lock(&s);
+        let i = st.tabs.iter().position(|t| t.id == c).unwrap();
+        let _ = st.tabs[i].child.kill();
+    }
     super::remove_tab(&s, c);
     {
         let st = super::lock(&s);
@@ -5156,4 +5167,38 @@ fn headers_appearing_keep_the_cursor() {
     }
     kill_tabs(&s);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// タブが 1 つだけのフォルダには見出しを付けず、上にまとめて並べる。タブが 2 つ以上のグループにだけ見出しを付ける。
+/// 全部 1 つずつなら見出しは出さない。グループのタブが閉じて 1 つになったら見出しを外して上へ
+#[cfg(unix)]
+#[test]
+fn single_tab_folders_have_no_heading() {
+    use super::SideRow::*;
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("single", &["c1", "a", "c2", "b"]);
+    set_groups(&s, &["/x/C", "/x/A", "/x/C", "/x/B"]);
+    assert_eq!(tab_names(&s), "abc1c2");
+    assert_eq!(
+        super::lock(&s).side_rows(),
+        [Tab(0), Tab(1), Header(2), Tab(2), Tab(3)]
+    );
+    let text = side_text(&s);
+    assert_eq!(
+        text.iter().filter(|l| l.contains('▾')).count(),
+        1,
+        "{text:#?}"
+    );
+    set_groups(&s, &["/x/A", "/x/B", "/x/C", "/x/D"]);
+    assert_eq!(
+        super::lock(&s).side_rows(),
+        [Tab(0), Tab(1), Tab(2), Tab(3)]
+    );
+    // C が 2 つのところから 1 つ閉じると、見出しが消えて残りは上へ
+    set_groups(&s, &["/x/A", "/x/B", "/x/C", "/x/C"]);
+    let id = super::lock(&s).tabs[2].id;
+    let _ = super::lock(&s).tabs[2].child.kill();
+    super::remove_tab(&s, id);
+    assert_eq!(super::lock(&s).side_rows(), [Tab(0), Tab(1), Tab(2)]);
+    close_group_tabs(&s, &dir);
 }
