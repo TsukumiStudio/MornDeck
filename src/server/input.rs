@@ -617,10 +617,9 @@ pub(super) fn join_wrapped(text: &str, rows: &[(String, bool)], cols: usize) -> 
         } else {
             body.split(' ').next().unwrap_or("").to_string()
         };
-        let list = body.starts_with(['-', '*', '•', '⏺', '⎿', '│', '─', '❯', '>', '#', '+'])
-            || body
-                .split_once(". ")
-                .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let digits = body.chars().take_while(char::is_ascii_digit).count();
+        let list = body.starts_with(['-', '*', '•', '●', '⏺', '⎿', '│', '─', '❯', '>', '#', '+'])
+            || (digits > 0 && [". ", ") "].iter().any(|m| body[digits..].starts_with(m)));
         let full = width(prev) + 1 + width(&word) > cols.saturating_sub(WRAP_MARGIN);
         let line = lines[k];
         if body.is_empty() || (!diff && list) || !full {

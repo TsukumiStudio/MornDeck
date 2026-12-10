@@ -2862,6 +2862,15 @@ fn agent_copy_joins_lines_wrapped_at_the_screen_width() {
         ]),
         "⏺ The quick brown fox jumps over lazy dogs and keeps on running.\n\n  Short line.\n  - next item"
     );
+    // 番号付きと ● の行の前ではつながない
+    assert_eq!(
+        j(&[
+            "  1) The quick brown fox jumps over",
+            "  2) lazy",
+            "  ● the end of the list"
+        ]),
+        "  1) The quick brown fox jumps over\n  2) lazy\n  ● the end of the list"
+    );
     assert_eq!(
         j(&["⏺ あいうえおかきくけこさしすせそたち", "  つてとなにぬねの"]),
         "⏺ あいうえおかきくけこさしすせそたちつてとなにぬねの"
