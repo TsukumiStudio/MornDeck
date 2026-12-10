@@ -4551,6 +4551,33 @@ fn drag_stops_at_group_edge() {
     close_group_tabs(&s, &dir);
 }
 
+/// ドラッグ中にほかの並べ替えが起きても、つかんだタブを引きずり続ける。つかんだタブが閉じられたらドラッグをやめる
+#[cfg(unix)]
+#[test]
+fn drag_keeps_the_grabbed_tab_when_tabs_move_or_close() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("mv4", &["a", "b", "c"]);
+    set_groups(&s, &["/x/A", "/x/A", "/x/A"]);
+    // 見出しは無い。行: a, b, c
+    let top = super::rows(24).2 as i32 + 1;
+    let mut inp = super::Input::default();
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<0;6;{}M", top + 2).as_bytes()); // c をつかむ
+    super::lock(&s).move_tab(2, 0); // ほかの所で c が先頭へ: c a b
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<32;6;{}M", top + 2).as_bytes()); // b の行へ
+    assert_eq!(tab_names(&s), "abc", "引きずっているのは c のまま");
+    // つかんだタブが閉じられたら、それ以上動かさない
+    let id = super::lock(&s).tabs[2].id;
+    let _ = super::lock(&s).tabs[2].child.kill();
+    super::remove_tab(&s, id);
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<32;6;{}M", top).as_bytes());
+    assert_eq!(tab_names(&s), "ab");
+    inp.feed(&s, format!("\x1b[<0;6;{}m", top).as_bytes());
+    close_group_tabs(&s, &dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn sort_tabs_sorts_within_group() {

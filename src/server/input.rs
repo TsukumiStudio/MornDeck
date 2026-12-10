@@ -178,8 +178,9 @@ pub(super) struct Input {
     dragged: bool,
     /// サイドバーの境界をドラッグしている
     resizing: bool,
-    /// サイドバーのタブをドラッグして並べ替えている。値はそのタブの今の位置
-    moving: Option<usize>,
+    /// サイドバーのタブをドラッグして並べ替えている。値はそのタブの id
+    /// (位置で持つと、ドラッグ中にほかの並べ替えやタブの削除が起きたとき別のタブを引きずる)
+    moving: Option<u32>,
 }
 
 impl Input {
@@ -287,16 +288,18 @@ impl Input {
             return false;
         }
         // タブのドラッグ。乗った行のタブの位置へ動かす
-        if let Some(from) = self.moving {
+        if let Some(id) = self.moving {
             if motion && button == 0 {
+                // つかんだタブが閉じられていたら、ドラッグをやめる
+                let Some(from) = st.tabs.iter().position(|t| t.id == id) else {
+                    self.moving = None;
+                    return false;
+                };
                 if let Some(Hit::Side(row)) = hit
                     && let Some(SideRow::Tab(to)) = st.row_at(row)
                     && to != from
                 {
-                    // グループの端で止まることがあるので、動いた先は id で引き直す
-                    let id = st.tabs.get(from).map(|t| t.id);
                     st.move_tab(from, to);
-                    self.moving = st.tabs.iter().position(|t| Some(t.id) == id);
                     mark(s, &mut st);
                 }
                 return false;
@@ -377,7 +380,7 @@ impl Input {
                     if let Some(SideRow::Tab(i)) = st.row_at(row) {
                         st.active = i;
                         st.prefix = false;
-                        self.moving = Some(i);
+                        self.moving = Some(st.tabs[i].id);
                         mark(s, &mut st);
                         return false;
                     }
