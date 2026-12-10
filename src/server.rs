@@ -118,6 +118,10 @@ struct Tab {
     auth_lines: usize,
     /// 前面で動いているエージェント (フックの無いときのアイコン) と、調べた時刻。描くたびに調べると重いので 1 秒は使い回す
     fg: std::cell::Cell<(Option<&'static str>, Option<std::time::Instant>)>,
+    /// サイドバーでまとめるグループのキー (group_key)。調べるまでは "?"
+    group: String,
+    /// group を最後に調べた時刻 (1 秒は使い回す)
+    group_at: Option<std::time::Instant>,
     /// エージェントのモデルとエフォート (フックと会話の記録から。分からなければ None)
     model: Option<String>,
     effort: Option<String>,
@@ -177,6 +181,8 @@ struct State {
     hidden: bool,
     /// GitHub にある今より新しい版 (起動のあと 1 日ごとに確かめる)。サイドバーの下に控えめに出す
     update: Option<String>,
+    /// 今いるフォルダ → グループのキー (.git を探した結果)
+    git_roots: std::collections::HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1451,6 +1457,8 @@ fn new_tab(
         auth_alerted: false,
         auth_lines: 0,
         fg: std::cell::Cell::new((None, None)),
+        group: "?".into(),
+        group_at: None,
         model: None,
         effort: None,
     });
@@ -1685,6 +1693,7 @@ fn relayout(s: &Shared, st: &mut State) {
 }
 
 mod api;
+mod groups;
 mod input;
 mod persist;
 mod screen;
@@ -1694,6 +1703,8 @@ mod ui;
 mod webhook;
 
 use api::*;
+#[allow(unused_imports)] // 仮: 見出し (group_labels) を描くまで
+use groups::*;
 use input::*;
 use persist::*;
 use screen::*;

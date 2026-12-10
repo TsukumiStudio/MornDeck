@@ -4432,3 +4432,107 @@ fn windows_command_line_quoting() {
     assert_eq!(quote_arg(r#"a\"b"#), r#""a\\\"b""#);
     assert_eq!(quote_arg(r"C:\dir with space\"), r#""C:\dir with space\\""#);
 }
+
+// ---------- サイドバーのフォルダのグループ ----------
+
+/// 名前を付けた sh のタブを開く。グループは group に直接入れて使う
+#[cfg(unix)]
+fn group_tabs(tag: &str, names: &[&str]) -> (super::Shared, std::path::PathBuf) {
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        (st.cols, st.rows, st.sidebar) = (80, 20, 24);
+    }
+    for n in names {
+        super::api(
+            &s,
+            &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": n}),
+        )
+        .unwrap();
+    }
+    (s, dir)
+}
+
+#[cfg(unix)]
+fn close_group_tabs(s: &super::Shared, dir: &std::path::Path) {
+    kill_tabs(s);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn group_key_finds_git_root_and_caches() {
+    let dir = std::env::temp_dir().join(format!("mdeck-gkey-{}", std::process::id()));
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("plain")).unwrap();
+    let p = |x: &std::path::Path| x.to_str().unwrap().to_string();
+    let mut m = std::collections::HashMap::new();
+    let src = p(&repo.join("src"));
+    assert_eq!(super::group_key(Some(&src), &mut m), p(&repo));
+    assert_eq!(
+        super::group_key(Some(&p(&dir.join("plain"))), &mut m),
+        p(&dir.join("plain"))
+    );
+    assert_eq!(super::group_key(None, &mut m), "?");
+    assert!(m.contains_key(&src), "調べた結果を覚える");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn group_key_accepts_git_file_for_worktrees() {
+    let dir = std::env::temp_dir().join(format!("mdeck-gwt-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("wt/sub")).unwrap();
+    std::fs::write(dir.join("wt/.git"), "gitdir: /x\n").unwrap();
+    let mut m = std::collections::HashMap::new();
+    let sub = dir.join("wt/sub").to_str().unwrap().to_string();
+    assert_eq!(
+        super::group_key(Some(&sub), &mut m),
+        dir.join("wt").to_str().unwrap()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn group_labels_disambiguate_same_basename() {
+    let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        super::group_labels(&k(&["/x/a/app", "/x/b/app", "/x/MornDeck"])),
+        k(&["a/app", "b/app", "MornDeck"])
+    );
+    let home = std::env::var("HOME").unwrap();
+    assert_eq!(super::group_labels(&k(&[&home, "?"])), k(&["~", "?"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn regroup_keeps_active_and_cursor_on_same_tab() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("regroup", &["t0", "t1", "t2", "t3"]);
+    {
+        let mut st = super::lock(&s);
+        for (t, g) in st.tabs.iter_mut().zip(["A", "B", "A", "B"]) {
+            t.group = g.into();
+        }
+        st.active = 3;
+        st.cursor = super::CUR_TABS + 3;
+        st.regroup();
+        let names: Vec<_> = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
+        assert_eq!(names, ["t0", "t2", "t1", "t3"]);
+        assert_eq!(st.tabs[st.active].name.as_deref(), Some("t3"));
+        assert_eq!(st.cursor, super::CUR_TABS + 3);
+        // 表示中のタブが動くときも追いかける
+        st.active = 1; // t2
+        for (t, g) in st.tabs.iter_mut().zip(["B", "A", "B", "B"]) {
+            t.group = g.into();
+        }
+        st.regroup();
+        let names: Vec<_> = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
+        assert_eq!(names, ["t0", "t1", "t3", "t2"]);
+        assert_eq!(st.tabs[st.active].name.as_deref(), Some("t2"));
+    }
+    close_group_tabs(&s, &dir);
+}
