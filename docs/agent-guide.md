@@ -54,7 +54,7 @@ mdeck api '{"cmd":"open_tab","cwd":"/path/to/repo","name":"work","owner":"me","a
 5. Close the tab: `close_tab {tab}`.
 
 ```json
-{"ok": true, "tab": {"id": 3, "name": "work", "state": "done"}, "state": "done", "seq": 2, "expect_seq": 2, "answer": "Fixed.", "timed_out": false}
+{"ok": true, "tab": {"id": "k3x9q2ab", "name": "work", "state": "done"}, "state": "done", "seq": 2, "expect_seq": 2, "answer": "Fixed.", "timed_out": false}
 ```
 
 ## States

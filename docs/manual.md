@@ -145,7 +145,9 @@ mdeck api '{"cmd":"open_tab","name":"work","cwd":"/path/to/repo","agent":"claude
 mdeck api '{"cmd":"send","tab":"work","text":"fix the tests"}'
 ```
 
-`tab` is a tab id or name. Arguments marked `?` are optional.
+`tab` is a tab name or id. Arguments marked `?` are optional.
+
+Each tab has an id: 8 lowercase letters and digits starting with a letter, such as `k3x9q2ab`. It is unique among open tabs, stays the same across `mdeck restart`, and is what `list_tabs`, webhooks and `MDECK_TAB` carry. Tabs from versions before 0.5.29 used numbers. They get an id on the first start of 0.5.29, and keep their old number as `legacy_id` (in `list_tabs`, events and webhooks). During the transition, `tab`, `caller`, `except` and `MDECK_TAB` still accept that number; switch scripts to the name or the id. New tabs have no number.
 
 | Command | Arguments | Action |
 | --- | --- | --- |

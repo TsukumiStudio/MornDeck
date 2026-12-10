@@ -145,7 +145,9 @@ mdeck api '{"cmd":"open_tab","name":"work","cwd":"/path/to/repo","agent":"claude
 mdeck api '{"cmd":"send","tab":"work","text":"テストを直して"}'
 ```
 
-`tab` はタブの番号か名前です。`?` の付いた引数は省けます。
+`tab` はタブの名前か ID です。`?` の付いた引数は省けます。
+
+タブの ID は、英字で始まる 8 文字の英小文字と数字 (`k3x9q2ab` など) で、開いているタブどうしで重なりません。`mdeck restart` のあとも変わらず、`list_tabs`・webhook・`MDECK_TAB` に入ります。0.5.28 までのタブは通し番号でした。0.5.29 を最初に起動したときに ID が振られ、前の番号は `legacy_id` として残ります (`list_tabs`・イベント・webhook に入ります)。移行の間は `tab`・`caller`・`except`・`MDECK_TAB` に前の番号も使えますが、スクリプトは名前か ID に変えてください。新しいタブに番号はありません。
 
 | コマンド | 引数 | 動き |
 | --- | --- | --- |

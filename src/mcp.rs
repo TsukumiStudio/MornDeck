@@ -4,7 +4,7 @@ use std::io::{BufRead, Write};
 
 use serde_json::{Value, json};
 
-const TAB: &str = "Tab id or name, as a string (\"3\" or \"work\")";
+const TAB: &str = "Tab name or id, as a string (\"work\" or \"k3x9q2ab\"). The old tab numbers (\"3\") still work for tabs from before ids";
 
 /// ツール名はソケット API のコマンド名と同じ。引数も同じ (cmd 以外)。説明は承認画面にも出るので英語
 fn tools() -> Value {
