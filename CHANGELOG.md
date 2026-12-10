@@ -2,6 +2,26 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.26
+
+### Added
+
+- Tabs are grouped by their folder (the top of the git repository when inside one). With two or more groups, the sidebar shows a header for each; click it to collapse or expand the group (a collapsed header shows the unread and waiting marks of its tabs). Collapsed groups stay collapsed after a restart.
+
+### Changed
+
+- Clicking a MornDeck notification brings the terminal app showing MornDeck (Terminal, iTerm2, Ghostty and others) to the front and shows that tab. For a screen over SSH, clicking does nothing.
+- When MornDeck cannot show a notification itself, it no longer falls back to one from Script Editor (clicking that opened Script Editor). The reason goes to the event log.
+- The unread preview column has no setting any more: it appears on the right while there are unread tabs (a quarter of the screen, 24 to 48 columns) and only if the terminal keeps at least 40 columns.
+- AutoYes now answers the suggestion in a finished tab's input box: when the dimmed suggestion contains the word OK, MornDeck types it and presses Enter, even in the tab you are looking at. Text already typed is sent only when it is exactly OK. It no longer types `OK` into an empty input box.
+- Dragging, moving and sorting tabs stays within their group.
+- File links also find paths with Japanese names and paths written right after Japanese text. Clicking a folder opens it; `.app` bundles and executable files are only shown in Finder.
+- Copying from an agent tab keeps the line break before lines starting with `●` or `1)`.
+
+### Fixed
+
+- A link from the app inside a tab (OSC 8) that ran into the Japanese text after its URL now stops before that text.
+
 ## 0.5.25
 
 ### Added
