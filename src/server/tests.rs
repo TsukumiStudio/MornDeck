@@ -4444,7 +4444,7 @@ fn group_tabs(tag: &str, names: &[&str]) -> (super::Shared, std::path::PathBuf) 
     {
         let mut st = super::lock(&s);
         st.sock = dir.join("t.sock").to_string_lossy().into_owned();
-        (st.cols, st.rows, st.sidebar) = (80, 20, 24);
+        (st.cols, st.rows, st.sidebar) = (80, 30, 24);
     }
     for n in names {
         super::api(
@@ -4632,10 +4632,10 @@ fn cursor_clamped_when_rows_shrink() {
 #[cfg(unix)]
 fn side_text(s: &super::Shared) -> Vec<String> {
     let st = super::lock(s);
-    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 20)).unwrap();
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 30)).unwrap();
     t.draw(|f| super::draw(f, &st)).unwrap();
     let b = t.backend().buffer().clone();
-    (0..20)
+    (0..30)
         .map(|y| (0..23).map(|x| b[(x, y)].symbol().to_string()).collect())
         .collect()
 }
@@ -4731,5 +4731,62 @@ fn f12_enter_on_header_toggles_collapse() {
         !super::lock(&s).collapsed.contains("/x/proj_a"),
         "→ でも開く"
     );
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+fn tab_names(s: &super::Shared) -> String {
+    super::lock(s)
+        .tabs
+        .iter()
+        .map(|t| t.name.clone().unwrap())
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn move_tab_stays_in_group() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("mv1", &["a", "b", "c"]);
+    set_groups(&s, &["A", "A", "B"]);
+    super::lock(&s).move_tab(0, 2);
+    assert_eq!(tab_names(&s), "bac", "B の前で止まる");
+    super::lock(&s).move_tab(2, 0);
+    assert_eq!(tab_names(&s), "bac", "B のタブは A へ入らない");
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn drag_stops_at_group_edge() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("mv2", &["a", "b", "c"]);
+    set_groups(&s, &["/x/A", "/x/A", "/x/B"]);
+    // 行: 見出し A, a, b, 見出し B, c
+    let top = super::rows(24).2 as i32 + 1;
+    let mut inp = super::Input::default();
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<0;6;{}M", top + 1).as_bytes());
+    for dy in 2..=4 {
+        side_text(&s);
+        inp.feed(&s, format!("\x1b[<32;6;{}M", top + dy).as_bytes());
+    }
+    assert_eq!(tab_names(&s), "bac");
+    // 端で止まったあとも、引きずっているのは a のまま。上の行 (b) へ戻すと a が上へ
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<32;6;{}M", top + 1).as_bytes());
+    inp.feed(&s, format!("\x1b[<0;6;{}m", top + 1).as_bytes());
+    assert_eq!(tab_names(&s), "abc");
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn sort_tabs_sorts_within_group() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("mv3", &["z", "b", "a"]);
+    set_groups(&s, &["B", "A", "A"]);
+    super::lock(&s).sort_tabs();
+    assert_eq!(tab_names(&s), "zab");
     close_group_tabs(&s, &dir);
 }

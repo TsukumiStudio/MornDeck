@@ -271,8 +271,10 @@ impl Input {
                     && let Some(SideRow::Tab(to)) = st.row_at(row)
                     && to != from
                 {
+                    // グループの端で止まることがあるので、動いた先は id で引き直す
+                    let id = st.tabs.get(from).map(|t| t.id);
                     st.move_tab(from, to);
-                    self.moving = Some(to);
+                    self.moving = st.tabs.iter().position(|t| Some(t.id) == id);
                     mark(s, &mut st);
                 }
                 return false;

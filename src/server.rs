@@ -1074,20 +1074,31 @@ impl State {
         let line = v.to_string();
         self.subs.retain(|s| s.send(line.clone()).is_ok());
     }
-    /// タブを名前 (無ければタイトル) の abc 順に並べる。大文字と小文字は区別しない。表示中のタブはそのまま
+    /// タブを名前 (無ければタイトル) の abc 順に並べる。大文字と小文字は区別しない。グループの中だけで並べ、グループの順は変えない。表示中のタブはそのまま
     fn sort_tabs(&mut self) {
-        let active = self.tabs.get(self.active).map(|t| t.id);
-        self.tabs
-            .sort_by_cached_key(|t| t.name.as_ref().unwrap_or(&t.title).to_lowercase());
-        if let Some(i) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
-            self.active = i;
-        }
+        let keep = self.keep_place();
+        let order: Vec<String> = self.groups().into_iter().map(|g| g.0).collect();
+        self.tabs.sort_by_cached_key(|t| {
+            (
+                order.iter().position(|g| *g == t.group),
+                t.name.as_ref().unwrap_or(&t.title).to_lowercase(),
+            )
+        });
+        self.restore_place(keep);
         log_event(&self.sock, "ui", &json!({"sort_tabs": true}));
     }
     /// タブを from の位置から to の位置へ動かす。表示中のタブと F12 のカーソルは同じタブのまま
     fn move_tab(&mut self, from: usize, to: usize) {
         let n = self.tabs.len();
-        if from >= n || to >= n || from == to {
+        if from >= n || to >= n {
+            return;
+        }
+        // 動かせるのは同じグループの中だけ。外へ引っ張ったらグループの端で止める
+        let Some((_, range)) = self.groups().into_iter().find(|g| g.1.contains(&from)) else {
+            return;
+        };
+        let to = to.clamp(range.start, range.end - 1);
+        if from == to {
             return;
         }
         let keep = self.keep_place();
