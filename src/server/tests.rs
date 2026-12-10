@@ -284,6 +284,129 @@ fn drag_selects_only_inside_the_terminal() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// プレビューには、下端の入力欄 (罫線から下) と前後の空行を除いた行を出す
+#[test]
+fn preview_lines_drop_the_input_box() {
+    let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        super::preview_lines(&l(&[
+            "⏺ 1 行目",
+            "",
+            "",
+            "⏺ 終わりました。",
+            "",
+            "────",
+            "❯",
+            "────",
+            "  git  Opus 5.5",
+            ""
+        ])),
+        l(&["⏺ 1 行目", "", "⏺ 終わりました。"])
+    );
+    assert_eq!(
+        super::preview_lines(&l(&["$ ls", "a b", ""])),
+        l(&["$ ls", "a b"])
+    );
+    assert_eq!(super::clip("あいうえ", 5), "あい");
+}
+
+/// 「Unread preview」をオンにすると右に列を取り (端末の幅はその分狭く、Unread の有無では変えない)、
+/// Unread のタブの名前と画面の終わりを並べる。押すとそのタブへ移る。狭い画面では列を取らない
+#[cfg(unix)]
+#[test]
+fn unread_tabs_are_previewed_in_a_right_column() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-preview-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        (st.cols, st.rows, st.sidebar) = (204, 30, 24);
+    }
+    for name in ["main", "other"] {
+        super::api(
+            &s,
+            &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name}),
+        )
+        .unwrap();
+    }
+    {
+        let mut st = super::lock(&s);
+        assert_eq!(st.preview_width(), 0, "既定はオフ");
+        st.alerts.preview = true;
+        assert_eq!(st.preview_width(), 60);
+        assert_eq!(st.inner_size().0, 204 - 24 - 60);
+        st.cols = 150;
+        assert_eq!(st.preview_width(), 42);
+        st.cols = 120;
+        assert_eq!(st.preview_width(), 0, "端末に 80 列を残せない");
+        st.cols = 204;
+        st.alerts.preview = false;
+    }
+    // Config の「Unread preview」で切り替えると、タブの端末の幅も変わる
+    {
+        let mut st = super::lock(&s);
+        let sel = super::menu_sel(&st, |r| *r == super::Row::Preview);
+        st.menu = Some(super::Menu::new(sel));
+    }
+    super::menu_input(&s, b"\x1b[C");
+    {
+        let mut st = super::lock(&s);
+        assert!(st.alerts.preview);
+        assert_eq!(super::screen_lines(&st.tabs[1].term).len(), 30);
+        assert_eq!(
+            alacritty_terminal::grid::Dimensions::columns(st.tabs[1].term.grid()),
+            204 - 24 - 60
+        );
+        st.menu = None;
+        let t = &mut st.tabs[1];
+        t.parser.advance(
+            &mut t.term,
+            "\x1b[2J\x1b[H⏺ 調べ終わりました。\r\n────\r\n❯\r\n────".as_bytes(),
+        );
+        t.unread = true;
+        t.state = Some("done");
+        st.active = 0;
+    }
+    let draw = || {
+        let st = super::lock(&s);
+        let mut t =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(st.cols, st.rows)).unwrap();
+        t.draw(|f| super::draw(f, &st)).unwrap();
+        let b = t.backend().buffer().clone();
+        (0..st.rows)
+            .map(|y| {
+                (204 - 60..204)
+                    .map(|x| b[(x, y)].symbol().to_string())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let col = draw();
+    assert!(col[0].contains("Unread (1)"), "{col:?}");
+    assert!(col[2].contains("✓ other"), "{col:?}");
+    assert!(
+        col[3].replace(' ', "").contains("⏺調べ終わりました。"),
+        "{col:?}"
+    );
+    assert!(!col.iter().any(|l| l.contains('❯')), "{col:?}");
+    let mut inp = super::Input::default();
+    inp.feed(
+        &s,
+        format!("\x1b[<0;{};3M\x1b[<0;{};3m", 204 - 30, 204 - 30).as_bytes(),
+    );
+    assert_eq!(super::lock(&s).active, 1);
+    super::lock(&s).tabs[1].unread = false;
+    assert!(draw()[2].contains("No unread tabs"));
+    for t in super::lock(&s).tabs.iter() {
+        let _ = std::process::Command::new("kill")
+            .arg(t.child.process_id().unwrap().to_string())
+            .status();
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// 入力欄が空で、メニューが出ていないときだけ空とみなす
 #[test]
 fn empty_input_is_an_empty_prompt_line_without_a_menu() {
@@ -1376,11 +1499,12 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
     // 狭いと見出しは 2 行
     assert_eq!(super::rows(14).0, 2);
     // F12 で Exit / + / Config を選ぶと、右側は端末の代わりに説明かメニュー
+    // Config の行が全部入る高さ (入らないと下の案内が切れる)
     let all = |st: &super::State| {
-        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 30)).unwrap();
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 32)).unwrap();
         t.draw(|f| super::draw(f, st)).unwrap();
         let b = t.backend().buffer().clone();
-        (0..30)
+        (0..32)
             .map(|y| {
                 (0..80)
                     .map(|x| b[(x, y)].symbol().to_string())
@@ -1504,7 +1628,8 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             notify: false,
             quiet_hooked: true,
             usage: true,
-            links: true
+            links: true,
+            preview: false
         }
     );
     for row in [super::Row::Popup, super::Row::Quiet] {
@@ -1520,7 +1645,8 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             notify: true,
             quiet_hooked: false,
             usage: true,
-            links: true
+            links: true,
+            preview: false
         }
     );
     // 前の版の「音: オン」は Glass として読む

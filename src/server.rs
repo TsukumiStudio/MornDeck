@@ -24,6 +24,10 @@ use serde_json::{Value, json};
 use crate::hooks;
 
 const SIDEBAR_MIN: u16 = 12;
+/// 右の Unread の列の幅 (端末の残りの 1/3) と、そのとき端末に残す幅
+const PREVIEW_MIN: u16 = 28;
+const PREVIEW_MAX: u16 = 60;
+const PREVIEW_MAIN_MIN: u16 = 80;
 // F12: control+] は Warp などが横取りし、ssh 越しに届かないことがある
 const PREFIX: &[u8] = b"\x1b[24~";
 /// Shift+F12。サイドバーを隠す・戻す
@@ -186,6 +190,8 @@ struct Alerts {
     usage: bool,
     /// タブの中の URL を外側の端末で開けるリンク (OSC 8) にして出す
     links: bool,
+    /// 右に列を取り、Unread のタブの画面の終わりを並べる
+    preview: bool,
 }
 
 impl Default for Alerts {
@@ -196,6 +202,7 @@ impl Default for Alerts {
             quiet_hooked: true,
             usage: true,
             links: true,
+            preview: false,
         }
     }
 }
@@ -243,11 +250,12 @@ fn load_alerts(sock: &str) -> Alerts {
         quiet_hooked: b("quiet_hooked", d.quiet_hooked),
         usage: b("usage", d.usage),
         links: b("links", d.links),
+        preview: b("preview", d.preview),
     }
 }
 
 fn save_alerts(sock: &str, a: &Alerts) {
-    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links});
+    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "preview": a.preview});
     log_event(sock, "config", &v);
     let _ = write_atomic(&config_path(sock), &v.to_string());
 }
@@ -579,6 +587,8 @@ enum Hit {
     MenuButton(usize, u8),
     /// タブのメニューの項目
     TabRow(usize),
+    /// 右の列の Unread のタブ (タブの位置)
+    Preview(usize),
 }
 
 /// 1 行の入力欄。back は入力位置 (末尾から何文字手前か。0 で末尾)
@@ -742,6 +752,8 @@ enum Row {
     Usage,
     /// URL を外側の端末で開けるリンクにするか
     Links,
+    /// Unread のタブを右の列に出すか
+    Preview,
     Sound,
     Popup,
     Quiet,
@@ -763,6 +775,7 @@ fn menu_rows(st: &State) -> Vec<Row> {
         Row::Sidebar,
         Row::Usage,
         Row::Links,
+        Row::Preview,
         Row::SortTabs,
         Row::Head("Notifications"),
         Row::Sound,
@@ -894,6 +907,10 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
             sub("Clickable links"),
             format!("← {} →", on(st.alerts.links)),
         ),
+        Row::Preview => (
+            sub("Unread preview"),
+            format!("← {} →", on(st.alerts.preview)),
+        ),
         Row::Sound => (
             sub("Sound when done"),
             format!("← {} →", st.alerts.sound.as_deref().unwrap_or("none")),
@@ -1020,9 +1037,22 @@ fn lock(s: &Shared) -> MutexGuard<'_, State> {
 impl State {
     fn inner_size(&self) -> (u16, u16) {
         (
-            self.cols.saturating_sub(self.side()).max(2),
+            self.cols
+                .saturating_sub(self.side() + self.preview_width())
+                .max(2),
             self.rows.saturating_sub(self.hidden as u16).max(1),
         )
+    }
+    /// 右の Unread の列の幅。オフか、端末に PREVIEW_MAIN_MIN 列を残せないときは 0。
+    /// Unread のタブの有無では変えない (変えるとそのたびに全部のタブの大きさが変わり、エージェントが描き直す)
+    fn preview_width(&self) -> u16 {
+        let rest = self.cols.saturating_sub(self.side());
+        let w = (rest / 3).clamp(PREVIEW_MIN, PREVIEW_MAX);
+        if self.alerts.preview && rest >= w + PREVIEW_MAIN_MIN {
+            w
+        } else {
+            0
+        }
     }
     /// 描いているサイドバーの幅 (隠していれば 0)
     fn side(&self) -> u16 {

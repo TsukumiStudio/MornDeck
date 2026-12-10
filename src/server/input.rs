@@ -277,7 +277,8 @@ impl Input {
             let mut changed = std::mem::replace(&mut st.hover, hover) != hover;
             // 端末の中では、乗っている URL に下線を引く
             let side = st.side() as i32;
-            let th = (st.alerts.links && !popup && x >= side && y >= 0)
+            let inner = st.inner_size().0 as i32;
+            let th = (st.alerts.links && !popup && x >= side && x < side + inner && y >= 0)
                 .then(|| ((x - side) as u16, y as u16));
             changed |= std::mem::replace(&mut st.term_hover, th) != th;
             match hit {
@@ -369,6 +370,7 @@ impl Input {
                             Row::Sidebar
                                 | Row::Usage
                                 | Row::Links
+                                | Row::Preview
                                 | Row::Sound
                                 | Row::Popup
                                 | Row::Quiet
@@ -410,6 +412,13 @@ impl Input {
                     }
                     return false;
                 }
+                // 右の列の Unread のタブは、押すとそのタブへ移る
+                (0, Some(Hit::Preview(i))) if !popup && i < st.tabs.len() => {
+                    st.active = i;
+                    st.prefix = false;
+                    mark(s, &mut st);
+                    return false;
+                }
                 (0, None) if popup => {
                     st.menu = None;
                     st.session = None;
@@ -423,6 +432,7 @@ impl Input {
             return false;
         }
         let side = st.side() as i32;
+        let inner = st.inner_size().0 as i32;
         let a = st.active;
         let links_on = st.alerts.links;
         let Some(t) = st.tabs.get_mut(a) else {
@@ -468,7 +478,7 @@ impl Input {
             Column(col),
         );
         match (self.selecting, motion, press) {
-            (None, false, true) if x >= side => {
+            (None, false, true) if x >= side && x < side + inner => {
                 t.term.selection = Some(Selection::new(SelectionType::Simple, pt, Side::Left));
                 self.selecting = Some(pt);
                 self.dragged = false;
