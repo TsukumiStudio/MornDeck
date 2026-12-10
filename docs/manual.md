@@ -136,7 +136,7 @@ Turn on AutoYes in a tab's menu and MornDeck answers Yes to Yes / No permission 
 - It also answers Yes to prompts for deleting files or running `git push`. Turn it on only in tabs whose work you trust.
 - It answers only permission prompts: every option starts with `Yes`, `No`, `Allow`, `Always allow`, `Cancel`, `Deny` or `Decline` (in English), and one of them declines. It picks the first `Yes`, or else `Allow` (this time only, as in codex's Computer Use prompt). It never picks `Allow for this session` or `Always allow`.
 - With the claude hooks installed, it leaves questions and plan approvals to you. Without hooks, or with codex and copilot, it cannot tell them apart and answers any such menu.
-- When an AutoYes tab finishes and nobody has looked at it yet (unread), MornDeck waits 3 seconds and then types `OK` into its empty input box and sends it, so the agent keeps going. It sends once per answer and at most 3 times in a row; typing in the tab (or `send`, `press_keys`, `choose` through the API) resets the count. It does not send when the tab is on screen, a menu is shown, or the input box is not empty (codex shows a hint in its empty input box, so codex tabs get no `OK`).
+- When a tab has finished (also one on screen) and its input box shows a suggestion (dim text, such as the one claude adds to "type OK to continue") containing the word `OK`, MornDeck types that suggestion and sends it. When the text you typed yourself is exactly `OK`, it only presses Enter. An OK inside a word (`BOOK`, `OKAY`) does not count.
 
 ## API
 
@@ -227,7 +227,7 @@ MornDeck POSTs JSON to the registered URLs at these moments. When the URL cannot
 | --- | --- |
 | The agent finished a reply | `{"event": "state", "state": "done", "tab": {...}, "answer": "...", "seq": 3}` |
 | The agent showed options | `{"event": "choices", "tab": {...}, "question": {...}, "options": [{"n": 1, "label": "Yes", "selected": true}]}` |
-| AutoYes answered | `{"event": "auto_yes", "tab": {...}, "label": "Yes", "options": [...]}` (`"sent": "OK"` and empty `options` when it typed `OK` into a finished tab) |
+| AutoYes answered | `{"event": "auto_yes", "tab": {...}, "label": "Yes", "options": [...]}` |
 | The server started (first start, `mdeck restart`, first start after an update) | `{"event": "server_started", "reason": "restart", "version": "0.5.3", "previous_version": "0.5.2", "owner": null, "resumed": 20, "tabs": [{...}]}` |
 | The agent needs to log in again | `{"event": "state", "state": "auth_required", "tab": {...}, "error": "authentication_failed", "message": "Login expired · Please run /login"}` |
 

@@ -102,10 +102,8 @@ struct Tab {
     auto_entered: bool,
     /// 答えなかったメニューの画面 (auto_yes.log に同じ画面を何度も書かない)
     auto_skipped: Option<Vec<String>>,
-    /// 完了した時刻。自動の OK は画面が落ち着いてから送る
-    done_at: Option<std::time::Instant>,
-    /// 人 (画面の入力や API) が触ってから、自動で OK を送った回数と、最後に送った回答の番号 (answer_seq)
-    auto_ok: (u32, Option<u64>),
+    /// 自動 OK で入力欄の候補を打った時刻。少し置いてから Enter を送る (同じ書き込みで送るとペーストの一部として扱われ送信されない)
+    auto_ok: Option<std::time::Instant>,
     /// シェルが OSC 7 で知らせた今のフォルダ。他のプロセスのフォルダを読めない OS (Windows) で使う
     osc_cwd: Option<String>,
     /// 出力の切れ目で途切れた OSC 7 の頭 (次の出力とつなげて読む)
@@ -1453,8 +1451,7 @@ fn new_tab(
         codex_prompt: None,
         gone: None,
         auto_skipped: None,
-        done_at: None,
-        auto_ok: (0, None),
+        auto_ok: None,
         osc_cwd: None,
         osc_tail: Vec::new(),
         screen_wait: false,

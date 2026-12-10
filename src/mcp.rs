@@ -24,7 +24,7 @@ fn tools() -> Value {
             "args": {"type": "string", "description": "Arguments for the agent (passed to the shell as is)"},
             "run": {"type": "string", "description": "Shell command to run instead of an agent. \"\" leaves a plain shell"},
             "yolo": {"type": "boolean", "description": "DANGEROUS: start with no permission prompts and no sandbox (claude --dangerously-skip-permissions / codex --dangerously-bypass-approvals-and-sandbox / copilot --yolo). Stays on when the tab is resumed after a restart. Default false"},
-            "auto_yes": {"type": "boolean", "description": "Automatically pick the first Yes on Yes/No permission menus, including confirmations for deleting files or pushing, and type OK into the empty input box when the tab finishes unread (at most 3 times in a row until someone types in the tab). Persists across restarts. Default false"},
+            "auto_yes": {"type": "boolean", "description": "Automatically pick the first Yes on Yes/No permission menus, including confirmations for deleting files or pushing, and send the suggested reply in the input box when it contains the word OK after the tab finishes. Persists across restarts. Default false"},
             "wait": {"type": "boolean", "description": "Wait until ready (default true)"},
             "timeout_ms": {"type": "integer", "description": "Maximum wait in ms. Default 50000"}}}},
         {"name": "close_tab", "description": "Close a tab; the agent inside ends too. Pass owner instead of tab to close every tab of that owner (the tab you are running in is skipped). Closing your own tab is refused unless force: true",

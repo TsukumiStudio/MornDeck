@@ -184,3 +184,55 @@ pub(super) fn auth_lines(lines: &[String]) -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+
+/// 入力欄に出ている OK の候補 (「続けるには OK と入力してください」に添えて claude が出す候補など)。
+/// 画面の下のほう (空でない最後の 8 行) にある、入力欄の印 (❯ › >) の後ろの文を見る。メニューが出ていれば読まない。
+/// 候補 (薄い色・灰色でまだ入力されていない文) が単語の OK を含めば、その文を返す (打って Enter で進める)。
+/// 打ち込み済みの文は、ぴったり OK のときだけ空の文を返す (Enter だけ送る。打っている途中の文は送らない)
+pub(super) fn ok_in_input(term: &Term<Listener>) -> Option<String> {
+    use alacritty_terminal::index::{Column, Line};
+    let lines = screen_lines(term);
+    if !parse_options(&lines).is_empty() {
+        return None;
+    }
+    let (y, text) = lines
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .take(8)
+        .find_map(|(y, l)| {
+            let t = l.trim_matches([' ', '│', '┃']);
+            let r = t.strip_prefix(['❯', '›', '>'])?;
+            // claude は ❯ の後ろを NBSP にする
+            (r.starts_with([' ', '\u{a0}']) && has_ok_word(r.trim()))
+                .then(|| (y, r.trim().to_string()))
+        })?;
+    // 文の最初の文字のセルの色で、候補か打ち込み済みかを見分ける。
+    // カーソル (反転) が重なった文字は色が変わっているので、その次の文字で見る
+    let g = term.grid();
+    let row = &g[Line(y as i32)];
+    let mark = (0..g.columns()).find(|c| matches!(row[Column(*c)].c, '❯' | '›' | '>'))?;
+    let first = (mark + 1..g.columns())
+        .map(|c| &row[Column(c)])
+        .filter(|c| !c.c.is_whitespace())
+        .find(|c| !c.flags.contains(Flags::INVERSE))?;
+    let ghost =
+        first.flags.contains(Flags::DIM) || first.fg != AColor::Named(NamedColor::Foreground);
+    match (ghost, text.as_str()) {
+        (true, _) => Some(text),
+        (false, "OK") => Some(String::new()),
+        _ => None,
+    }
+}
+
+/// 単語としての OK を含むか (BOOK・OKAY の中の OK は数えない)
+fn has_ok_word(s: &str) -> bool {
+    let c: Vec<char> = s.chars().collect();
+    (0..c.len().saturating_sub(1)).any(|i| {
+        c[i] == 'O'
+            && c[i + 1] == 'K'
+            && (i == 0 || !c[i - 1].is_ascii_alphanumeric())
+            && c.get(i + 2).is_none_or(|n| !n.is_ascii_alphanumeric())
+    })
+}

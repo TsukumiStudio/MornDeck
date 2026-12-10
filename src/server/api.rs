@@ -207,7 +207,6 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             st.tabs[i].last_used = now_secs();
             if matches!(cmd, "send" | "press_keys" | "choose") {
                 st.tabs[i].typed = Some(std::time::Instant::now());
-                st.tabs[i].auto_ok.0 = 0;
             }
             if std::mem::take(&mut st.tabs[i].unread) {
                 mark(s, &mut st);
@@ -1165,9 +1164,6 @@ pub(super) fn set_state(s: &Shared, st: &mut State, id: u32, state: Option<&'sta
     };
     let changed = st.tabs[i].state != state;
     st.tabs[i].state = state;
-    if state == Some("done") {
-        st.tabs[i].done_at = Some(std::time::Instant::now());
-    }
     if matches!(state, Some("done" | "idle")) {
         st.tabs[i].auth_alerted = false;
     }
@@ -1340,7 +1336,12 @@ pub(super) fn auto_yes_loop(s: Shared) {
         std::thread::sleep(Duration::from_millis(300));
         let mut st = lock(&s);
         // 時間で見切るもの (auto_wait) があるときと、画面が動かないままオンにされたときのために、長くても 2 秒で見直す
-        if st.changes == seen && !st.tabs.iter().any(|t| t.auto_wait.is_some()) {
+        if st.changes == seen
+            && !st
+                .tabs
+                .iter()
+                .any(|t| t.auto_wait.is_some() || t.auto_ok.is_some())
+        {
             st = wait_change(&s, st, Duration::from_secs(2));
         }
         seen = st.changes;
@@ -1361,6 +1362,29 @@ pub(super) fn auto_yes_loop(s: Shared) {
                 continue;
             }
             let lines = screen_lines(&t.term);
+            // 自動 OK: 完了したタブの入力欄に OK を含む候補が出ていれば (見ているタブでも) その文を打ち、次の回に Enter を送る
+            if let Some(at) = t.auto_ok {
+                if now.saturating_duration_since(at) >= Duration::from_millis(150) {
+                    t.auto_ok = None;
+                    let _ = t.writer.write_all(b"\r");
+                    log_event(
+                        &sock,
+                        "auto_yes",
+                        &json!({"tab": t.id, "name": t.name, "entered": "OK"}),
+                    );
+                }
+                continue;
+            }
+            if t.state == Some("done")
+                && t.auto_pressed.as_ref() != Some(&lines)
+                && let Some(text) = ok_in_input(&t.term)
+            {
+                // 候補の文を打つ (打ち込み済みなら空で、Enter だけ送る)
+                let _ = t.writer.write_all(text.as_bytes());
+                t.auto_ok = Some(now);
+                t.auto_pressed = Some(lines);
+                continue;
+            }
             // 押しても画面が変わらない codex のメニューは、Yes にカーソルがあれば Enter で確定する (1 回だけ)
             if t.auto_pressed.as_ref() == Some(&lines)
                 && !t.auto_entered
@@ -1428,77 +1452,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
         for id in give_up {
             set_state(&s, &mut st, id, Some("waiting"));
         }
-        auto_ok(&s, &mut st, now);
     }
-}
-
-/// 人が触らないまま自動で OK を送る回数の上限。エージェントが止まるたびに続けさせ続けないように
-pub(super) const AUTO_OK_MAX: u32 = 3;
-/// 完了してから OK を送るまで待つ時間 (画面が落ち着くのと、人が見て止める間)
-pub(super) const AUTO_OK_DELAY: Duration = Duration::from_secs(3);
-
-/// AutoYes のタブが完了してまだ見られていない (Unread) とき、入力欄が空でメニューも出ていなければ「OK」と打って送る。
-/// 1 回の完了に 1 回だけ、人が触らないまま AUTO_OK_MAX 回まで
-pub(super) fn auto_ok(s: &Shared, st: &mut State, now: std::time::Instant) {
-    let sock = st.sock.clone();
-    for i in 0..st.tabs.len() {
-        let t = &mut st.tabs[i];
-        if !(t.auto_yes && t.unread && t.state == Some("done"))
-            || t.auto_ok.0 >= AUTO_OK_MAX
-            || t.auto_ok.1 == Some(t.answer_seq)
-            || t.done_at
-                .is_none_or(|at| now.saturating_duration_since(at) < AUTO_OK_DELAY)
-        {
-            continue;
-        }
-        let lines = screen_lines(&t.term);
-        if !empty_input(&lines) {
-            continue;
-        }
-        let data: &[u8] = if t.term.mode().contains(TermMode::BRACKETED_PASTE) {
-            b"\x1b[200~OK\x1b[201~"
-        } else {
-            b"OK"
-        };
-        if t.writer.write_all(data).is_err() {
-            continue;
-        }
-        t.auto_ok = (t.auto_ok.0 + 1, Some(t.answer_seq));
-        let (id, n) = (t.id, t.auto_ok.0);
-        log_event(
-            &sock,
-            "auto_yes",
-            &json!({"tab": id, "name": t.name, "sent": "OK", "count": n}),
-        );
-        let ev = json!({"event": "auto_yes", "tab": st.tab_json(i), "label": "OK", "options": [], "sent": "OK"});
-        st.notify(ev);
-        // 本文と同じ書き込みで Enter を送ると TUI がペーストの一部として扱い送信しない
-        let s = s.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(150));
-            let mut st = lock(&s);
-            let Some(t) = st.tab(id) else {
-                return;
-            };
-            if t.writer.write_all(b"\r").is_ok() {
-                set_state(&s, &mut st, id, Some("working"));
-            }
-        });
-    }
-}
-
-/// 画面の下のほうにエージェントの入力欄 (❯ か › で始まる行) があり、何も入っていない。メニュー (カーソル付きの選択肢) は出ていない
-pub(super) fn empty_input(lines: &[String]) -> bool {
-    if parse_options(lines).iter().any(|o| o["selected"] == true) {
-        return false;
-    }
-    lines
-        .iter()
-        .rev()
-        .filter(|l| !l.trim().is_empty())
-        .take(6)
-        .find_map(|l| l.trim().strip_prefix(['❯', '›']))
-        .is_some_and(|rest| rest.trim().is_empty())
 }
 
 /// codex の「Field n/m」の確認 (Computer Use の許可など) は PermissionRequest のフックが来ないので、画面に出たら waiting にする

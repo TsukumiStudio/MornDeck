@@ -407,129 +407,6 @@ fn unread_tabs_are_previewed_in_a_right_column() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// 入力欄が空で、メニューが出ていないときだけ空とみなす
-#[test]
-fn empty_input_is_an_empty_prompt_line_without_a_menu() {
-    let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let claude = |input: &str| {
-        l(&[
-            "⏺ 終わりました。",
-            "",
-            "────",
-            input,
-            "────",
-            "  git  Opus 5.5",
-            "  ⏵⏵ auto mode on",
-        ])
-    };
-    assert!(super::empty_input(&claude("❯\u{a0}")));
-    assert!(!super::empty_input(&claude("❯ 書きかけ")));
-    assert!(!super::empty_input(&l(&[
-        " Do you want to proceed?",
-        " ❯ 1. Yes",
-        "   2. No"
-    ])));
-    // codex の入力欄の案内 (薄い字) は中身と見分けられないので、空とみなさない
-    assert!(!super::empty_input(&l(&[
-        "› Ask Codex to do anything",
-        "  GPT-6.1-Sol low · ~/git"
-    ])));
-    assert!(!super::empty_input(&l(&["$ ls", "a b"])));
-}
-
-/// AutoYes のタブが完了して見られていない (Unread) とき、少し待ってから「OK」と打って送る。回答 1 つに 1 回、
-/// 人が触らないまま AUTO_OK_MAX 回まで。見たタブ・AutoYes でないタブ・入力欄に書きかけがあるタブには送らない
-#[cfg(unix)]
-#[test]
-fn auto_yes_sends_ok_to_unread_done_tabs() {
-    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let s: super::Shared = Default::default();
-    let dir = std::env::temp_dir().join(format!("mdeck-autook-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    {
-        let mut st = super::lock(&s);
-        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
-        (st.cols, st.rows, st.sidebar) = (100, 20, 24);
-    }
-    let out = dir.join("typed.txt");
-    let run = format!(
-        "stty raw -echo; printf '\\033[2J\\033[H⏺ done\\r\\n────\\r\\n❯ \\r\\n────\\r\\n'; cat > '{}'",
-        out.display()
-    );
-    super::api(
-        &s,
-        &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": run}),
-    )
-    .unwrap();
-    let drawn = (0..50).any(|_| {
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        super::screen_lines(&super::lock(&s).tabs[0].term)
-            .iter()
-            .any(|l| l == "⏺ done")
-    });
-    assert!(drawn);
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let typed = || String::from_utf8(std::fs::read(&out).unwrap_or_default()).unwrap();
-    // 完了から AUTO_OK_DELAY 経ったことにして 1 回動かす
-    let finish = |unread: bool, auto_yes: bool| {
-        let mut st = super::lock(&s);
-        let t = &mut st.tabs[0];
-        t.state = Some("done");
-        t.answer_seq += 1;
-        t.unread = unread;
-        t.auto_yes = auto_yes;
-        t.done_at = Some(std::time::Instant::now() - super::AUTO_OK_DELAY);
-    };
-    let tick = || {
-        let mut st = super::lock(&s);
-        super::auto_ok(&s, &mut st, std::time::Instant::now());
-        drop(st);
-        std::thread::sleep(std::time::Duration::from_millis(400));
-    };
-    finish(false, true);
-    tick();
-    finish(true, false);
-    tick();
-    assert_eq!(typed(), "", "見たタブか AutoYes でないタブに送った");
-    finish(true, true);
-    // 完了の直後は待つ
-    super::lock(&s).tabs[0].done_at = Some(std::time::Instant::now());
-    tick();
-    assert_eq!(typed(), "");
-    super::lock(&s).tabs[0].done_at = Some(std::time::Instant::now() - super::AUTO_OK_DELAY);
-    tick();
-    assert_eq!(typed(), "OK\r");
-    assert_eq!(super::lock(&s).tabs[0].state, Some("working"));
-    // 同じ回答には二度送らない
-    super::lock(&s).tabs[0].state = Some("done");
-    tick();
-    assert_eq!(typed(), "OK\r");
-    for _ in 1..super::AUTO_OK_MAX + 1 {
-        finish(true, true);
-        tick();
-    }
-    assert_eq!(
-        typed(),
-        "OK\r".repeat(super::AUTO_OK_MAX as usize),
-        "上限を超えて送った"
-    );
-    // 人が打ち込むと数え直す
-    let mut inp = super::Input::default();
-    super::lock(&s).active = 0;
-    inp.feed(&s, b"x");
-    finish(true, true);
-    tick();
-    assert!(typed().ends_with("xOK\r"), "{:?}", typed());
-    let log = std::fs::read_to_string(dir.join("events.log")).unwrap_or_default();
-    assert!(log.contains("\"sent\":\"OK\""), "{log}");
-    for t in super::lock(&s).tabs.iter() {
-        let _ = std::process::Command::new("kill")
-            .arg(t.child.process_id().unwrap().to_string())
-            .status();
-    }
-    let _ = std::fs::remove_dir_all(dir);
-}
-
 // sh・stty・cat を使う
 #[cfg(unix)]
 #[test]
@@ -4846,4 +4723,145 @@ fn group_tick_regroups_and_redraws_without_output() {
     assert!(st.dirty, "描き直す");
     drop(st);
     close_group_tabs(&s, &dir);
+}
+
+/// 入力欄の OK を、候補 (薄い文字) か打ち込み済みかで見分ける。メニューや OK 以外の入力は読まない
+#[test]
+fn ok_in_input_tells_suggestion_from_typed_text() {
+    use alacritty_terminal::vte::ansi::Processor;
+    let screen = |text: &str| {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut term = alacritty_terminal::Term::new(
+            alacritty_terminal::term::Config::default(),
+            &alacritty_terminal::term::test::TermSize::new(40, 8),
+            super::Listener(tx),
+        );
+        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new()
+            .advance(&mut term, text.as_bytes());
+        super::ok_in_input(&term)
+    };
+    let rule = "─".repeat(20);
+    let input = |body: &str| {
+        format!("Type OK to continue\r\n{rule}\r\n❯ {body}\r\n{rule}\r\n  ? for shortcuts")
+    };
+    // 候補 (薄い・灰色の文字) は打つ文を返す。打ち込み済みの「OK」は空 (Enter だけ送る)
+    let some = |t: &str| Some(t.to_string());
+    assert_eq!(screen(&input("\x1b[2mOK\x1b[0m")), some("OK"), "薄い文字");
+    assert_eq!(
+        screen(&input("\x1b[90mOK\x1b[0m")),
+        some("OK"),
+        "灰色の文字"
+    );
+    assert_eq!(screen(&input("OK")), some(""), "打ち込み済み");
+    // OK を含む候補も、その文を打つ
+    assert_eq!(
+        screen(&input("\x1b[2mOK、続けて\x1b[0m")),
+        some("OK、続けて")
+    );
+    assert_eq!(
+        screen(&input("\x1b[90mLooks good, OK to proceed\x1b[0m")),
+        some("Looks good, OK to proceed")
+    );
+    // 本物の claude は ❯ の後ろを NBSP (\u{a0}) にし、候補の先頭の文字にカーソル (反転) を重ねる
+    let real = |body: &str| {
+        format!("Type OK to continue\r\n{rule}\r\n❯\u{a0}{body}\r\n{rule}\r\n  ? for shortcuts")
+    };
+    assert_eq!(
+        screen(&real("\x1b[7mO\x1b[0m\x1b[2mK、解決済にして。\x1b[0m")),
+        some("OK、解決済にして。"),
+        "NBSP と反転のカーソル"
+    );
+    assert_eq!(screen(&real("\x1b[2mOK\x1b[0m")), some("OK"));
+    assert_eq!(screen(&real("OK")), some(""), "NBSP の後ろに打ち込み済み");
+    // 単語の一部の OK (BOOK・OKAY) は数えない
+    assert_eq!(screen(&input("\x1b[2mBOOK it\x1b[0m")), None);
+    assert_eq!(screen(&input("\x1b[2mOKAY\x1b[0m")), None);
+    // 自分で打った文は、ぴったり OK のときだけ (打っている途中の文を送らない)
+    assert_eq!(screen(&input("OK then")), None);
+    assert_eq!(screen(&input("")), None);
+    assert_eq!(screen("❯ OK\r\n  Cancel\r\n"), None, "メニューの選択肢");
+}
+
+// sh・stty・cat を使う
+#[cfg(unix)]
+#[test]
+fn auto_yes_types_suggested_ok_in_finished_tabs_even_if_seen() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-autook-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        st.cols = 100;
+        st.rows = 30;
+        st.sidebar = 24;
+    }
+    // 入力欄に薄い文字で OK の候補を出し、送られたキーをファイルに書く
+    let open = |name: &str| {
+        let out = dir.join(format!("{name}.txt"));
+        let run = format!(
+            "stty raw -echo; printf 'Type OK to continue\\r\\n────\\r\\n❯ \\033[2mOK\\033[0m\\r\\n────\\r\\n'; cat > '{}'",
+            out.display()
+        );
+        super::api(
+            &s,
+            &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": run, "name": name}),
+        )
+        .unwrap();
+        out
+    };
+    let unread_out = open("unread");
+    let seen_out = open("seen");
+    let busy_out = open("busy");
+    let drawn = |tab: &str| {
+        super::api(&s, &json!({"cmd": "get_screen", "tab": tab})).unwrap()["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_str().unwrap().trim() == "❯ OK")
+    };
+    for _ in 0..50 {
+        if ["unread", "seen", "busy"].into_iter().all(drawn) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    {
+        let mut st = super::lock(&s);
+        for t in st.tabs.iter_mut() {
+            t.auto_yes = true;
+            t.agent = None;
+            let name = t.name.as_deref();
+            // 完了したタブは見ていても打つ。動いている途中のタブには打たない
+            t.state = Some(if name == Some("busy") {
+                "working"
+            } else {
+                "done"
+            });
+            t.unread = name == Some("unread");
+        }
+    }
+    let s2 = s.clone();
+    std::thread::spawn(move || super::auto_yes_loop(s2));
+    let typed = |out: &std::path::Path| {
+        (0..40).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::fs::read(out).ok().filter(|b| b.ends_with(b"\r"))
+        })
+    };
+    assert_eq!(typed(&unread_out).as_deref(), Some(&b"OK\r"[..]));
+    assert_eq!(
+        typed(&seen_out).as_deref(),
+        Some(&b"OK\r"[..]),
+        "見ているタブ"
+    );
+    let busy = std::fs::read(&busy_out).unwrap_or_default();
+    assert!(busy.is_empty(), "動いているタブにも打った: {busy:?}");
+    for t in super::lock(&s).tabs.iter() {
+        let _ = std::process::Command::new("kill")
+            .arg(t.child.process_id().unwrap().to_string())
+            .status();
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
