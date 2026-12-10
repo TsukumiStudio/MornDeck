@@ -54,6 +54,8 @@ struct Tab {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     title: String,
+    /// 名前もタイトルも無いときの表示 (tab N)。N は作ったときに使われていなかった一番小さい番号
+    base_title: String,
     name: Option<String>,
     agent: Option<String>,
     state: Option<&'static str>,
@@ -1388,6 +1390,7 @@ fn new_tab(
     );
     // 見出しが出ることがあるので、F12 のカーソルの指すものを保つ
     let keep = st.keep_place();
+    let base_title = free_tab_title(&st.tabs);
     st.tabs.push(Tab {
         id,
         term,
@@ -1397,7 +1400,8 @@ fn new_tab(
         writer,
         master: pair.master,
         child,
-        title: name.clone().unwrap_or_else(|| format!("tab {id}")),
+        title: name.clone().unwrap_or_else(|| base_title.clone()),
+        base_title,
         name,
         agent: None,
         state: None,
@@ -1555,6 +1559,28 @@ fn sweep(
     n - old.len()
 }
 
+/// 新しいタブの既定のタイトル「tab N」。N は、今あるタブの名前・タイトルで使われていない一番小さい番号 (1 から)。
+/// タブの id (作った累計) を使うと、長く使うほど大きな番号になる
+fn free_tab_title(tabs: &[Tab]) -> String {
+    let used: std::collections::HashSet<u64> = tabs
+        .iter()
+        .flat_map(|t| {
+            [
+                Some(t.title.as_str()),
+                Some(t.base_title.as_str()),
+                t.name.as_deref(),
+            ]
+        })
+        .flatten()
+        .filter_map(|s| {
+            let s = s.trim().to_ascii_lowercase();
+            s.strip_prefix("tab ")?.trim().parse().ok()
+        })
+        .collect();
+    let n = (1..).find(|n| !used.contains(n)).unwrap_or(1);
+    format!("tab {n}")
+}
+
 /// 終わったタブを外して tab_closed を出す
 fn remove_tab(s: &Shared, id: u32) {
     let mut st = lock(s);
@@ -1599,7 +1625,7 @@ fn handle_term_event(t: &mut Tab, e: Event, cols: u16, rows: u16) {
             let _ = t.writer.write_all(s.as_bytes());
         }
         Event::Title(s) => t.title = clean_title(&s),
-        Event::ResetTitle => t.title = t.name.clone().unwrap_or_else(|| format!("tab {}", t.id)),
+        Event::ResetTitle => t.title = t.name.clone().unwrap_or_else(|| t.base_title.clone()),
         Event::TextAreaSizeRequest(f) => {
             let ws = WindowSize {
                 num_lines: rows,

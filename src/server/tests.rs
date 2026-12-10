@@ -5202,3 +5202,55 @@ fn single_tab_folders_have_no_heading() {
     assert_eq!(super::lock(&s).side_rows(), [Tab(0), Tab(1), Tab(2)]);
     close_group_tabs(&s, &dir);
 }
+
+/// 名前の無い新しいタブは「tab N」。N は今あるタブで使われていない一番小さい番号 (作った累計の id ではない)
+#[cfg(unix)]
+#[test]
+fn new_tabs_take_the_smallest_free_number() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("tabno", &[]);
+    let open = |s: &super::Shared, name: Option<&str>| {
+        let mut req = json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""});
+        if let Some(n) = name {
+            req["name"] = json!(n);
+        }
+        super::api(s, &req).unwrap()["tab"]["id"].as_u64().unwrap() as u32
+    };
+    let base = |s: &super::Shared| -> Vec<String> {
+        super::lock(s)
+            .tabs
+            .iter()
+            .map(|t| t.base_title.clone())
+            .collect()
+    };
+    // 番号を進めるため、先にいくつか開いて閉じておく (id は増える)
+    for _ in 0..3 {
+        let id = open(&s, Some("x"));
+        let _ = super::lock(&s).tabs.last_mut().unwrap().child.kill();
+        super::remove_tab(&s, id);
+    }
+    open(&s, None);
+    let second = open(&s, None);
+    open(&s, None);
+    assert_eq!(base(&s), ["tab 1", "tab 2", "tab 3"]);
+    assert!(second > 3, "id は累計のまま");
+    {
+        let mut st = super::lock(&s);
+        let i = st.tabs.iter().position(|t| t.id == second).unwrap();
+        let _ = st.tabs[i].child.kill();
+    }
+    super::remove_tab(&s, second);
+    open(&s, None);
+    assert_eq!(base(&s)[2], "tab 2", "空いた 2 を使う");
+    // タイトル (シェルが付けたもの) で使われている番号も避ける
+    super::lock(&s).tabs[0].title = "Tab 4".into();
+    open(&s, None);
+    open(&s, None);
+    let b = base(&s);
+    assert_eq!(
+        b[b.len() - 2..],
+        ["tab 5", "tab 6"],
+        "1〜3 は使用中、4 はタイトル"
+    );
+    close_group_tabs(&s, &dir);
+}
