@@ -15,12 +15,12 @@ fn emoji_vs16_at_bottom_right_does_not_panic() {
     let area = ratatui::layout::Rect::new(0, 0, cols, rows);
     parser.advance(&mut term, "\x1b[2;10H\x1b[44m\u{2714}\u{fe0f}".as_bytes());
     t.draw(|f| {
-        super::draw_term(f.buffer_mut(), area, &term, true, None, None);
+        super::draw_term(f.buffer_mut(), area, &term, true, None, None, None);
     })
     .unwrap();
     parser.advance(&mut term, "\x1b[2;10Ha".as_bytes());
     t.draw(|f| {
-        super::draw_term(f.buffer_mut(), area, &term, true, None, None);
+        super::draw_term(f.buffer_mut(), area, &term, true, None, None, None);
     })
     .unwrap();
 }
@@ -40,7 +40,7 @@ fn erasing_a_wide_char_with_background_redraws_its_right_half() {
     let area = ratatui::layout::Rect::new(0, 0, cols, rows);
     let frame = |term: &alacritty_terminal::Term<super::Listener>| {
         let mut b = ratatui::buffer::Buffer::empty(area);
-        super::draw_term(&mut b, area, term, true, None, None);
+        super::draw_term(&mut b, area, term, true, None, None, None);
         b
     };
     parser.advance(&mut term, "\x1b[41mあ\x1b[0m".as_bytes());
@@ -2832,6 +2832,67 @@ fn urls_are_found_without_trailing_punctuation_or_japanese() {
     assert!(f("no link here").is_empty());
 }
 
+/// パスらしい語だけを拾う。行番号は含め、終わりの句読点は外す。URL は拾わない
+#[test]
+fn paths_are_found_in_text() {
+    let f = |s: &str| {
+        let v: Vec<char> = s.chars().collect();
+        super::find_paths(&v)
+            .into_iter()
+            .map(|(a, b)| v[a..b].iter().collect::<String>())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        f("see src/server/ui.rs:1652, and ~/git/a."),
+        ["src/server/ui.rs:1652", "~/git/a"]
+    );
+    assert_eq!(
+        f("README.md を見て (Cargo.toml)"),
+        ["README.md", "Cargo.toml"]
+    );
+    assert!(f("https://example.com/a version 0.5 ok").is_empty());
+}
+
+/// macOS では、あるファイルのパス (絶対・~/・cwd からの相対、行番号付きも) を file:// のリンクにし、クリックで Finder に渡す。
+/// 無いパスはリンクにしない。macOS 以外ではリンクにしない
+#[test]
+fn local_files_become_links_on_macos() {
+    use alacritty_terminal::vte::ansi::Processor;
+    let dir = std::env::temp_dir().join(format!("mdeck-filelink-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "").unwrap();
+    let abs = dir.join("src/a.rs").to_string_lossy().into_owned();
+    let cwd = dir.to_string_lossy().into_owned();
+    assert_eq!(
+        super::local_path("src/a.rs:12:3", Some(&cwd)),
+        Some(format!("{cwd}/src/a.rs"))
+    );
+    assert_eq!(super::local_path(&abs, None), Some(abs.clone()));
+    assert_eq!(super::local_path("src/none.rs", Some(&cwd)), None);
+    assert_eq!(super::local_path("src/a.rs", None), None);
+    let (cols, rows) = (60u16, 2u16);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut term = alacritty_terminal::Term::new(
+        alacritty_terminal::term::Config::default(),
+        &alacritty_terminal::term::test::TermSize::new(cols as usize, rows as usize),
+        super::Listener(tx),
+    );
+    let mut parser: Processor = Processor::new();
+    parser.advance(&mut term, b"edit src/a.rs:12 not src/b.rs");
+    let links = super::link_map(&term, cols as usize, rows as usize, Some(&cwd));
+    let want = format!("file://{cwd}/src/a.rs");
+    if super::FILE_LINKS {
+        assert_eq!(links[5].as_deref(), Some(want.as_str()));
+        assert_eq!(links[15].as_deref(), Some(want.as_str()));
+        assert_eq!(super::link_hint(&want), super::REVEAL_HINT);
+    } else {
+        assert!(links.iter().all(Option::is_none));
+    }
+    assert!(links[25].is_none(), "無いファイル");
+    assert_eq!(super::link_hint("https://a.example"), super::OPEN_HINT);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// 文字の URL (折り返しをまたぐものも) と中のアプリの OSC 8 のリンクを明るい青で描き、マウスの乗った URL に下線を引く。オフなら何もしない
 #[test]
 fn urls_in_tabs_are_blue_and_underlined_under_the_mouse() {
@@ -2854,7 +2915,7 @@ fn urls_in_tabs_are_blue_and_underlined_under_the_mouse() {
         let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(cols, rows)).unwrap();
         let area = ratatui::layout::Rect::new(0, 0, cols, rows);
         t.draw(|f| {
-            super::draw_term(f.buffer_mut(), area, &term, links, Some((5, 1)), None);
+            super::draw_term(f.buffer_mut(), area, &term, links, Some((5, 1)), None, None);
         })
         .unwrap();
         let b = t.backend().buffer().clone();
@@ -2881,7 +2942,7 @@ fn urls_in_tabs_are_blue_and_underlined_under_the_mouse() {
         ]
     );
     assert!(draw(false).iter().all(|(_, blue, under)| !blue && !under));
-    let links = super::link_map(&term, cols as usize, rows as usize);
+    let links = super::link_map(&term, cols as usize, rows as usize, None);
     assert_eq!(links[2 * 20 + 1].as_deref(), Some("https://in.example/"));
     assert_eq!(
         links[20 + 5].as_deref(),

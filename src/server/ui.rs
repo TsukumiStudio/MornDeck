@@ -355,11 +355,19 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
                 .as_ref()
                 .filter(|(_, at)| at.elapsed() < LINK_FLASH)
                 .map(|(u, _)| u.as_str());
-            let (cur, on_link) =
-                draw_term(buf, main, &t.term, st.alerts.links, st.term_hover, flash);
-            // URL に乗っているときは、開き方を近くに出す
-            if let (true, Some((x, y))) = (on_link, st.term_hover) {
-                let text = format!(" {OPEN_HINT} ");
+            let cwd = st.alerts.links.then(|| tab_cwd(t)).flatten();
+            let (cur, on_link) = draw_term(
+                buf,
+                main,
+                &t.term,
+                st.alerts.links,
+                st.term_hover,
+                flash,
+                cwd.as_deref(),
+            );
+            // リンクに乗っているときは、開き方を近くに出す
+            if let (Some(link), Some((x, y))) = (on_link, st.term_hover) {
+                let text = format!(" {} ", link_hint(&link));
                 let w = text.chars().count() as u16;
                 let y = if y + 1 < main.height {
                     y + 1
@@ -1656,7 +1664,8 @@ pub(super) fn draw_term(
     links: bool,
     hover: Option<(u16, u16)>,
     flash: Option<&str>,
-) -> (Option<(u16, u16)>, bool) {
+    cwd: Option<&str>,
+) -> (Option<(u16, u16)>, Option<std::rc::Rc<str>>) {
     let c = term.renderable_content();
     let off = c.display_offset as i32;
     let sel = c.selection;
@@ -1670,7 +1679,7 @@ pub(super) fn draw_term(
         })
         .collect();
     let link = if links {
-        link_map(term, w, h)
+        link_map(term, w, h, cwd)
     } else {
         Vec::new()
     };
@@ -1728,10 +1737,10 @@ pub(super) fn draw_term(
     if off == 0 && c.mode.contains(TermMode::SHOW_CURSOR) && c.cursor.shape != CursorShape::Hidden {
         let (x, y) = (c.cursor.point.column.0 as u16, c.cursor.point.line.0);
         if y >= 0 && (y as u16) < area.height && x < area.width {
-            return (Some((area.x + x, area.y + y as u16)), hovered.is_some());
+            return (Some((area.x + x, area.y + y as u16)), hovered);
         }
     }
-    (None, hovered.is_some())
+    (None, hovered)
 }
 
 pub(super) fn map_color(c: AColor) -> Color {
@@ -1775,9 +1784,28 @@ pub(super) fn cell_style(fg: AColor, bg: AColor, fl: Flags) -> Style {
 pub(super) const LINK_COLOR: Color = Color::Rgb(0x6c, 0xb6, 0xff);
 pub(super) const LINK_FLASH: Duration = Duration::from_millis(250);
 pub(super) const OPEN_HINT: &str = "Open link: Click";
+pub(super) const REVEAL_HINT: &str = "Show in Finder: Click";
 
-/// 画面の各セル (行 * w + 列) の URL。中のアプリが OSC 8 で付けた http(s) のリンクと、文字の URL (折り返した行をつないで探す)
-pub(super) fn link_map(term: &Term<Listener>, w: usize, h: usize) -> Vec<Option<std::rc::Rc<str>>> {
+/// ローカルのファイルのパスもリンクにする (Finder で場所を見せる)。macOS だけ
+pub(super) const FILE_LINKS: bool = cfg!(target_os = "macos");
+
+/// リンクに乗ったときに出す開き方
+pub(super) fn link_hint(link: &str) -> &'static str {
+    if link.starts_with("file://") {
+        REVEAL_HINT
+    } else {
+        OPEN_HINT
+    }
+}
+
+/// 画面の各セル (行 * w + 列) のリンク。中のアプリが OSC 8 で付けた http(s) のリンクと、文字の URL (折り返した行をつないで探す)。
+/// macOS では、あるファイルやフォルダのパス (絶対パス、~/、cwd からの相対パス) も file:// のリンクにする
+pub(super) fn link_map(
+    term: &Term<Listener>,
+    w: usize,
+    h: usize,
+    cwd: Option<&str>,
+) -> Vec<Option<std::rc::Rc<str>>> {
     let c = term.renderable_content();
     let off = c.display_offset as i32;
     let mut link: Vec<Option<std::rc::Rc<str>>> = vec![None; w * h];
@@ -1818,12 +1846,28 @@ pub(super) fn link_map(term: &Term<Listener>, w: usize, h: usize) -> Vec<Option<
                 link[start * w + i].get_or_insert_with(|| uri.clone());
             }
         }
+        if FILE_LINKS {
+            for (a, b) in find_paths(span) {
+                // URL の中の /… は見ない
+                if (a..b).any(|i| link[start * w + i].is_some()) {
+                    continue;
+                }
+                let word: String = span[a..b].iter().collect();
+                let Some(path) = local_path(&word, cwd) else {
+                    continue;
+                };
+                let uri: std::rc::Rc<str> = format!("file://{path}").into();
+                for i in a..b {
+                    link[start * w + i] = Some(uri.clone());
+                }
+            }
+        }
         start = row + 1;
     }
     link
 }
 
-/// URL を既定のブラウザで開く。WSL の中では Windows 側で開く
+/// URL を既定のブラウザで開く。WSL の中では Windows 側で開く。file:// (macOS のみ作る) は Finder で場所を見せる
 pub(super) fn open_url(url: &str) {
     #[cfg(test)]
     {
@@ -1831,7 +1875,14 @@ pub(super) fn open_url(url: &str) {
     }
     #[cfg(not(test))]
     {
-        let mut cmd = if cfg!(target_os = "macos") {
+        let mut cmd = if let Some(path) = url.strip_prefix("file://") {
+            if !FILE_LINKS {
+                return;
+            }
+            let mut c = std::process::Command::new("/usr/bin/open");
+            c.arg("-R").arg(path);
+            c
+        } else if cfg!(target_os = "macos") {
             std::process::Command::new("/usr/bin/open")
         } else if cfg!(windows) || std::env::var_os("WSL_DISTRO_NAME").is_some() {
             let mut c = std::process::Command::new("rundll32.exe");
@@ -1840,8 +1891,10 @@ pub(super) fn open_url(url: &str) {
         } else {
             std::process::Command::new("xdg-open")
         };
+        if !url.starts_with("file://") {
+            cmd.arg(url);
+        }
         let _ = cmd
-            .arg(url)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -1895,4 +1948,86 @@ pub(super) fn find_urls(text: &[char]) -> Vec<(usize, usize)> {
         i = end.max(i + 1);
     }
     v
+}
+
+/// パスらしい語 (/ を含むか、名前.拡張子) の (始まり, 終わり)。ASCII だけとし、空白・日本語・括弧や引用符で切る。
+/// 終わりの句読点は含めない (行番号の :12 は含める)
+pub(super) fn find_paths(text: &[char]) -> Vec<(usize, usize)> {
+    let path_char = |c: char| {
+        c.is_ascii_alphanumeric()
+            || matches!(c, '/' | '.' | '_' | '-' | '~' | '+' | '@' | ':' | '%' | '=')
+    };
+    let mut v = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if !path_char(text[i]) {
+            i += 1;
+            continue;
+        }
+        let mut end = i;
+        while end < text.len() && path_char(text[end]) {
+            end += 1;
+        }
+        let (a, mut b) = (i, end);
+        i = end;
+        while b > a && matches!(text[b - 1], '.' | ':' | ',') {
+            b -= 1;
+        }
+        let word: String = text[a..b].iter().collect();
+        let name = word.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
+        let pathy = name.contains('/')
+            || name.rsplit_once('.').is_some_and(|(stem, ext)| {
+                !stem.is_empty() && ext.chars().any(|c| c.is_ascii_alphabetic())
+            });
+        if pathy && !word.contains("://") {
+            v.push((a, b));
+        }
+    }
+    v
+}
+
+/// 語をファイルのパスとして読み、あれば絶対パスを返す。後ろの :行 と :行:列 は外す。~/ はホーム、相対パスは cwd から。
+/// 描くたびに調べるので、結果はしばらく覚えておく
+pub(super) fn local_path(word: &str, cwd: Option<&str>) -> Option<String> {
+    let mut p = word;
+    for _ in 0..2 {
+        if let Some((head, tail)) = p.rsplit_once(':')
+            && !tail.is_empty()
+            && tail.chars().all(|c| c.is_ascii_digit())
+        {
+            p = head;
+        }
+    }
+    let p = p.trim_end_matches(':');
+    if p.is_empty() || p.contains(':') {
+        return None;
+    }
+    let abs = if let Some(rest) = p.strip_prefix("~/") {
+        format!("{}/{rest}", std::env::var("HOME").ok()?)
+    } else if p.starts_with('/') {
+        p.to_string()
+    } else {
+        format!("{}/{p}", cwd?.trim_end_matches('/'))
+    };
+    exists_cached(&abs).then_some(abs)
+}
+
+fn exists_cached(path: &str) -> bool {
+    use std::collections::HashMap;
+    use std::time::Instant;
+    static CACHE: Mutex<Option<HashMap<String, (bool, Instant)>>> = Mutex::new(None);
+    const KEEP: Duration = Duration::from_secs(5);
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let map = c.get_or_insert_with(HashMap::new);
+    if let Some((yes, at)) = map.get(path)
+        && at.elapsed() < KEEP
+    {
+        return *yes;
+    }
+    if map.len() > 4096 {
+        map.clear();
+    }
+    let yes = std::path::Path::new(path).exists();
+    map.insert(path.to_string(), (yes, Instant::now()));
+    yes
 }

@@ -522,7 +522,8 @@ fn open_link_at(s: &Shared, st: &mut State, col: i32, row: i32) {
     if col < 0 || col as usize >= w || row < 0 || row as usize >= h {
         return;
     }
-    let links = link_map(&t.term, w, h);
+    let cwd = tab_cwd(t);
+    let links = link_map(&t.term, w, h, cwd.as_deref());
     let Some(url) = links[row as usize * w + col as usize].as_deref() else {
         return;
     };
