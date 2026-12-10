@@ -1,6 +1,6 @@
 [package]
 name = "mdeck"
-version = "0.5.25"
+version = "0.5.26"
 edition = "2024"
 rust-version = "1.93"
 description = "Terminal multiplexer with a sidebar that tracks claude / codex / copilot state"
