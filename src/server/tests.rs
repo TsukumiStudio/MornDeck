@@ -4211,14 +4211,31 @@ fn group_key_finds_git_root_and_caches() {
     std::fs::create_dir_all(dir.join("plain")).unwrap();
     let p = |x: &std::path::Path| x.to_str().unwrap().to_string();
     let mut m = std::collections::HashMap::new();
+    let now = std::time::Instant::now();
     let src = p(&repo.join("src"));
-    assert_eq!(super::group_key(Some(&src), &mut m), p(&repo));
+    assert_eq!(super::group_key(Some(&src), &mut m, now), p(&repo));
     assert_eq!(
-        super::group_key(Some(&p(&dir.join("plain"))), &mut m),
+        super::group_key(Some(&p(&dir.join("plain"))), &mut m, now),
         p(&dir.join("plain"))
     );
-    assert_eq!(super::group_key(None, &mut m), "?");
+    assert_eq!(super::group_key(None, &mut m, now), "?");
     assert!(m.contains_key(&src), "調べた結果を覚える");
+    // あとから git init したフォルダは、覚えている間は前のまま、ROOT_TTL を過ぎたらリポジトリとしてまとめる
+    std::fs::create_dir_all(dir.join("plain/sub")).unwrap();
+    let sub = p(&dir.join("plain/sub"));
+    assert_eq!(super::group_key(Some(&sub), &mut m, now), sub);
+    std::fs::create_dir_all(dir.join("plain/.git")).unwrap();
+    assert_eq!(
+        super::group_key(Some(&sub), &mut m, now),
+        sub,
+        "覚えている間"
+    );
+    let later = now + super::groups::ROOT_TTL;
+    assert_eq!(
+        super::group_key(Some(&sub), &mut m, later),
+        p(&dir.join("plain")),
+        "git init のあと"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -4230,7 +4247,7 @@ fn group_key_accepts_git_file_for_worktrees() {
     let mut m = std::collections::HashMap::new();
     let sub = dir.join("wt/sub").to_str().unwrap().to_string();
     assert_eq!(
-        super::group_key(Some(&sub), &mut m),
+        super::group_key(Some(&sub), &mut m, std::time::Instant::now()),
         dir.join("wt").to_str().unwrap()
     );
     let _ = std::fs::remove_dir_all(dir);

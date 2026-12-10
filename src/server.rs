@@ -180,7 +180,7 @@ struct State {
     /// サイドバーで閉じているグループのキー (tabs.json に残す)
     collapsed: std::collections::BTreeSet<String>,
     /// 今いるフォルダ → グループのキー (.git を探した結果)
-    git_roots: std::collections::HashMap<String, String>,
+    git_roots: groups::GitRoots,
 }
 
 #[derive(Clone, Debug, PartialEq)]

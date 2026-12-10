@@ -7,12 +7,24 @@ use std::path::Path;
 /// フォルダを調べ直す間隔。描くたびに調べるとシステムコールが重い
 const GROUP_TTL: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// 調べたフォルダのグループのキーと、調べた時刻
+pub(super) type GitRoots = HashMap<String, (String, std::time::Instant)>;
+
+/// 調べたキーを覚えておく長さ。あとから git init したフォルダも、これだけ経てばリポジトリとしてまとめる
+pub(super) const ROOT_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// タブのグループのキー。上へたどって最初に .git (worktree ではファイル) がある場所。無ければ今いるフォルダ。分からなければ "?"
-pub(super) fn group_key(cwd: Option<&str>, roots: &mut HashMap<String, String>) -> String {
+pub(super) fn group_key(
+    cwd: Option<&str>,
+    roots: &mut GitRoots,
+    now: std::time::Instant,
+) -> String {
     let Some(cwd) = cwd else {
         return "?".into();
     };
-    if let Some(k) = roots.get(cwd) {
+    if let Some((k, at)) = roots.get(cwd)
+        && now.saturating_duration_since(*at) < ROOT_TTL
+    {
         return k.clone();
     }
     let key = Path::new(cwd)
@@ -21,7 +33,7 @@ pub(super) fn group_key(cwd: Option<&str>, roots: &mut HashMap<String, String>) 
         .and_then(|d| d.to_str())
         .unwrap_or(cwd)
         .to_string();
-    roots.insert(cwd.into(), key.clone());
+    roots.insert(cwd.into(), (key.clone(), now));
     key
 }
 
@@ -78,7 +90,7 @@ impl State {
                 continue;
             }
             t.group_at = Some(now);
-            let key = group_key(tab_cwd(t).as_deref(), &mut self.git_roots);
+            let key = group_key(tab_cwd(t).as_deref(), &mut self.git_roots, now);
             if key != t.group {
                 t.group = key;
                 changed = true;
