@@ -1689,11 +1689,14 @@ pub(super) fn draw_term(
         out.set_diff_option(CellDiffOption::ForcedWidth(
             std::num::NonZeroU16::new(width).unwrap(),
         ));
+        // 全角の右半分も同じ背景で埋める。既定の色のままだと、全角を消したフレームで差分に出ず、
+        // 外側の端末に右半分の背景 (claude の削除行の赤など) が残る
         if cell
             .flags
             .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
         {
             out.set_symbol(" ");
+            out.set_style(Style::default().bg(map_color(cell.bg)));
             continue;
         }
         let mut sym = String::from(if cell.c == '\0' || cell.c == '\t' {

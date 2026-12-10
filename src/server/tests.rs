@@ -25,6 +25,33 @@ fn emoji_vs16_at_bottom_right_does_not_panic() {
     .unwrap();
 }
 
+/// 背景色付きの全角を消したフレームで、右半分のセルも差分に出す (出さないと外側の端末に右半分の背景が赤く残る)
+#[test]
+fn erasing_a_wide_char_with_background_redraws_its_right_half() {
+    use alacritty_terminal::vte::ansi::Processor;
+    let (cols, rows) = (6u16, 1u16);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut term = alacritty_terminal::Term::new(
+        alacritty_terminal::term::Config::default(),
+        &alacritty_terminal::term::test::TermSize::new(cols as usize, rows as usize),
+        super::Listener(tx),
+    );
+    let mut parser: Processor = Processor::new();
+    let area = ratatui::layout::Rect::new(0, 0, cols, rows);
+    let frame = |term: &alacritty_terminal::Term<super::Listener>| {
+        let mut b = ratatui::buffer::Buffer::empty(area);
+        super::draw_term(&mut b, area, term, true, None, None);
+        b
+    };
+    parser.advance(&mut term, "\x1b[41mあ\x1b[0m".as_bytes());
+    let before = frame(&term);
+    assert_eq!(before[(1, 0)].bg, ratatui::style::Color::Indexed(1));
+    parser.advance(&mut term, "\x1b[H\x1b[K".as_bytes());
+    let after = frame(&term);
+    let xs: Vec<u16> = before.diff(&after).iter().map(|(x, _, _)| *x).collect();
+    assert!(xs.contains(&1), "{xs:?}");
+}
+
 #[test]
 fn fit_keeps_width() {
     use super::fit;
