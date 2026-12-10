@@ -273,9 +273,10 @@ pub fn with_caller(mut req: Value) -> Value {
 
 fn tabs(sock: &str) -> std::io::Result<()> {
     let r = request(sock, &with_caller(json!({"cmd": "list_tabs"})))?;
+    // タブは名前で見分ける。ID (API で使う) は後ろに置く
     println!(
-        "{:<4} {:<20} {:<8} {:<13} {:<14} cwd",
-        "id", "name", "agent", "state", "owner"
+        "{:<20} {:<8} {:<13} {:<14} {:<9} cwd",
+        "name", "agent", "state", "owner", "id"
     );
     for t in r["tabs"].as_array().into_iter().flatten() {
         let s = |k: &str| t[k].as_str().unwrap_or("-").to_string();
@@ -285,12 +286,12 @@ fn tabs(sock: &str) -> std::io::Result<()> {
             ""
         };
         println!(
-            "{:<4} {:<20} {:<8} {:<13} {:<14} {}{me}",
-            t["id"].to_string(),
+            "{:<20} {:<8} {:<13} {:<14} {:<9} {}{me}",
             s("name"),
             s("agent"),
             s("state"),
             s("owner"),
+            s("id"),
             s("cwd")
         );
     }
@@ -433,11 +434,11 @@ fn doctor(sock: &str) {
                 println!(
                     "no hooks   tab {} {} ({}): the agent runs but no hook has arrived from this tab",
                     t["name"].as_str().unwrap_or("-"),
-                    t["agent"].as_str().unwrap_or("?")
                     t["id"]
                         .as_str()
                         .map(|id| format!("[{id}]"))
                         .unwrap_or_default(),
+                    t["agent"].as_str().unwrap_or("?")
                 );
             }
             // エージェントごとの内訳 (0.4.2 以降のサーバー)。ignored は、どのタブのものでもなかった codex のフック
