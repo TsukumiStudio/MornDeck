@@ -5038,3 +5038,43 @@ fn notification_click_returns_to_the_tab_and_terminal() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// F12 の操作中に、カーソルより上のグループの見出しを閉じても開いても、カーソルは同じタブを指したまま。
+/// カーソルのタブが閉じたグループに隠れたら、そのグループの見出しへ
+#[cfg(unix)]
+#[test]
+fn collapsing_a_group_above_keeps_the_cursor() {
+    use super::SideRow::*;
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("keep1", &["a", "b", "c", "d"]);
+    set_groups(&s, &["/x/A", "/x/A", "/x/B", "/x/B"]);
+    // 行: 見出し A, a, b, 見出し B, c, d, +
+    let top = super::rows(24).2 as i32 + 1;
+    {
+        let mut st = super::lock(&s);
+        st.prefix = true;
+        st.active = 2;
+        st.cursor = st.row_of_tab(2).unwrap();
+    }
+    // マウスで見出し A を閉じる
+    let mut inp = super::Input::default();
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<0;6;{top}M\x1b[<0;6;{top}m").as_bytes());
+    assert!(super::lock(&s).collapsed.contains("/x/A"));
+    assert_eq!(super::lock(&s).cursor_row(), Some(Tab(2)), "c のまま");
+    side_text(&s);
+    inp.feed(&s, format!("\x1b[<0;6;{top}M\x1b[<0;6;{top}m").as_bytes());
+    assert_eq!(
+        super::lock(&s).cursor_row(),
+        Some(Tab(2)),
+        "開いても c のまま"
+    );
+    // カーソルの d が、自分のグループを閉じて隠れたら B の見出しへ
+    {
+        let mut st = super::lock(&s);
+        st.cursor = st.row_of_tab(3).unwrap();
+        st.toggle_group("/x/B");
+        assert_eq!(st.cursor_row(), Some(Header(1)));
+    }
+    close_group_tabs(&s, &dir);
+}

@@ -94,6 +94,8 @@ impl State {
     /// 古くなったタブのグループを調べ直し、変わっていれば並べ直す。並べ直したら true
     pub(super) fn refresh_groups(&mut self) -> bool {
         let now = std::time::Instant::now();
+        // 見出しが出たり消えたりするので、変える前のカーソルの指すものを覚える
+        let keep = self.keep_place();
         let mut changed = false;
         for t in self.tabs.iter_mut() {
             if t.group_at.is_some_and(|at| now - at < GROUP_TTL) {
@@ -107,14 +109,22 @@ impl State {
             }
         }
         if changed {
-            self.regroup();
+            self.sort_groups();
+            self.restore_place(keep);
         }
         changed
     }
 
     /// 同じグループのタブが続けて並ぶように並べ直す。グループは最初に出てくる順、中は今の順。表示中のタブと F12 のカーソルは同じものを指したまま
+    #[cfg(all(test, unix))]
     pub(super) fn regroup(&mut self) {
         let keep = self.keep_place();
+        self.sort_groups();
+        self.restore_place(keep);
+    }
+
+    fn sort_groups(&mut self) {
+        let active = self.tabs.get(self.active).map(|t| t.id);
         let mut order: Vec<String> = Vec::new();
         for t in &self.tabs {
             if !order.contains(&t.group) {
@@ -123,40 +133,64 @@ impl State {
         }
         self.tabs
             .sort_by_key(|t| order.iter().position(|g| *g == t.group));
-        self.restore_place(keep);
-    }
-
-    /// 表示中のタブと、F12 のカーソルが指すもの (タブの id か見出しのキー) を覚える。並びを変える前に呼ぶ
-    pub(super) fn keep_place(&self) -> (Option<u32>, Option<Result<u32, String>>) {
-        let active = self.tabs.get(self.active).map(|t| t.id);
-        let groups = self.groups();
-        let cursor = self.cursor_row().map(|r| match r {
-            SideRow::Tab(i) => Ok(self.tabs[i].id),
-            SideRow::Header(g) => Err(groups[g].0.clone()),
-        });
-        (active, cursor)
-    }
-
-    /// keep_place で覚えたものを指し直す
-    pub(super) fn restore_place(
-        &mut self,
-        (active, cursor): (Option<u32>, Option<Result<u32, String>>),
-    ) {
         if let Some(i) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
+            self.active = i;
+        }
+    }
+
+    /// 表示中のタブと、F12 のカーソルが指すものを覚える。サイドバーの行が変わる前 (並べ替え・グループの開け閉め・タブの追加と削除) に呼ぶ
+    pub(super) fn keep_place(&self) -> Place {
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let plus = self.plus_row();
+        let groups = self.groups();
+        let cursor = if self.cursor < CUR_TABS {
+            Cursor::Above(self.cursor)
+        } else if self.cursor >= plus {
+            // 「+」から下は、「+」からの距離で覚える (上に見出しが出ても「+」を指したまま)
+            Cursor::Below(self.cursor - plus)
+        } else {
+            match self.cursor_row() {
+                Some(SideRow::Tab(i)) => Cursor::Tab(self.tabs[i].id, self.tabs[i].group.clone()),
+                Some(SideRow::Header(g)) => Cursor::Header(groups[g].0.clone()),
+                None => Cursor::Above(self.cursor),
+            }
+        };
+        Place { active, cursor }
+    }
+
+    /// keep_place で覚えたものを指し直す。指していたタブが消えた・隠れたときは、そのグループの見出しへ
+    pub(super) fn restore_place(&mut self, place: Place) {
+        if let Some(i) = place
+            .active
+            .and_then(|id| self.tabs.iter().position(|t| t.id == id))
+        {
             self.active = i;
         }
         let rows = self.side_rows();
         let groups = self.groups();
-        let row = cursor.and_then(|c| {
-            rows.iter().position(|r| match (r, &c) {
-                (SideRow::Tab(i), Ok(id)) => self.tabs[*i].id == *id,
-                (SideRow::Header(g), Err(key)) => groups[*g].0 == *key,
-                _ => false,
-            })
-        });
-        if let Some(r) = row {
-            self.cursor = CUR_TABS + r;
-        }
+        let header = |key: &str| {
+            rows.iter()
+                .position(|r| matches!(r, SideRow::Header(g) if groups[*g].0 == key))
+        };
+        // 見出しが無くなったら、そのグループの最初のタブ
+        let first_tab = |key: &str| {
+            rows.iter()
+                .position(|r| matches!(r, SideRow::Tab(i) if self.tabs[*i].group == key))
+        };
+        let plus = CUR_TABS + rows.len();
+        self.cursor = match place.cursor {
+            Cursor::Above(c) => c,
+            Cursor::Below(d) => plus + d,
+            Cursor::Tab(id, key) => rows
+                .iter()
+                .position(|r| matches!(r, SideRow::Tab(i) if self.tabs[*i].id == id))
+                .or_else(|| header(&key))
+                .or_else(|| first_tab(&key))
+                .map_or(self.cursor.min(plus), |r| CUR_TABS + r),
+            Cursor::Header(key) => header(&key)
+                .or_else(|| first_tab(&key))
+                .map_or(self.cursor.min(plus), |r| CUR_TABS + r),
+        };
     }
 
     /// グループのキーと、st.tabs の中の範囲 (regroup のあとは続けて並んでいる)
@@ -191,11 +225,13 @@ impl State {
         rows
     }
 
-    /// グループを閉じる (閉じていれば開く)
+    /// グループを閉じる (閉じていれば開く)。F12 のカーソルは同じものを指したまま (上の見出しを閉じても行がずれない)
     pub(super) fn toggle_group(&mut self, key: &str) {
+        let keep = self.keep_place();
         if !self.collapsed.remove(key) {
             self.collapsed.insert(key.to_string());
         }
+        self.restore_place(keep);
     }
 
     /// サイドバーの「+」の行番号
@@ -221,6 +257,24 @@ impl State {
             .position(|r| *r == SideRow::Tab(i))
             .map(|r| CUR_TABS + r)
     }
+}
+
+/// keep_place で覚えた、表示中のタブ (id) と F12 のカーソルの指すもの
+pub(super) struct Place {
+    active: Option<u32>,
+    cursor: Cursor,
+}
+
+/// F12 のカーソルが指すもの
+enum Cursor {
+    /// タブの欄より上の行 (Config・Exit)
+    Above(usize),
+    /// タブ (id とグループ)
+    Tab(u32, String),
+    /// グループの見出し
+    Header(String),
+    /// 「+」から下 (「+」からの距離)
+    Below(usize),
 }
 
 /// サイドバーのタブの欄の 1 行。Header はグループの番号 (groups の位置)、Tab は st.tabs の位置
