@@ -187,6 +187,8 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
         );
         let h = side.height;
         let (shown, plus_y) = tab_rows(side_rows.len(), h, side.width, footer(st));
+        let groups = st.groups();
+        let labels = group_labels(&groups.iter().map(|g| g.0.clone()).collect::<Vec<_>>());
         for (row, y, icon, label) in [
             (CUR_CONFIG, row_config, "⚙", "Config (c)"),
             (CUR_EXIT, row_exit, "✕", "Exit (e)"),
@@ -214,7 +216,20 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
         for (r, row) in side_rows.iter().enumerate().take(shown) {
             let y = tabs_top + r as u16;
             side_hit(y, CUR_TABS + r);
-            let SideRow::Tab(i) = *row else { continue };
+            let i = match *row {
+                SideRow::Tab(i) => i,
+                SideRow::Header(g) => {
+                    draw_header(
+                        buf,
+                        Rect::new(0, y, side.width, 1),
+                        st,
+                        g,
+                        &labels,
+                        cursor(CUR_TABS + r, bg),
+                    );
+                    continue;
+                }
+            };
             let t = &st.tabs[i];
             // エージェントが動いているのにフックが届いていないタブは「no hooks」(状態が出ない理由が分かるように)
             let (g, gc, label) = if t.state.is_none() && silent(t).is_some() {
@@ -1675,6 +1690,75 @@ pub(super) fn fg_agent(pgrp: Option<libc::pid_t>) -> Option<&'static str> {
         let path = std::str::from_utf8(&path[..len.max(0) as usize]).ok()?;
         agent_of_path(path)
     })
+}
+
+/// グループの見出しの行。「▾ 名前」、閉じていれば「▸ 名前 (数)」と、右端に中のタブの Unread と手が必要な印
+pub(super) fn draw_header(
+    buf: &mut Buffer,
+    area: Rect,
+    st: &State,
+    g: usize,
+    labels: &[String],
+    base: Style,
+) {
+    let groups = st.groups();
+    let Some((key, range)) = groups.get(g) else {
+        return;
+    };
+    let w = area.width.saturating_sub(1); // 右端の列はサイドバーの枠線
+    buf.set_style(Rect::new(area.x, area.y, w, 1), base);
+    let closed = st.collapsed.contains(key);
+    let label = labels.get(g).map(String::as_str).unwrap_or("?");
+    let text = if closed {
+        format!("▸ {label} ({})", range.len())
+    } else {
+        format!("▾ {label}")
+    };
+    let style = base.fg(Color::Indexed(250)).add_modifier(Modifier::BOLD);
+    if !closed {
+        buf.set_stringn(
+            area.x + 1,
+            area.y,
+            text,
+            w.saturating_sub(1) as usize,
+            style,
+        );
+        return;
+    }
+    let tabs = &st.tabs[range.clone()];
+    let mut marks: Vec<(&str, Color)> = Vec::new();
+    if tabs.iter().any(|t| t.unread && t.state == Some("done")) {
+        marks.push(("●", Color::LightGreen));
+    }
+    // 手が必要な印は 1 つだけ。確認待ち・ログイン切れ・フックが届かない の順
+    let need = ["waiting", "auth_required"]
+        .into_iter()
+        .find(|s| tabs.iter().any(|t| t.state == Some(*s)))
+        .map(|s| {
+            let (g, c, _) = state_glyph(Some(s));
+            (g, c)
+        })
+        .or_else(|| {
+            tabs.iter()
+                .any(|t| t.state.is_none() && silent(t).is_some())
+                .then_some(("!", Color::Yellow))
+        });
+    marks.extend(need);
+    let mark_w = (marks.len() * 2) as u16;
+    buf.set_stringn(
+        area.x + 1,
+        area.y,
+        text,
+        w.saturating_sub(2 + mark_w) as usize,
+        style,
+    );
+    let mut x = w.saturating_sub(mark_w);
+    for (m, c) in marks {
+        if x > area.x + 1 {
+            buf.set_string(x, area.y, m, base.fg(c).add_modifier(Modifier::BOLD));
+        }
+        x += 2;
+    }
 }
 
 pub(super) fn draw_term(

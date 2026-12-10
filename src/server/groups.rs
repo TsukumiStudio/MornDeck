@@ -26,7 +26,6 @@ pub(super) fn group_key(cwd: Option<&str>, roots: &mut HashMap<String, String>) 
 }
 
 /// 見出しの名前。最後の名前が他のグループと同じときだけ親の名前も付ける。ホームフォルダは ~
-#[allow(dead_code)] // 仮: 見出しを描くまで
 pub(super) fn group_labels(keys: &[String]) -> Vec<String> {
     let home = std::env::var("HOME").ok();
     let base = |k: &str| {
@@ -151,6 +150,13 @@ impl State {
             );
         }
         rows
+    }
+
+    /// グループを閉じる (閉じていれば開く)
+    pub(super) fn toggle_group(&mut self, key: &str) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_string());
+        }
     }
 
     /// サイドバーの「+」の行番号

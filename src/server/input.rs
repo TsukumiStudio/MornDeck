@@ -124,11 +124,18 @@ pub(super) fn activate(
             mark(s, &mut st);
             return true;
         }
-        r if r < plus => {
-            if let Some(SideRow::Tab(i)) = st.row_at(r) {
-                open_session(&mut st, i);
+        r if r < plus => match st.row_at(r) {
+            Some(SideRow::Tab(i)) => open_session(&mut st, i),
+            // 見出しは閉じたり開いたりする
+            Some(SideRow::Header(g)) => {
+                if let Some((key, _)) = st.groups().get(g) {
+                    let key = key.clone();
+                    st.toggle_group(&key);
+                    mark(s, &mut st);
+                }
             }
-        }
+            None => {}
+        },
         _ => {
             st.prefix = false;
             drop(st);

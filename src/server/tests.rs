@@ -4627,3 +4627,109 @@ fn cursor_clamped_when_rows_shrink() {
     drop(st);
     close_group_tabs(&s, &dir);
 }
+
+/// サイドバー (左 24 列) の行を描いて返す
+#[cfg(unix)]
+fn side_text(s: &super::Shared) -> Vec<String> {
+    let st = super::lock(s);
+    let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 20)).unwrap();
+    t.draw(|f| super::draw(f, &st)).unwrap();
+    let b = t.backend().buffer().clone();
+    (0..20)
+        .map(|y| (0..23).map(|x| b[(x, y)].symbol().to_string()).collect())
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn headers_appear_when_second_group_exists() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("hdr1", &["a", "b"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_b"]);
+    let text = side_text(&s);
+    assert!(
+        text.iter().any(|l| l.trim_start().starts_with("▾ proj_a")),
+        "{text:#?}"
+    );
+    assert!(
+        text.iter().any(|l| l.trim_start().starts_with("▾ proj_b")),
+        "{text:#?}"
+    );
+    set_groups(&s, &["/x/proj_a", "/x/proj_a"]);
+    let text = side_text(&s);
+    assert!(!text.iter().any(|l| l.contains('▾')), "{text:#?}");
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn collapsed_header_shows_count_and_marks() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("hdr2", &["aaa", "bbb", "ccc"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_a", "/x/proj_b"]);
+    {
+        let mut st = super::lock(&s);
+        st.tabs[0].unread = true;
+        st.tabs[0].state = Some("done");
+        st.tabs[1].state = Some("waiting");
+        st.active = 2;
+        st.collapsed.insert("/x/proj_a".into());
+    }
+    let text = side_text(&s);
+    let head = text
+        .iter()
+        .find(|l| l.trim_start().starts_with("▸ proj_a (2)"))
+        .unwrap_or_else(|| panic!("{text:#?}"));
+    assert!(head.contains('●') && head.contains('◆'), "{head}");
+    assert!(
+        !text.iter().any(|l| l.contains("aaa") || l.contains("bbb")),
+        "{text:#?}"
+    );
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn clicking_header_toggles_collapse() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("hdr3", &["a", "b"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_b"]);
+    let active = super::lock(&s).active;
+    let top = super::rows(24).2 as i32 + 1; // 1 始まりの行。最初の見出し
+    let mut inp = super::Input::default();
+    for want in [true, false] {
+        side_text(&s);
+        inp.feed(&s, format!("\x1b[<0;6;{top}M").as_bytes());
+        inp.feed(&s, format!("\x1b[<0;6;{top}m").as_bytes());
+        let st = super::lock(&s);
+        assert_eq!(st.collapsed.contains("/x/proj_a"), want);
+        assert_eq!(st.active, active);
+    }
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn f12_enter_on_header_toggles_collapse() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("hdr4", &["a", "b"]);
+    set_groups(&s, &["/x/proj_a", "/x/proj_b"]);
+    {
+        let mut st = super::lock(&s);
+        st.prefix = true;
+        st.cursor = super::CUR_TABS;
+    }
+    let mut fwd = Vec::new();
+    super::sidebar_input(&s, b"\r", &mut fwd);
+    {
+        let st = super::lock(&s);
+        assert!(st.collapsed.contains("/x/proj_a"));
+        assert!(st.prefix, "F12 の操作は続く");
+    }
+    super::sidebar_input(&s, b"\x1b[C", &mut fwd);
+    assert!(
+        !super::lock(&s).collapsed.contains("/x/proj_a"),
+        "→ でも開く"
+    );
+    close_group_tabs(&s, &dir);
+}
