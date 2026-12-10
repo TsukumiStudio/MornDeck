@@ -3194,7 +3194,8 @@ fn paths_are_found_in_text() {
 }
 
 /// macOS では、あるファイルのパス (絶対・~/・cwd からの相対、行番号付きも) を file:// のリンクにし、クリックで Finder に渡す。
-/// 無いパスはリンクにしない。macOS 以外ではリンクにしない
+/// 無いパスはリンクにしない。macOS 以外ではリンクにしない。パスの書き方が / のものだけ見る (Windows の C:\… は扱わない)
+#[cfg(unix)]
 #[test]
 fn local_files_become_links_on_macos() {
     use alacritty_terminal::vte::ansi::Processor;
