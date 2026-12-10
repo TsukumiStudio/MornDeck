@@ -22,7 +22,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # macOS の検査は Mac mini の Jenkins (Jenkinsfile) が main と同じリポジトリの PR で行う。Jenkins が拾わない fork の PR だけここで行う
   test:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -7,7 +7,10 @@ on:
 permissions: {}
 
 jobs:
+  # mac 版のリリース (署名・Release 作成・tap 更新) は Mac mini の Jenkins (Jenkinsfile) が行う。
+  # このジョブは変数 MORN_RELEASE_AUTOMATION を true にしたときだけ動く (Jenkins から戻すとき。Jenkins 側は MORN_RELEASE_DRY_RUN を true に)
   release:
+    if: vars.MORN_RELEASE_AUTOMATION == 'true'
     runs-on: macos-latest
     timeout-minutes: 60
     permissions:
@@ -90,8 +93,32 @@ jobs:
             git push origin HEAD:main
           fi
 
+  # mac 版の Release と tap の更新ができるまで待つ (Jenkins か上の release が作る)。下の publish と install-check はこれを待つ
+  mac-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Wait for the mac release and the Homebrew tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 1 170); do
+            if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx MornDeck.app.zip &&
+              gh api repos/TsukumiStudio/homebrew-tap/contents/Casks/morndeck.rb --jq .content 2>/dev/null | base64 -d | grep -qF "version \"$VERSION\""; then
+              echo "The mac release and the tap are ready"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::The mac release of ${GITHUB_REF_NAME} or the tap update did not appear. Check TsukumiStudio » MornDeck » ${GITHUB_REF_NAME} on Jenkins"
+          exit 1
+
   # Windows 版の zip。mdeck.exe は MornNotary で署名する
-  # mac のリリースを待たずに並べて作る。リリースへ載せるところだけ release を待つ
+  # mac のリリースを待たずに並べて作る。リリースへ載せるところだけ mac-release を待つ
   windows-package:
     uses: ./.github/workflows/windows-package.yml
     permissions:
@@ -101,7 +128,7 @@ jobs:
     secrets: inherit
 
   windows-publish:
-    needs: [release, windows-package]
+    needs: [mac-release, windows-package]
     runs-on: windows-2025
     timeout-minutes: 20
     permissions:
@@ -144,7 +171,7 @@ jobs:
       contents: read
 
   linux-publish:
-    needs: [release, linux-package]
+    needs: [mac-release, linux-package]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -165,7 +192,7 @@ jobs:
 
   # 配った cask を何も入っていない Mac に入れて、起動できることを確かめる
   install-check:
-    needs: release
+    needs: mac-release
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
