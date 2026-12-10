@@ -1393,7 +1393,8 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             quiet_hooked: true,
             usage: true,
             links: true,
-            preview: true
+            preview: true,
+            preview_width: None
         }
     );
     for row in [super::Row::Popup, super::Row::Quiet] {
@@ -1410,7 +1411,8 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             quiet_hooked: false,
             usage: true,
             links: true,
-            preview: true
+            preview: true,
+            preview_width: None
         }
     );
     // 前の版の「音: オン」は Glass として読む
@@ -5468,5 +5470,60 @@ fn unread_preview_can_be_turned_off_and_on() {
     assert!(super::lock(&s).alerts.preview);
     assert!(super::lock(&s).preview() > 0);
     assert!(super::load_alerts(&sock).preview);
+    close_group_tabs(&s, &dir);
+}
+
+/// 右の Unread の列の幅は、境界のドラッグと設定の「Unread preview width」(←/→、Enter で画面に合わせる) で変えられ、config.json に残る。
+/// 入りきらない画面では、タブに 40 列を残せる分まで縮める
+#[cfg(unix)]
+#[test]
+fn unread_preview_width_follows_drag_and_settings() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("pvwidth", &["main", "api"]);
+    let sock = super::lock(&s).sock.clone();
+    {
+        let mut st = super::lock(&s);
+        (st.cols, st.rows) = (120, 20);
+        st.active = 0;
+        let t = &mut st.tabs[1];
+        (t.unread, t.state) = (true, Some("done"));
+        assert_eq!(st.preview(), 30, "決めていなければ画面の 1/4");
+    }
+    let draw = |s: &super::Shared| {
+        let st = super::lock(s);
+        let mut t =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(st.cols, st.rows)).unwrap();
+        t.draw(|f| super::draw(f, &st)).unwrap();
+    };
+    // 境界 (左から 90 列目) を 10 列左へドラッグすると 40 列。離したときに残す
+    draw(&s);
+    let mut inp = super::Input::default();
+    inp.feed(&s, b"\x1b[<0;91;5M");
+    inp.feed(&s, b"\x1b[<32;81;5M");
+    assert_eq!(super::lock(&s).preview(), 40);
+    assert_eq!(
+        super::load_alerts(&sock).preview_width,
+        None,
+        "ドラッグ中は残さない"
+    );
+    inp.feed(&s, b"\x1b[<0;81;5m");
+    assert_eq!(super::load_alerts(&sock).preview_width, Some(40));
+    assert_eq!(super::lock(&s).inner_size().0, 120 - 24 - 40);
+    // 設定の ←/→ で 2 列ずつ。Enter で画面に合わせる
+    {
+        let mut st = super::lock(&s);
+        let sel = super::menu_sel(&st, |r| *r == super::Row::PreviewWidth);
+        st.menu = Some(super::Menu::new(sel));
+    }
+    super::menu_input(&s, b"\x1b[D");
+    assert_eq!(super::load_alerts(&sock).preview_width, Some(38));
+    assert_eq!(super::lock(&s).preview(), 38);
+    // 狭い画面では、タブに 40 列を残す分まで縮める
+    super::lock(&s).cols = 90;
+    assert_eq!(super::lock(&s).preview(), 90 - 24 - 40);
+    super::lock(&s).cols = 120;
+    super::menu_input(&s, b"\r");
+    assert_eq!(super::load_alerts(&sock).preview_width, None);
+    assert_eq!(super::lock(&s).preview(), 30);
     close_group_tabs(&s, &dir);
 }

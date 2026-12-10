@@ -1169,6 +1169,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (_, Some(_)) => "Enter OK  F12 cancel",
         (Some(Row::Hook(i)), _) => st.hooks.get(*i).map_or("↑↓/jk select", |h| hook_verb(h.1)),
         (Some(Row::Sidebar), _) => "↑↓/jk select  ←/→ width  F12 close",
+        (Some(Row::PreviewWidth), _) => "↑↓/jk select  ←/→ width  Enter auto  F12 close",
         (Some(Row::Sound), _) => "↑↓/jk select  ←/→ sound  F12 close",
         (Some(Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview), _) => {
             "↑↓/jk select  ←/→ on / off  F12 close"
@@ -1305,6 +1306,11 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             let w = st.sidebar as i32 + 2 * dir;
             set_sidebar(s, &mut st, w);
         }
+        (_, Row::PreviewWidth) if lr => {
+            let w = st.preview_wanted() as i32 + 2 * dir;
+            set_preview_width(s, &mut st, Some(w), true);
+        }
+        (b'\r', Row::PreviewWidth) => set_preview_width(s, &mut st, None, true),
         // 値は ←/→ で変える (Enter は入力と操作だけ)。通知音は なし → mac の音 … と選び、選んだ音を鳴らす
         (_, Row::Sound) if lr => {
             let list: Vec<Option<String>> = std::iter::once(None)
@@ -2215,6 +2221,11 @@ pub(super) fn draw_preview(buf: &mut Buffer, area: Rect, st: &State) {
     for y in area.top()..area.bottom() {
         buf.set_stringn(area.x, y, "│", 1, line);
     }
+    // 境界の線はドラッグで幅を変える (タブを押す所より先に置く)
+    st.hits.borrow_mut().push((
+        Rect::new(area.x, area.y, 1, area.height),
+        Hit::PreviewBorder,
+    ));
     let tabs = st.preview_tabs();
     let x = area.x + 2;
     let w = (area.width - 3) as usize;

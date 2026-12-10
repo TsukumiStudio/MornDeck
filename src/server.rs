@@ -24,6 +24,10 @@ use serde_json::{Value, json};
 use crate::hooks;
 
 const SIDEBAR_MIN: u16 = 12;
+/// 右の Unread の列の幅の下限
+const PREVIEW_MIN: u16 = 16;
+/// 右の Unread の列を出しても、タブの端末に残す列
+const PREVIEW_KEEP: u16 = 40;
 // F12: control+] は Warp などが横取りし、ssh 越しに届かないことがある
 const PREFIX: &[u8] = b"\x1b[24~";
 /// Shift+F12。サイドバーを隠す・戻す
@@ -208,6 +212,8 @@ struct Alerts {
     links: bool,
     /// 右の Unread のプレビューの列を出す
     preview: bool,
+    /// 右の列の幅。None は画面に合わせる (1/4 で 24〜48 列)
+    preview_width: Option<u16>,
 }
 
 impl Default for Alerts {
@@ -219,6 +225,7 @@ impl Default for Alerts {
             usage: true,
             links: true,
             preview: true,
+            preview_width: None,
         }
     }
 }
@@ -267,11 +274,14 @@ fn load_alerts(sock: &str) -> Alerts {
         usage: b("usage", d.usage),
         links: b("links", d.links),
         preview: b("preview", d.preview),
+        preview_width: v["preview_width"]
+            .as_u64()
+            .map(|w| (w.min(u16::MAX as u64) as u16).max(PREVIEW_MIN)),
     }
 }
 
 fn save_alerts(sock: &str, a: &Alerts) {
-    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "preview": a.preview});
+    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "preview": a.preview, "preview_width": a.preview_width});
     log_event(sock, "config", &v);
     let _ = write_atomic(&config_path(sock), &v.to_string());
 }
@@ -587,6 +597,8 @@ enum Hit {
     TabRow(usize),
     /// 右の列の Unread のタブ (タブの位置)
     Preview(usize),
+    /// 右の列の境界 (ドラッグで幅を変える)
+    PreviewBorder,
 }
 
 /// 1 行の入力欄。back は入力位置 (末尾から何文字手前か。0 で末尾)
@@ -752,6 +764,8 @@ enum Row {
     Links,
     /// 右の Unread のプレビュー
     Preview,
+    /// 右の Unread のプレビューの幅
+    PreviewWidth,
     Sound,
     Popup,
     Quiet,
@@ -774,6 +788,7 @@ fn menu_rows(st: &State) -> Vec<Row> {
         Row::Usage,
         Row::Links,
         Row::Preview,
+        Row::PreviewWidth,
         Row::SortTabs,
         Row::Head("Notifications"),
         Row::Sound,
@@ -908,6 +923,13 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
         Row::Preview => (
             sub("Unread preview"),
             format!("← {} →", on(st.alerts.preview)),
+        ),
+        Row::PreviewWidth => (
+            sub("Unread preview width"),
+            match st.alerts.preview_width {
+                Some(w) => format!("← {w} →"),
+                None => format!("← auto ({}) →", st.preview_wanted()),
+            },
         ),
         Row::Sound => (
             sub("Sound when done"),
@@ -1049,17 +1071,22 @@ impl State {
             })
             .collect()
     }
-    /// 右の Unread の列の幅。設定でオンで、Unread のタブがあり、端末に 40 列以上残るときだけ出す (無ければ 0)
+    /// 右の Unread の列の幅。設定でオンで、Unread のタブがあるときだけ出す (無ければ 0)。
+    /// タブの端末に 40 列を残せる分まで縮め、16 列も取れなければ出さない
     fn preview(&self) -> u16 {
-        let w = (self.cols / 4).clamp(24, 48);
-        if self.alerts.preview
-            && !self.preview_tabs().is_empty()
-            && self.cols.saturating_sub(self.side() + w) >= 40
-        {
-            w
-        } else {
-            0
+        if !self.alerts.preview || self.preview_tabs().is_empty() {
+            return 0;
         }
+        let room = self.cols.saturating_sub(self.side() + PREVIEW_KEEP);
+        // 入りきらなければ縮める。PREVIEW_MIN 列も取れなければ出さない
+        let w = self.preview_wanted().min(room);
+        if w >= PREVIEW_MIN { w } else { 0 }
+    }
+    /// 決めてある右の列の幅 (決めていなければ画面の 1/4 で 24〜48 列)
+    fn preview_wanted(&self) -> u16 {
+        self.alerts
+            .preview_width
+            .unwrap_or_else(|| (self.cols / 4).clamp(24, 48))
     }
     /// 描いているサイドバーの幅 (隠していれば 0)
     fn side(&self) -> u16 {
@@ -1768,6 +1795,23 @@ fn set_sidebar(s: &Shared, st: &mut State, w: i32) {
         st.sidebar = w;
         log_event(&st.sock, "config", &json!({"sidebar": w}));
         relayout(s, st);
+    }
+}
+
+/// 右の Unread の列の幅を決める (None は画面に合わせる)。save なら config.json に残す (ドラッグ中は離したときだけ残す)
+fn set_preview_width(s: &Shared, st: &mut State, w: Option<i32>, save: bool) {
+    let max = st
+        .cols
+        .saturating_sub(st.side() + PREVIEW_KEEP)
+        .max(PREVIEW_MIN) as i32;
+    let w = w.map(|w| w.clamp(PREVIEW_MIN as i32, max) as u16);
+    if w != st.alerts.preview_width {
+        st.alerts.preview_width = w;
+        relayout(s, st);
+    }
+    if save {
+        let sock = st.sock.clone();
+        save_alerts(&sock, &st.alerts);
     }
 }
 

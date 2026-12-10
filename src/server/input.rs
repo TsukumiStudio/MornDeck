@@ -185,6 +185,8 @@ pub(super) struct Input {
     dragged: bool,
     /// サイドバーの境界をドラッグしている
     resizing: bool,
+    /// 右の Unread の列の境界をドラッグしている
+    resizing_preview: bool,
     /// サイドバーのタブをドラッグして並べ替えている。値はそのタブの id
     /// (位置で持つと、ドラッグ中にほかの並べ替えやタブの削除が起きたとき別のタブを引きずる)
     moving: Option<u32>,
@@ -292,6 +294,19 @@ impl Input {
             } else if !press {
                 self.resizing = false;
             }
+            return false;
+        }
+        // 右の列の境界は左へ引くと広がる。離したときに幅を残す
+        if self.resizing_preview {
+            if motion {
+                let w = st.cols as i32 - x;
+                set_preview_width(s, &mut st, Some(w), false);
+            } else if !press {
+                self.resizing_preview = false;
+                let w = st.alerts.preview_width.map(i32::from);
+                set_preview_width(s, &mut st, w, true);
+            }
+            mark(s, &mut st);
             return false;
         }
         // タブのドラッグ。乗った行のタブの位置へ動かす
@@ -407,6 +422,10 @@ impl Input {
                     self.resizing = true;
                     return false;
                 }
+                (0, Some(Hit::PreviewBorder)) if !popup => {
+                    self.resizing_preview = true;
+                    return false;
+                }
                 (_, Some(Hit::MenuRow(k))) => {
                     let Some(m) = st.menu.as_mut().filter(|m| m.edit.is_none()) else {
                         return false;
@@ -419,6 +438,7 @@ impl Input {
                                 | Row::Usage
                                 | Row::Links
                                 | Row::Preview
+                                | Row::PreviewWidth
                                 | Row::Sound
                                 | Row::Popup
                                 | Row::Quiet
