@@ -133,13 +133,21 @@ fn mouse_reports_are_dropped_not_typed_into_the_tab() {
         st.sidebar = 24;
     }
     // 端末の加工 (エコー・行単位) を切って、届いたバイトをそのまま書く
-    let run = format!("stty raw -echo; cat > '{}'", out.display());
+    let run = format!("stty raw -echo; echo ready; cat > '{}'", out.display());
     super::api(
         &s,
         &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": run}),
     )
     .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // コマンドが動き出してから打つ (シェルの設定の読み込みが遅いと、先に打った文字をシェルが読んでしまう)
+    let ready = (0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        super::screen_lines(&super::lock(&s).tabs[0].term)
+            .iter()
+            .any(|l| l == "ready")
+    });
+    assert!(ready);
+    std::thread::sleep(std::time::Duration::from_millis(100));
     super::Input::default().feed(&s, b"a\x1b[<0;88;23M\x1b[<0;88;23mb\x1b[M !!c");
     let got = (0..30).find_map(|_| {
         std::thread::sleep(std::time::Duration::from_millis(100));
