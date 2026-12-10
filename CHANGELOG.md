@@ -2,6 +2,16 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.27
+
+### Fixed
+
+- Collapsing or expanding a folder group above the `F12` cursor, a group heading appearing or disappearing (opening or closing a tab, a tab moving to another folder), no longer moves the cursor to another row. It stays on the same tab, heading or `+`; if its tab is hidden in a collapsed group, it moves to that group's heading.
+- Dragging a tab keeps dragging the same tab even if tabs are reordered or closed meanwhile, and stops if the dragged tab closes.
+- Headings of folders whose names and parent names are the same (`x/a/app` and `y/a/app`) now differ.
+- A folder that becomes a git repository later (`git init`) turns into the repository's group within about 10 seconds instead of after a restart.
+- Links from the app inside a tab (OSC 8) that contain Japanese, such as `…/wiki/東京`, are no longer cut. Only full-width punctuation and brackets after the URL are cut off.
+
 ## 0.5.26
 
 ### Added
