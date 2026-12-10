@@ -2,6 +2,23 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.25
+
+### Added
+
+- On macOS, paths of files and folders shown in a tab (absolute, `~/`, or relative to the tab's folder, also with a line number such as `:12`) become links when they exist; clicking one shows it in Finder.
+- "Unread preview" in the settings adds a column on the right that shows unread tabs with the end of their screens; click one to switch to it. Off by default.
+- When an AutoYes tab finishes unread, MornDeck types `OK` into its empty input box and sends it so the agent keeps going (once per answer, at most 3 times in a row until someone types in the tab).
+
+### Changed
+
+- A plain click on a URL opens it. Dragging still selects and copies text, and Cmd/Ctrl/Option+click still opens links.
+- Copying text from an agent tab joins the line breaks the agent inserted at the screen width.
+
+### Fixed
+
+- Erasing a full-width character with a background color no longer leaves the right half of its background (such as the red of a deleted line in claude's diffs) on screen.
+
 ## 0.5.24
 
 ### Changed
