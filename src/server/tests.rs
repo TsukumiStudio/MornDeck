@@ -284,6 +284,129 @@ fn drag_selects_only_inside_the_terminal() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// 入力欄が空で、メニューが出ていないときだけ空とみなす
+#[test]
+fn empty_input_is_an_empty_prompt_line_without_a_menu() {
+    let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let claude = |input: &str| {
+        l(&[
+            "⏺ 終わりました。",
+            "",
+            "────",
+            input,
+            "────",
+            "  git  Opus 5.5",
+            "  ⏵⏵ auto mode on",
+        ])
+    };
+    assert!(super::empty_input(&claude("❯\u{a0}")));
+    assert!(!super::empty_input(&claude("❯ 書きかけ")));
+    assert!(!super::empty_input(&l(&[
+        " Do you want to proceed?",
+        " ❯ 1. Yes",
+        "   2. No"
+    ])));
+    // codex の入力欄の案内 (薄い字) は中身と見分けられないので、空とみなさない
+    assert!(!super::empty_input(&l(&[
+        "› Ask Codex to do anything",
+        "  GPT-6.1-Sol low · ~/git"
+    ])));
+    assert!(!super::empty_input(&l(&["$ ls", "a b"])));
+}
+
+/// AutoYes のタブが完了して見られていない (Unread) とき、少し待ってから「OK」と打って送る。回答 1 つに 1 回、
+/// 人が触らないまま AUTO_OK_MAX 回まで。見たタブ・AutoYes でないタブ・入力欄に書きかけがあるタブには送らない
+#[cfg(unix)]
+#[test]
+fn auto_yes_sends_ok_to_unread_done_tabs() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-autook-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        (st.cols, st.rows, st.sidebar) = (100, 20, 24);
+    }
+    let out = dir.join("typed.txt");
+    let run = format!(
+        "stty raw -echo; printf '\\033[2J\\033[H⏺ done\\r\\n────\\r\\n❯ \\r\\n────\\r\\n'; cat > '{}'",
+        out.display()
+    );
+    super::api(
+        &s,
+        &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": run}),
+    )
+    .unwrap();
+    let drawn = (0..50).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        super::screen_lines(&super::lock(&s).tabs[0].term)
+            .iter()
+            .any(|l| l == "⏺ done")
+    });
+    assert!(drawn);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let typed = || String::from_utf8(std::fs::read(&out).unwrap_or_default()).unwrap();
+    // 完了から AUTO_OK_DELAY 経ったことにして 1 回動かす
+    let finish = |unread: bool, auto_yes: bool| {
+        let mut st = super::lock(&s);
+        let t = &mut st.tabs[0];
+        t.state = Some("done");
+        t.answer_seq += 1;
+        t.unread = unread;
+        t.auto_yes = auto_yes;
+        t.done_at = Some(std::time::Instant::now() - super::AUTO_OK_DELAY);
+    };
+    let tick = || {
+        let mut st = super::lock(&s);
+        super::auto_ok(&s, &mut st, std::time::Instant::now());
+        drop(st);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    };
+    finish(false, true);
+    tick();
+    finish(true, false);
+    tick();
+    assert_eq!(typed(), "", "見たタブか AutoYes でないタブに送った");
+    finish(true, true);
+    // 完了の直後は待つ
+    super::lock(&s).tabs[0].done_at = Some(std::time::Instant::now());
+    tick();
+    assert_eq!(typed(), "");
+    super::lock(&s).tabs[0].done_at = Some(std::time::Instant::now() - super::AUTO_OK_DELAY);
+    tick();
+    assert_eq!(typed(), "OK\r");
+    assert_eq!(super::lock(&s).tabs[0].state, Some("working"));
+    // 同じ回答には二度送らない
+    super::lock(&s).tabs[0].state = Some("done");
+    tick();
+    assert_eq!(typed(), "OK\r");
+    for _ in 1..super::AUTO_OK_MAX + 1 {
+        finish(true, true);
+        tick();
+    }
+    assert_eq!(
+        typed(),
+        "OK\r".repeat(super::AUTO_OK_MAX as usize),
+        "上限を超えて送った"
+    );
+    // 人が打ち込むと数え直す
+    let mut inp = super::Input::default();
+    super::lock(&s).active = 0;
+    inp.feed(&s, b"x");
+    finish(true, true);
+    tick();
+    assert!(typed().ends_with("xOK\r"), "{:?}", typed());
+    let log = std::fs::read_to_string(dir.join("events.log")).unwrap_or_default();
+    assert!(log.contains("\"sent\":\"OK\""), "{log}");
+    for t in super::lock(&s).tabs.iter() {
+        let _ = std::process::Command::new("kill")
+            .arg(t.child.process_id().unwrap().to_string())
+            .status();
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 // sh・stty・cat を使う
 #[cfg(unix)]
 #[test]

@@ -124,6 +124,7 @@ MornDeck が自分から通信するのは、この 2 つと、新しい版の�
 - ファイルの削除や `git push` の確認にも Yes と答えます。任せてよい作業のタブだけでオンにしてください。
 - 答えるのは許可の確認だけです。選択肢がすべて英語の `Yes`・`No`・`Allow`・`Always allow`・`Cancel`・`Deny`・`Decline` のどれかで始まり、断る選択肢があるものです。最初の `Yes` を選び、無ければ今回だけ許可する `Allow` を選びます (codex の Computer Use の確認など)。`Allow for this session` と `Always allow` は選びません。
 - claude のフックを入れていれば、質問と計画の承認には答えません。フックが無いときと codex・copilot では見分けられないので、そうした確認のメニューには答えます。
+- AutoYes のタブが完了してまだ見られていない (Unread) ときは、3 秒待ってから空の入力欄に `OK` と打って送り、エージェントに続けさせます。回答 1 つにつき 1 回、続けて 3 回までです。タブに打ち込む (API の `send`・`press_keys`・`choose` も) と数え直します。画面に出ているタブ・メニューが出ているとき・入力欄に何か入っているときは送りません (codex は空の入力欄に案内を出すので、codex のタブには送りません)。
 
 ## API
 
@@ -214,7 +215,7 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 | --- | --- |
 | 返事を書き終えた | `{"event": "state", "state": "done", "tab": {...}, "answer": "...", "seq": 3}` |
 | 選択肢を出した | `{"event": "choices", "tab": {...}, "question": {...}, "options": [{"n": 1, "label": "Yes", "selected": true}]}` |
-| AutoYes が答えた | `{"event": "auto_yes", "tab": {...}, "label": "Yes", "options": [...]}` |
+| AutoYes が答えた | `{"event": "auto_yes", "tab": {...}, "label": "Yes", "options": [...]}` (完了したタブに `OK` を送ったときは `"sent": "OK"` が付き、`options` は空) |
 | サーバーが起動した (初めての起動、`mdeck restart`、更新後の初めての起動) | `{"event": "server_started", "reason": "restart", "version": "0.5.3", "previous_version": "0.5.2", "owner": null, "resumed": 20, "tabs": [{...}]}` |
 | ログインし直す必要がある | `{"event": "state", "state": "auth_required", "tab": {...}, "error": "authentication_failed", "message": "Login expired · Please run /login"}` |
 

@@ -110,4 +110,4 @@ A failed call returns `{"ok": false, "error": {"code", "message"}}`.
 - Codex reports that it started only after the first instruction. mdeck treats a Codex tab as `idle` as soon as its input prompt is on screen.
 - `options` is read from the screen. If a prompt looks unusual, check it with `get_screen`.
 - A single wait is capped at 30 minutes. Call again for longer work.
-- `auto_yes: true` on a tab answers Yes to permission prompts, including deleting files and pushing. `yolo: true` starts the agent with no permission prompts and no sandbox. Use them only when the user asked for it.
+- `auto_yes: true` on a tab answers Yes to permission prompts, including deleting files and pushing, and sends `OK` when the tab finishes unread (at most 3 times in a row). `yolo: true` starts the agent with no permission prompts and no sandbox. Use them only when the user asked for it.
