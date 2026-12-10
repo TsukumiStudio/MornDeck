@@ -2889,9 +2889,9 @@ fn urls_in_tabs_are_blue_and_underlined_under_the_mouse() {
     );
 }
 
-/// Ctrl か Option を押しながらのクリックで URL を開き、ただのクリックでは開かない (文字の選択のまま)
+/// ただのクリックでも、Ctrl か Option を押しながらのクリックでも URL を開く。ドラッグして選んだときは開かない
 #[test]
-fn ctrl_or_option_click_opens_the_url_and_a_plain_click_does_not() {
+fn a_click_opens_the_url_and_a_drag_selects() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-openurl-{}", std::process::id()));
@@ -2922,17 +2922,29 @@ fn ctrl_or_option_click_opens_the_url_and_a_plain_click_does_not() {
         );
     };
     super::OPENED.lock().unwrap().clear();
+    // URL の上から右へドラッグして離すと、選んでコピーするだけ
+    inp.feed(
+        &s,
+        format!(
+            "\x1b[<0;{a};1M\x1b[<32;{b};1M\x1b[<0;{b};1m",
+            a = 24 + 7,
+            b = 24 + 12
+        )
+        .as_bytes(),
+    );
+    assert!(super::OPENED.lock().unwrap().is_empty(), "ドラッグ");
+    assert!(super::lock(&s).tabs[0].term.selection.is_some());
     click(&mut inp, 0);
-    assert!(super::OPENED.lock().unwrap().is_empty(), "ただのクリック");
+    assert!(super::lock(&s).tabs[0].term.selection.is_none());
     click(&mut inp, 16);
     click(&mut inp, 8);
     click(&mut inp, 18);
-    assert_eq!(*super::OPENED.lock().unwrap(), ["https://example.com/a"; 3]);
-    // mac では Cmd を押しながらの (端末からはただのクリックに見える) クリックでも開く
+    assert_eq!(*super::OPENED.lock().unwrap(), ["https://example.com/a"; 4]);
+    // mac では Cmd を押しながらの (端末からはただのクリックに見える) クリックは押した時点で開く
     super::CMD_DOWN.store(true, std::sync::atomic::Ordering::Relaxed);
     click(&mut inp, 0);
     super::CMD_DOWN.store(false, std::sync::atomic::Ordering::Relaxed);
-    assert_eq!(super::OPENED.lock().unwrap().len(), 4);
+    assert_eq!(super::OPENED.lock().unwrap().len(), 5);
     assert_eq!(
         super::lock(&s).link_flash.as_ref().map(|f| f.0.as_str()),
         Some("https://example.com/a")
@@ -2956,12 +2968,16 @@ fn ctrl_or_option_click_opens_the_url_and_a_plain_click_does_not() {
             (ratatui::style::Color::White, super::LINK_COLOR)
         );
     }
-    let cmd_count = 4;
     // URL でないところ、オフのときは開かない
     inp.feed(&s, format!("\x1b[<16;{};1M", 24 + 1).as_bytes());
+    inp.feed(
+        &s,
+        format!("\x1b[<0;{0};1M\x1b[<0;{0};1m", 24 + 1).as_bytes(),
+    );
     super::lock(&s).alerts.links = false;
     click(&mut inp, 16);
-    assert_eq!(super::OPENED.lock().unwrap().len(), cmd_count);
+    click(&mut inp, 0);
+    assert_eq!(super::OPENED.lock().unwrap().len(), 5);
     for t in super::lock(&s).tabs.iter() {
         let _ = std::process::Command::new("kill")
             .arg(t.child.process_id().unwrap().to_string())

@@ -1774,10 +1774,7 @@ pub(super) fn cell_style(fg: AColor, bg: AColor, fl: Flags) -> Style {
 
 pub(super) const LINK_COLOR: Color = Color::Rgb(0x6c, 0xb6, 0xff);
 pub(super) const LINK_FLASH: Duration = Duration::from_millis(250);
-#[cfg(target_os = "macos")]
-pub(super) const OPEN_HINT: &str = "Open link: Cmd+Click";
-#[cfg(not(target_os = "macos"))]
-pub(super) const OPEN_HINT: &str = "Open link: Ctrl+Click";
+pub(super) const OPEN_HINT: &str = "Open link: Click";
 
 /// 画面の各セル (行 * w + 列) の URL。中のアプリが OSC 8 で付けた http(s) のリンクと、文字の URL (折り返した行をつないで探す)
 pub(super) fn link_map(term: &Term<Listener>, w: usize, h: usize) -> Vec<Option<std::rc::Rc<str>>> {

@@ -138,6 +138,8 @@ pub(super) fn activate(
 pub(super) struct Input {
     /// 端末の中をドラッグして文字を選んでいる。値は押した位置
     selecting: Option<Point>,
+    /// 押してから動かした (ただのクリックではない)
+    dragged: bool,
     /// サイドバーの境界をドラッグしている
     resizing: bool,
     /// サイドバーのタブをドラッグして並べ替えている。値はそのタブの今の位置
@@ -446,26 +448,12 @@ impl Input {
             mark(s, &mut st);
             return false;
         }
-        // Ctrl か Option (Alt) を押しながらのクリックは、URL を既定のブラウザで開く (Cmd は外側の端末が送ってこない)。
-        // Ctrl+クリックを右クリックとして送る端末もあるので、右ボタンでも開く
+        // Ctrl か Option (Alt) か Cmd を押しながらのクリックは、選ばずに URL を開く (Cmd は外側の端末が送ってこない)。
+        // Ctrl+クリックを右クリックとして送る端末もあるので、右ボタンでも開く。ただのクリックは離したときに開く
         let modified = btn & (16 | 8) != 0 && matches!(button, 0 | 2);
         if press && !motion && !wheel && (modified || (button == 0 && cmd_down())) {
-            let g = t.term.grid();
-            let (w, h) = (g.columns(), g.screen_lines());
-            let (col, row) = (x - side, y);
-            if links_on && col >= 0 && (col as usize) < w && row >= 0 && (row as usize) < h {
-                let links = link_map(&t.term, w, h);
-                if let Some(url) = links[row as usize * w + col as usize].as_deref() {
-                    open_url(url);
-                    st.link_flash = Some((url.to_string(), std::time::Instant::now()));
-                    mark(s, &mut st);
-                    let s = s.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(LINK_FLASH);
-                        let mut st = lock(&s);
-                        mark(&s, &mut st);
-                    });
-                }
+            if links_on {
+                open_link_at(s, &mut st, x - side, y);
             }
             return false;
         }
@@ -483,8 +471,10 @@ impl Input {
             (None, false, true) if x >= side => {
                 t.term.selection = Some(Selection::new(SelectionType::Simple, pt, Side::Left));
                 self.selecting = Some(pt);
+                self.dragged = false;
             }
             (Some(start), true, _) => {
+                self.dragged = true;
                 // 押した位置より前 (左や上) へ戻したときやサイドバーへはみ出したときは、その文字も含める
                 let edge = if x < side || pt < start {
                     Side::Left
@@ -493,6 +483,14 @@ impl Input {
                 };
                 if let Some(sel) = t.term.selection.as_mut() {
                     sel.update(pt, edge);
+                }
+            }
+            // 動かさずに離した (ただのクリック) なら、URL の上では開く
+            (Some(_), false, false) if !self.dragged => {
+                self.selecting = None;
+                t.term.selection = None;
+                if links_on {
+                    open_link_at(s, &mut st, x - side, y);
                 }
             }
             (Some(_), false, false) => {
@@ -511,6 +509,32 @@ impl Input {
         mark(s, &mut st);
         false
     }
+}
+
+/// 今のタブの画面の (col, row) にある URL を開き、一瞬色を反転する。URL でなければ何もしない
+fn open_link_at(s: &Shared, st: &mut State, col: i32, row: i32) {
+    let a = st.active;
+    let Some(t) = st.tabs.get(a) else {
+        return;
+    };
+    let g = t.term.grid();
+    let (w, h) = (g.columns(), g.screen_lines());
+    if col < 0 || col as usize >= w || row < 0 || row as usize >= h {
+        return;
+    }
+    let links = link_map(&t.term, w, h);
+    let Some(url) = links[row as usize * w + col as usize].as_deref() else {
+        return;
+    };
+    open_url(url);
+    st.link_flash = Some((url.to_string(), std::time::Instant::now()));
+    mark(s, st);
+    let s = s.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(LINK_FLASH);
+        let mut st = lock(&s);
+        mark(&s, &mut st);
+    });
 }
 
 /// 中のアプリがマウス報告を求めていれば、その形式で送るバイト列 (col, row は 1 始まり)。
