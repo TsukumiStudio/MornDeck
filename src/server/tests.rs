@@ -4590,17 +4590,19 @@ fn sort_tabs_sorts_within_group() {
 }
 
 #[test]
-fn snapshot_saves_collapsed_groups() {
+fn snapshot_does_not_save_collapsed_groups() {
     let s: super::Shared = Default::default();
     let mut st = super::lock(&s);
+/// 閉じたグループは保存しない (起動し直すと全部開く)
     st.collapsed.insert("/x/a".into());
-    assert_eq!(super::snapshot(&st)["collapsed"], json!(["/x/a"]));
+    assert!(super::snapshot(&st).get("collapsed").is_none());
 }
 
 #[test]
-fn restore_reads_collapsed_groups() {
+fn restore_opens_collapsed_groups() {
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-collapsed-{}", std::process::id()));
+/// 前の版が保存した閉じたグループは読まない (全部開いた状態で始まる)
     std::fs::create_dir_all(&dir).unwrap();
     let sock = dir.join("t.sock").to_string_lossy().into_owned();
     super::lock(&s).sock = sock.clone();
@@ -4610,7 +4612,7 @@ fn restore_reads_collapsed_groups() {
     )
     .unwrap();
     super::restore(&s);
-    assert!(super::lock(&s).collapsed.contains("/x/a"));
+    assert!(super::lock(&s).collapsed.is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
 

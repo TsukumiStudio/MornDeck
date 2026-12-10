@@ -75,7 +75,7 @@ The sidebar groups tabs by the folder they are in. Inside a git repository, the 
 - Click a heading, or select it with `F12` and press `Enter` or `→`, to collapse or expand the group. A collapsed heading reads `▸ folder-name (number of tabs)`.
 - A collapsed heading shows `●` when a tab inside is Unread, and the tab's mark when one is asking for approval or needs a login. The tab on screen stays visible under its heading even when the group is collapsed.
 - Dragging a tab and Move up / Move down work only within its group.
-- Collapsed groups stay collapsed after `mdeck restart`.
+- Groups start expanded. Collapsing is not saved, so all groups are expanded again after `mdeck restart`.
 
 `mdeck kill` stops the server and every tab. The tab list is saved and comes back the next time you run `mdeck`. `mdeck restart` does both at once.
 

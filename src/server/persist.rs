@@ -67,7 +67,8 @@ pub(super) fn snapshot(st: &State) -> Value {
                    "model": t.model, "effort": t.effort})
         })
         .collect();
-    json!({"active": st.active, "sidebar": st.sidebar, "sidebar_hidden": st.hidden, "collapsed": st.collapsed, "tabs": tabs})
+    // 閉じたグループは残さない (起動し直すと全部開く)
+    json!({"active": st.active, "sidebar": st.sidebar, "sidebar_hidden": st.hidden, "tabs": tabs})
 }
 
 /// 使用量を読み直す。codex は手元の記録なので毎分、claude は API なので 5 分おき
@@ -310,10 +311,5 @@ pub(super) fn restore(s: &Shared) {
         st.sidebar = (w as u16).max(SIDEBAR_MIN);
     }
     st.hidden = saved["sidebar_hidden"].as_bool().unwrap_or(false);
-    st.collapsed = saved["collapsed"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|k| k.as_str().map(str::to_string))
-        .collect();
+    // 前の版が残した閉じたグループ (collapsed) は読まない。起動し直すとグループは全部開く
 }
