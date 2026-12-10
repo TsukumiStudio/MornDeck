@@ -731,6 +731,10 @@ fn parse_click(id: &str) -> Option<(Option<u32>, Option<String>)> {
 /// 画面が SSH 越し (端末アプリが無い) なら何もしない。サーバーが動いていなければ起動しない
 #[cfg(target_os = "macos")]
 fn notification_clicked(sock: &str) {
+    // スクリプトなどから端末無しで呼ばれた mdeck では何もしない (MornDeck.app として起動されたときだけ)
+    if !notify::bundled() {
+        return;
+    }
     let id = notify::clicked(Duration::from_secs(3)).or_else(|| {
         std::fs::read_to_string(std::path::Path::new(sock).with_file_name("last-alert")).ok()
     });
