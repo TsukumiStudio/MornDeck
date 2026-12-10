@@ -62,7 +62,7 @@ pub(super) fn snapshot(st: &State) -> Value {
         .iter()
         .map(|t| {
             let cwd = tab_cwd(t);
-            json!({"id": t.id, "name": t.name, "cwd": cwd, "agent": t.agent, "session": t.session, "args": t.args, "seq": t.answer_seq,
+            json!({"id": t.uid, "legacy_id": t.legacy, "name": t.name, "cwd": cwd, "agent": t.agent, "session": t.session, "args": t.args, "seq": t.answer_seq,
                    "owner": t.owner, "last_used": t.last_used, "auto_yes": t.auto_yes, "unread": t.unread,
                    "model": t.model, "effort": t.effort})
         })
@@ -151,12 +151,12 @@ pub(super) fn write_atomic(path: &std::path::Path, body: &str) -> std::io::Resul
 #[cfg(unix)]
 pub(super) static LISTEN_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
-pub(super) fn restart(s: &Shared, except: Option<u64>, exe: Option<std::path::PathBuf>) {
+pub(super) fn restart(s: &Shared, except: Option<String>, exe: Option<std::path::PathBuf>) {
     let mut st = lock(s); // 保存し終わるまで save_loop に上書きさせない
     log_event(&st.sock, "restart", &json!({"except": except, "exe": exe}));
     let mut snap = snapshot(&st);
     if let (Some(e), Some(tabs)) = (except, snap["tabs"].as_array_mut()) {
-        tabs.retain(|t| t["id"].as_u64() != Some(e));
+        tabs.retain(|t| t["id"].as_str() != Some(e.as_str()));
     }
     if let Err(e) = write_atomic(&tabs_path(&st.sock), &snap.to_string()) {
         eprintln!("restart: save tabs: {e}");
@@ -259,7 +259,17 @@ pub(super) fn restore(s: &Shared) {
         return;
     };
     for t in saved["tabs"].as_array().into_iter().flatten() {
-        let Some(id) = t["id"].as_u64() else { continue };
+        // ID が番号のもの (前の版の保存) は、新しい ID を振り、番号は移行の間の別名として残す
+        let ident = match (&t["id"], t["legacy_id"].as_u64()) {
+            (Value::String(uid), legacy) if !uid.is_empty() => {
+                (uid.clone(), legacy.map(|n| n as u32))
+            }
+            (Value::Number(n), _) => match n.as_u64() {
+                Some(n) => (new_uid(&lock(s).tabs), Some(n as u32)),
+                None => continue,
+            },
+            _ => continue,
+        };
         let cwd = t["cwd"]
             .as_str()
             .filter(|d| std::path::Path::new(d).is_dir());
@@ -268,11 +278,14 @@ pub(super) fn restore(s: &Shared) {
             t["session"].as_str(),
             t["args"].as_str(),
         );
-        lock(s).next_id = id as u32;
+        lock(s).next_ident = Some(ident);
         let name = t["name"].as_str().map(str::to_string);
         // 名前が壊れていても他のタブは戻す
-        let created = new_tab(s, cwd, run.as_deref(), name, false, None, false)
-            .or_else(|_| new_tab(s, cwd, run.as_deref(), None, false, None, false));
+        let created = new_tab(s, cwd, run.as_deref(), name, false, None, false).or_else(|_| {
+            // 名前で断られたときは ID を使わずに返ってくるので、同じ ID で名前無しで作り直す
+            new_tab(s, cwd, run.as_deref(), None, false, None, false)
+        });
+        lock(s).next_ident = None;
         if let Ok(id) = created
             && let Some(tab) = lock(s).tab(id)
         {

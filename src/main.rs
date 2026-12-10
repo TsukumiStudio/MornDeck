@@ -263,7 +263,8 @@ pub fn with_caller(mut req: Value) -> Value {
         && req["caller"].is_null()
         && let Some(tab) = std::env::var("MDECK_TAB")
             .ok()
-            .and_then(|t| t.parse::<u32>().ok())
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
     {
         req["caller"] = json!(tab);
     }
@@ -431,9 +432,12 @@ fn doctor(sock: &str) {
             for t in v["silent_tabs"].as_array().into_iter().flatten() {
                 println!(
                     "no hooks   tab {} {} ({}): the agent runs but no hook has arrived from this tab",
-                    t["id"],
                     t["name"].as_str().unwrap_or("-"),
                     t["agent"].as_str().unwrap_or("?")
+                    t["id"]
+                        .as_str()
+                        .map(|id| format!("[{id}]"))
+                        .unwrap_or_default(),
                 );
             }
             // エージェントごとの内訳 (0.4.2 以降のサーバー)。ignored は、どのタブのものでもなかった codex のフック
@@ -710,12 +714,16 @@ const APP_ID: &str = "studio.tsukumi.MornDeck";
 
 /// 通知の識別子 (mdeck|タブの番号|端末アプリ|…) を (タブ, 端末アプリ) に読む
 #[cfg(any(target_os = "macos", test))]
-fn parse_click(id: &str) -> Option<(Option<u32>, Option<String>)> {
+fn parse_click(id: &str) -> Option<(Option<String>, Option<String>)> {
     let mut p = id.trim().split('|');
     if p.next()? != "mdeck" {
         return None;
     }
-    let tab = p.next()?.parse().ok();
+    // タブの ID (前の版が出した通知なら番号)
+    let tab = p
+        .next()
+        .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(str::to_string);
     let app = p
         .next()
         .filter(|a| {
@@ -804,10 +812,17 @@ fn api(sock: &str, req: &str) -> std::io::Result<()> {
 #[test]
 fn notification_clicks_know_the_tab_and_terminal() {
     assert_eq!(
-        parse_click("mdeck|12|com.googlecode.iterm2|345-0"),
-        Some((Some(12), Some("com.googlecode.iterm2".into())))
+        parse_click("mdeck|k3x9q2ab|com.googlecode.iterm2|345-0"),
+        Some((
+            Some("k3x9q2ab".into()),
+            Some("com.googlecode.iterm2".into())
+        ))
     );
-    assert_eq!(parse_click("mdeck|12||"), Some((Some(12), None)));
+    assert_eq!(
+        parse_click("mdeck|12||"),
+        Some((Some("12".into()), None)),
+        "前の版の番号"
+    );
     assert_eq!(
         parse_click("mdeck||x y|"),
         Some((None, None)),

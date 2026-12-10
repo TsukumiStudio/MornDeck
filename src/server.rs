@@ -53,6 +53,11 @@ struct Tab {
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
+    /// タブの ID。重ならない短いランダムな英数字 (英字で始まる)。API・MCP・webhook・MDECK_TAB で使う。
+    /// id (u32) はこのサーバーの中だけで使う取っ手で、外には出さない
+    uid: String,
+    /// 通し番号の ID を使っていた版から移したタブの、前の番号。移行の間は API の tab 指定やフックの MDECK_TAB で通す
+    legacy: Option<u32>,
     title: String,
     /// 名前もタイトルも無いときの表示 (tab N)。N は作ったときに使われていなかった一番小さい番号
     base_title: String,
@@ -139,6 +144,11 @@ struct State {
     cols: u16,
     rows: u16,
     next_id: u32,
+    /// 次に作るタブの ID と前の番号 (保存したタブを戻すときに restore が入れる)
+    next_ident: Option<(String, Option<u32>)>,
+    /// テストでは、新しいタブにも内部の番号と同じ前の番号を付け、番号で指せるようにする。true なら付けない (本番と同じ)
+    #[cfg(test)]
+    no_legacy: bool,
     next_client: u64,
     clients: Vec<(u64, Sender<Vec<u8>>)>,
     subs: Vec<Sender<String>>,
@@ -342,7 +352,11 @@ fn alert(st: &State, i: usize) {
 /// 通知を押したときに使う「タブの番号|端末アプリ」。押されて起動した mdeck が読めるよう、最後の分を ~/.mdeck/last-alert にも残す
 /// (押した知らせを macOS から受け取れなかったときの代わり)
 fn click_key(st: &State, tab: u32) -> String {
-    let key = format!("{tab}|{}", st.focus_app.as_deref().unwrap_or(""));
+    let uid = st
+        .pos(tab)
+        .map(|i| st.tabs[i].uid.clone())
+        .unwrap_or_default();
+    let key = format!("{uid}|{}", st.focus_app.as_deref().unwrap_or(""));
     let _ = std::fs::write(last_alert_path(&st.sock), format!("mdeck|{key}|"));
     key
 }
@@ -793,7 +807,7 @@ const RELEASES_URL: &str = "https://github.com/TsukumiStudio/MornDeck/releases/l
 // 最後にサーバーを新しい版で起動し直す (この更新用のタブは戻さない)。
 // brew upgrade の自動 update は間隔 (既定 24 時間) 内だと飛ばされ、tap が古いまま「更新なし」で終わるので先に update する
 #[cfg(target_os = "macos")]
-const UPGRADE_CMD: &str = r#"brew update --quiet; HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_ASK=1 brew upgrade --cask morndeck && mdeck --version && mdeck api "{\"cmd\":\"restart\",\"except\":$MDECK_TAB}""#;
+const UPGRADE_CMD: &str = r#"brew update --quiet; HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_ASK=1 brew upgrade --cask morndeck && mdeck --version && mdeck api "{\"cmd\":\"restart\",\"except\":\"$MDECK_TAB\"}""#;
 
 // Linux (tar.gz で入れたもの) では、入れ替え方を案内する。タブのシェルが fish などでも動くよう、sh に渡す
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -803,7 +817,7 @@ const UPGRADE_CMD: &str = r#"sh -c 'echo "Download the new mdeck-<version>-linux
 // リリースの zip を落として開き、動いている exe を mdeck.old-*.exe へ退けてから新しいものを置き、新しい版でサーバーを起動し直す。
 // 前回退けた exe は、そのサーバーが止まっていれば消せるので消す。Windows PowerShell 5.1 でも動く書き方にする
 #[cfg(any(windows, test))]
-const UPGRADE_PS: &str = r#"$ErrorActionPreference = 'Stop'; $exe = '{EXE}'; $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; $rel = Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/TsukumiStudio/MornDeck/releases/latest; $asset = $rel.assets | Where-Object { $_.name -like "MornDeck-*-windows-$arch.zip" } | Select-Object -First 1; if (-not $asset) { throw "no Windows $arch zip in $($rel.tag_name)" }; $tmp = Join-Path $env:TEMP "mdeck-update-$PID"; New-Item -ItemType Directory -Force $tmp | Out-Null; Write-Host "Downloading $($asset.name)"; Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile "$tmp\m.zip"; Expand-Archive -Force "$tmp\m.zip" "$tmp\x"; & "$tmp\x\mdeck.exe" --version; if ($LASTEXITCODE) { throw 'the downloaded mdeck.exe does not run' }; $dir = Split-Path $exe; Get-ChildItem $dir -Filter 'mdeck.old-*.exe' | Remove-Item -ErrorAction SilentlyContinue; Rename-Item $exe "mdeck.old-$PID.exe"; Copy-Item "$tmp\x\mdeck.exe" $exe; Remove-Item -Recurse -Force $tmp; & $exe --version; & $exe api ('{"cmd":"restart","except":' + $env:MDECK_TAB + '}')"#;
+const UPGRADE_PS: &str = r#"$ErrorActionPreference = 'Stop'; $exe = '{EXE}'; $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; $rel = Invoke-RestMethod -UseBasicParsing https://api.github.com/repos/TsukumiStudio/MornDeck/releases/latest; $asset = $rel.assets | Where-Object { $_.name -like "MornDeck-*-windows-$arch.zip" } | Select-Object -First 1; if (-not $asset) { throw "no Windows $arch zip in $($rel.tag_name)" }; $tmp = Join-Path $env:TEMP "mdeck-update-$PID"; New-Item -ItemType Directory -Force $tmp | Out-Null; Write-Host "Downloading $($asset.name)"; Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile "$tmp\m.zip"; Expand-Archive -Force "$tmp\m.zip" "$tmp\x"; & "$tmp\x\mdeck.exe" --version; if ($LASTEXITCODE) { throw 'the downloaded mdeck.exe does not run' }; $dir = Split-Path $exe; Get-ChildItem $dir -Filter 'mdeck.old-*.exe' | Remove-Item -ErrorAction SilentlyContinue; Rename-Item $exe "mdeck.old-$PID.exe"; Copy-Item "$tmp\x\mdeck.exe" $exe; Remove-Item -Recurse -Force $tmp; & $exe --version; & $exe api ('{"cmd":"restart","except":"' + $env:MDECK_TAB + '"}')"#;
 
 /// Config の「Install update」で、新しいタブに打ち込む更新のコマンド
 #[cfg(not(windows))]
@@ -1085,15 +1099,16 @@ impl State {
     fn tab_json(&self, i: usize) -> Value {
         let t = &self.tabs[i];
         json!({
-            "id": t.id, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "active": i == self.active,
+            "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "active": i == self.active,
             "owner": t.owner, "cwd": tab_cwd(t), "last_used": t.last_used,
             "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
         })
     }
     /// API の `tab` は番号 (id) でも名前でもよい。
     /// API の tab は番号でも名前でもよい。数字だけの文字列は番号として探す (数字だけの名前は付けられない)
+    /// API の tab 指定のタブの位置。タブの ID・名前のほか、移行の間は前の番号 (数字か数字だけの文字列) でも指せる
     fn find(&self, v: &Value) -> Result<usize, String> {
-        let id = match v {
+        let legacy = match v {
             Value::Number(n) => n.as_u64(),
             Value::String(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()) => {
                 t.parse().ok()
@@ -1102,14 +1117,39 @@ impl State {
             Value::String(t) if !t.is_empty() => None,
             _ => return Err(invalid("tab (id or name) is required")),
         };
-        let i = match id {
-            Some(id) => self.tabs.iter().position(|t| t.id as u64 == id),
-            None => self
+        let i = match legacy {
+            Some(n) => self
                 .tabs
                 .iter()
-                .position(|t| t.name.as_deref() == v.as_str()),
+                .position(|t| t.legacy.map(u64::from) == Some(n)),
+            None => {
+                let v = v.as_str();
+                self.tabs
+                    .iter()
+                    .position(|t| Some(t.uid.as_str()) == v)
+                    .or_else(|| self.tabs.iter().position(|t| t.name.as_deref() == v))
+            }
         };
         i.ok_or_else(|| format!("no_such_tab: no such tab: {v}"))
+    }
+    /// MDECK_TAB や caller の値 (タブの ID、移行の間は前の番号) のタブの内部の番号。名前では探さない
+    fn by_env(&self, v: &Value) -> Option<u32> {
+        let s = match v {
+            Value::Number(n) => n.to_string(),
+            Value::String(s) => s.trim().to_string(),
+            _ => return None,
+        };
+        if s.is_empty() {
+            return None;
+        }
+        self.tabs
+            .iter()
+            .find(|t| t.uid == s || t.legacy.is_some_and(|n| n.to_string() == s))
+            .map(|t| t.id)
+    }
+    /// 内部の番号のタブの位置
+    fn pos(&self, id: u32) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
     }
     fn check_name(&self, name: &str, except: Option<u32>) -> Result<(), String> {
         validate_name(
@@ -1341,6 +1381,16 @@ fn new_tab(
     let (cols, rows) = st.inner_size();
     let id = st.next_id;
     st.next_id += 1;
+    let (uid, legacy) = match st.next_ident.take() {
+        Some(x) => x,
+        None => {
+            #[cfg(test)]
+            let legacy = (!st.no_legacy).then_some(id);
+            #[cfg(not(test))]
+            let legacy = None;
+            (new_uid(&st.tabs), legacy)
+        }
+    };
     let pair = native_pty_system()
         .openpty(PtySize {
             rows,
@@ -1360,7 +1410,7 @@ fn new_tab(
     cmd.cwd(cwd.unwrap_or(&home));
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    cmd.env("MDECK_TAB", id.to_string());
+    cmd.env("MDECK_TAB", &uid);
     cmd.env("MDECK_SOCK", &st.sock);
     // 親 (herdr / Claude Code 内から起動した場合) の識別子を子へ漏らすと、そちらのフックが反応する
     for (k, _) in std::env::vars() {
@@ -1393,6 +1443,8 @@ fn new_tab(
     let base_title = free_tab_title(&st.tabs);
     st.tabs.push(Tab {
         id,
+        uid,
+        legacy,
         term,
         start_cwd: cwd.unwrap_or(&home).to_string(),
         parser: Processor::new(),
@@ -1557,6 +1609,37 @@ fn sweep(
     let n = old.len();
     crate::sys::reap(&mut old);
     n - old.len()
+}
+
+/// 新しいタブの ID。英字で始まる 8 文字の英小文字と数字で、今あるタブと重ならないもの
+/// (英字で始まるので、前の番号や数字だけの指定と取り違えない)
+fn new_uid(tabs: &[Tab]) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    const ALPHA: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
+    const ALNUM: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    loop {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.write_u32(std::process::id());
+        let mut x = h.finish();
+        let mut s = String::with_capacity(8);
+        s.push(ALPHA[(x % 26) as usize] as char);
+        x /= 26;
+        for _ in 0..7 {
+            s.push(ALNUM[(x % 36) as usize] as char);
+            x /= 36;
+        }
+        if !tabs.iter().any(|t| t.uid == s) {
+            return s;
+        }
+    }
 }
 
 /// 新しいタブの既定のタイトル「tab N」。N は、今あるタブの名前・タイトルで使われていない一番小さい番号 (1 から)。

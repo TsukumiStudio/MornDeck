@@ -117,7 +117,10 @@ pub fn run(agent: &str) {
     let (Ok(tab), Ok(sock)) = (std::env::var("MDECK_TAB"), std::env::var("MDECK_SOCK")) else {
         return;
     };
-    let Ok(tab) = tab.parse::<u32>() else { return };
+    let tab = tab.trim().to_string();
+    if tab.is_empty() {
+        return;
+    }
     let v: Value = serde_json::from_str(&input).unwrap_or(Value::Null);
     let Some(event) = v["hook_event_name"].as_str() else {
         return;
@@ -184,7 +187,7 @@ fn command(agent: &str, event: Option<&str>) -> String {
         );
     }
     format!(
-        r#"[ -n "$MDECK_TAB" ] && [ -S "$MDECK_SOCK" ] || exit 0; {{ printf '{{"cmd":"hook","agent":"{agent}",{event}"tab":%s,"payload":' "$MDECK_TAB"; tr -d '\n'; echo '}}'; }} | /usr/bin/nc -U -w 2 "$MDECK_SOCK" >/dev/null 2>&1 || echo "$(date +%s) tab=$MDECK_TAB agent={agent} nc failed" >> "${{MDECK_SOCK%/*}}/hook.log"; exit 0 # mdeck hook {agent} v{version}"#
+        r#"[ -n "$MDECK_TAB" ] && [ -S "$MDECK_SOCK" ] || exit 0; {{ printf '{{"cmd":"hook","agent":"{agent}",{event}"tab":"%s","payload":' "$MDECK_TAB"; tr -d '\n'; echo '}}'; }} | /usr/bin/nc -U -w 2 "$MDECK_SOCK" >/dev/null 2>&1 || echo "$(date +%s) tab=$MDECK_TAB agent={agent} nc failed" >> "${{MDECK_SOCK%/*}}/hook.log"; exit 0 # mdeck hook {agent} v{version}"#
     )
 }
 
@@ -270,7 +273,7 @@ fn relay(
     } else {
         let (Some(sock), Some(n)) = (
             env("MDECK_SOCK").filter(is_sock),
-            tab.and_then(|t| t.parse::<u64>().ok()),
+            tab.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
         ) else {
             return Ok(());
         };
@@ -1155,7 +1158,7 @@ mod tests {
         let got = server.join().unwrap();
         assert_eq!(
             got[0],
-            json!({"cmd": "hook", "agent": "claude", "event": "Stop", "via": "plugin", "tab": 7, "payload": {"hook_event_name": "Stop", "session_id": "s-1"}})
+            json!({"cmd": "hook", "agent": "claude", "event": "Stop", "via": "plugin", "tab": "7", "payload": {"hook_event_name": "Stop", "session_id": "s-1"}})
         );
         assert_eq!(
             got[1],
@@ -1226,10 +1229,10 @@ mod tests {
         assert_eq!(
             (
                 got["cmd"].as_str(),
-                got["tab"].as_u64(),
+                got["tab"].as_str(),
                 got["agent"].as_str()
             ),
-            (Some("hook"), Some(7), Some("claude"))
+            (Some("hook"), Some("7"), Some("claude"))
         );
         assert_eq!(got["payload"]["hook_event_name"], "Stop");
         assert_eq!(
@@ -1270,9 +1273,9 @@ mod tests {
             (
                 got["agent"].as_str(),
                 got["event"].as_str(),
-                got["tab"].as_u64()
+                got["tab"].as_str()
             ),
-            (Some("copilot"), Some("Stop"), Some(3))
+            (Some("copilot"), Some("Stop"), Some("3"))
         );
         assert_eq!(got["payload"]["sessionId"], "s-2");
         // codex のコマンドは、タブの番号が無くても (常駐のサーバーの環境で動いても) 送る。番号は文字列の手がかり
@@ -1416,7 +1419,7 @@ mod tests {
             assert_eq!(c, plugin_command(), "{ev}");
             #[cfg(target_os = "macos")]
             assert!(
-                c.contains(r#""agent":"claude","via":"plugin","tab":%s"#),
+                c.contains(r#""agent":"claude","via":"plugin","tab":"%s""#),
                 "{ev}: {c}"
             );
         }

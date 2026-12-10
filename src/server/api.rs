@@ -8,7 +8,9 @@ pub(super) fn handle_conn(s: Shared, conn: UnixStream) -> std::io::Result<()> {
     // 1 行 (1 リクエスト) は 4MB まで。終わらない入力でメモリを使い切らない
     (&mut rd).take(4 << 20).read_line(&mut line)?;
     let mut w = conn;
-    let req: Value = match serde_json::from_str(&line) {
+    let req: Value = match serde_json::from_str(&line)
+        .or_else(|e| serde_json::from_str(&quote_bare_ids(&line)).map_err(|_| e))
+    {
         Ok(v) => v,
         Err(e) => return writeln!(w, "{}", err_json(&invalid(format!("not valid JSON: {e}")))),
     };
@@ -214,7 +216,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
         }
     }
     // 呼んだ側のタブ (mdeck api / mcp が MDECK_TAB から付ける)。自分のタブに打ち込んだり閉じたりする事故を防ぐ
-    let caller = req["caller"].as_u64().map(|n| n as u32);
+    let caller = lock(s).by_env(&req["caller"]);
     if matches!(cmd, "send" | "press_keys" | "choose" | "close_tab")
         && req["force"] != true
         && !req["tab"].is_null()
@@ -225,7 +227,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
         {
             return Err(format!(
                 "self_tab: tab {} is the tab you are running in. Pick another tab, or pass force: true if you really mean it",
-                st.tabs[i].id
+                st.tabs[i].uid
             ));
         }
     }
@@ -241,7 +243,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             let silent_tabs: Vec<Value> = st
                 .tabs
                 .iter()
-                .filter_map(|t| Some(json!({"id": t.id, "name": t.name, "agent": silent(t)?})))
+                .filter_map(|t| Some(json!({"id": t.uid, "name": t.name, "agent": silent(t)?})))
                 .collect();
             let policy = hooks::claude_policy()
                 .map(|p| json!({"what": p.what, "plugin_helps": p.plugin_helps}));
@@ -321,7 +323,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             }
             if agent.is_none() || !req["wait"].as_bool().unwrap_or(true) {
                 let st = lock(s);
-                let i = st.find(&json!(id))?;
+                let i = st.pos(id).ok_or("no_such_tab: no such tab")?;
                 return Ok(json!({"ok": true, "tab": st.tab_json(i)}));
             }
             wait_ready(s, id, timeout(req, 60_000))
@@ -338,11 +340,11 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     .filter(|t| t.owner.as_deref() == Some(owner.as_str()))
                 {
                     if Some(t.id) == caller && req["force"] != true {
-                        skipped.push(t.id);
+                        skipped.push(t.uid.clone());
                         continue;
                     }
                     let _ = t.child.kill();
-                    closed.push(t.id);
+                    closed.push(t.uid.clone());
                 }
                 let mut v = json!({"ok": true, "closed": closed});
                 if !skipped.is_empty() {
@@ -351,7 +353,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 return Ok(v);
             }
             let i = st.find(&req["tab"])?;
-            let id = st.tabs[i].id;
+            let id = st.tabs[i].uid.clone();
             st.tabs[i]
                 .child
                 .kill()
@@ -397,7 +399,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 {
                     let (tid, seq) = (t.id, *seq);
                     if !wait {
-                        let i = st.find(&json!(tid))?;
+                        let i = st.pos(tid).ok_or("no_such_tab: no such tab")?;
                         return Ok(
                             json!({"ok": true, "tab": st.tab_json(i), "expect_seq": seq, "duplicate": true}),
                         );
@@ -460,7 +462,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             }
             if !wait {
                 let st = lock(s);
-                let i = st.find(&json!(id))?;
+                let i = st.pos(id).ok_or("no_such_tab: no such tab")?;
                 return Ok(json!({"ok": true, "tab": st.tab_json(i), "expect_seq": expect_seq}));
             }
             let mut v = wait_turn(s, id, timeout(req, 600_000))?;
@@ -517,7 +519,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 // 最後に答えると確かめの画面 (Submit answers / Cancel) になるので、Submit を押して返事を待つ
                 if multi && next_ask_step(s, id, &before, &plain) {
                     let st = lock(s);
-                    let i = st.find(&json!(id))?;
+                    let i = st.pos(id).ok_or("no_such_tab: no such tab")?;
                     return Ok(turn_json(&st, i, false));
                 }
                 // codex には、数字ではカーソルが動くだけで確定しないメニューがある。画面がカーソル以外変わらず、
@@ -538,7 +540,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             };
             if !req["wait"].as_bool().unwrap_or(true) {
                 let st = lock(s);
-                let i = st.find(&json!(id))?;
+                let i = st.pos(id).ok_or("no_such_tab: no such tab")?;
                 return Ok(json!({"ok": true, "tab": st.tab_json(i)}));
             }
             {
@@ -683,7 +685,14 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             {
                 return Err(invalid(format!("not an executable file: {}", e.display())));
             }
-            let (s, except) = (s.clone(), req["except"].as_u64());
+            // 除くタブ (更新を打ち込んだタブ)。タブの ID か、移行の間は前の番号
+            let except = if req["except"].is_null() {
+                None
+            } else {
+                let st = lock(s);
+                st.find(&req["except"]).ok().map(|i| st.tabs[i].uid.clone())
+            };
+            let s = s.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(200));
                 restart(&s, except, exe);
@@ -751,11 +760,8 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             st.hooks_received += 1;
             st.last_hook = now_secs();
             let sid = req["session"].as_str();
-            let hinted = match &req["tab"] {
-                Value::Number(n) => n.as_u64().map(|n| n as u32),
-                Value::String(t) => t.parse().ok(),
-                _ => None,
-            };
+            // MDECK_TAB (タブの ID。入れ替える前から動いているエージェントなら前の番号)
+            let hinted = st.by_env(&req["tab"]);
             let id = if agent == "codex" {
                 match codex_tab(&st, hinted, sid, req["cwd"].as_str(), event) {
                     Some(id) => {
@@ -770,7 +776,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     }
                 }
             } else {
-                hinted.ok_or("tab (number) is required")?
+                hinted.ok_or("no_such_tab: no tab has this MDECK_TAB")?
             };
             count_hook(&mut st, &agent, true);
             let t = st.tab(id).ok_or("no_such_tab: no such tab")?;
@@ -1379,7 +1385,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
                     log_event(
                         &sock,
                         "auto_yes",
-                        &json!({"tab": t.id, "name": t.name, "entered": "OK"}),
+                        &json!({"tab": t.uid, "name": t.name, "entered": "OK"}),
                     );
                 }
                 continue;
@@ -1407,7 +1413,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
                     log_event(
                         &sock,
                         "auto_yes",
-                        &json!({"tab": t.id, "name": t.name, "entered": options[k]["label"]}),
+                        &json!({"tab": t.uid, "name": t.name, "entered": options[k]["label"]}),
                     );
                 }
                 t.auto_entered = true;
@@ -1429,7 +1435,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
                     log_event(
                         &sock,
                         "auto_yes",
-                        &json!({"tab": t.id, "name": t.name, "pressed": options[k]["label"], "options": labels()}),
+                        &json!({"tab": t.uid, "name": t.name, "pressed": options[k]["label"], "options": labels()}),
                     );
                     t.auto_pressed = Some(lines);
                     t.auto_entered = false;
@@ -1443,7 +1449,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
                     log_event(
                         &sock,
                         "auto_yes",
-                        &json!({"tab": t.id, "name": t.name, "skipped": "not a Yes / No prompt", "options": labels()}),
+                        &json!({"tab": t.uid, "name": t.name, "skipped": "not a Yes / No prompt", "options": labels()}),
                     );
                     t.auto_skipped = Some(lines);
                 }
@@ -1623,4 +1629,34 @@ pub(super) fn wait_ready(s: &Shared, id: u32, limit: Duration) -> Result<Value, 
         // 確認画面は「2 秒たっても選択肢が出ている」で見分けるので、変化が無くても 0.3 秒ごとに見直す
         st = wait_change(s, st, Duration::from_millis(300));
     }
+}
+
+/// 前の版のフックや更新のコマンドは MDECK_TAB を引用符で囲まずに JSON に入れる ("tab":k3x9q2ab)。
+/// 番号のころは正しい JSON だったので、タブの ID になっても読めるよう、tab・caller・except の値の英数字を引用符で囲む
+pub(super) fn quote_bare_ids(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() + 8);
+    let mut rest = line;
+    while let Some(k) = ["\"tab\":", "\"caller\":", "\"except\":"]
+        .iter()
+        .filter_map(|k| rest.find(k).map(|i| (i, k.len())))
+        .min()
+    {
+        let (i, n) = k;
+        out.push_str(&rest[..i + n]);
+        rest = &rest[i + n..];
+        let word: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        if word.starts_with(|c: char| c.is_ascii_alphabetic())
+            && !matches!(word.as_str(), "true" | "false" | "null")
+        {
+            out.push('"');
+            out.push_str(&word);
+            out.push('"');
+            rest = &rest[word.len()..];
+        }
+    }
+    out.push_str(rest);
+    out
 }

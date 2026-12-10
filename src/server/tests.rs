@@ -320,7 +320,7 @@ fn auto_yes_loop_answers_three_way_proceed_but_not_finished_answers() {
             &s,
             &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": run, "name": name}),
         )
-        .unwrap()["tab"]["id"]
+        .unwrap()["tab"]["legacy_id"]
             .as_u64()
             .unwrap() as u32;
         (id, out)
@@ -996,13 +996,13 @@ fn api_errors_are_coded_and_arguments_are_checked() {
     );
     assert!(super::lock(&s).tabs.is_empty(), "断ったのにタブを作った");
     let id = api(json!({"cmd": "open_tab", "cwd": cwd, "run": "", "owner": "botZ", "name": "zz"}))
-        .unwrap()["tab"]["id"]
+        .unwrap()["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     // tab は番号・数字の文字列・名前のどれでもよい
     for tab in [json!(id), json!(id.to_string()), json!("zz")] {
         assert_eq!(
-            api(json!({"cmd": "get_screen", "tab": tab})).unwrap()["tab"]["id"],
+            api(json!({"cmd": "get_screen", "tab": tab})).unwrap()["tab"]["legacy_id"],
             id
         );
     }
@@ -1062,9 +1062,11 @@ fn api_errors_are_coded_and_arguments_are_checked() {
         "b"
     );
     // owner でまとめて閉じる
+    // 閉じたタブはタブの ID で返る
+    let uid = uid_of(&s, id as u32);
     assert_eq!(
         api(json!({"cmd": "close_tab", "owner": "botZ"})).unwrap()["closed"],
-        json!([id])
+        json!([uid])
     );
     let _ = std::fs::remove_dir_all(dir);
     kill_tabs(&s);
@@ -1085,7 +1087,7 @@ fn update_tab_owner_routes_done_to_that_webhook() {
         st.sidebar = 24;
     }
     let api = |req: serde_json::Value| super::api(&s, &req);
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["id"].as_u64().unwrap();
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["legacy_id"].as_u64().unwrap();
     let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/h", srv.local_addr().unwrap());
     api(json!({"cmd": "add_webhook", "owner": "botY", "url": url})).unwrap();
@@ -1325,7 +1327,7 @@ fn wait_returns_as_soon_as_the_state_changes() {
         &s,
         &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}),
     )
-    .unwrap()["tab"]["id"]
+    .unwrap()["tab"]["legacy_id"]
         .as_u64()
         .unwrap() as u32;
     {
@@ -1371,7 +1373,7 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
     let sock = dir.join("t.sock").to_string_lossy().into_owned();
     super::lock(&s).sock = sock.clone();
     let api = |req: serde_json::Value| super::api(&s, &req);
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["id"].as_u64().unwrap() as u32;
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["legacy_id"].as_u64().unwrap() as u32;
     let unread = |s: &super::Shared| super::lock(s).tabs[0].unread;
     {
         let mut st = super::lock(&s);
@@ -1432,7 +1434,7 @@ fn copilot_hook_payload_is_camel_case_with_event_from_command() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req);
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["id"].as_u64().unwrap();
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["legacy_id"].as_u64().unwrap();
     let hook = |event: &str, payload: serde_json::Value| {
         api(json!({"cmd": "hook", "agent": "copilot", "event": event, "tab": id, "payload": payload})).unwrap()
     };
@@ -1737,7 +1739,7 @@ fn hooks_from_another_session_in_the_tab_are_ignored() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req);
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["id"].as_u64().unwrap();
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["legacy_id"].as_u64().unwrap();
     let hook = |event: &str, session: &str, extra: serde_json::Value| {
         let mut p = json!({"hook_event_name": event, "session_id": session});
         p.as_object_mut()
@@ -1882,7 +1884,7 @@ fn stale_session_end_after_restart_keeps_the_resumed_session() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req);
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["id"].as_u64().unwrap();
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""})).unwrap()["tab"]["legacy_id"].as_u64().unwrap();
     let hook = |event: &str, reason: &str| {
         api(json!({"cmd": "hook", "agent": "claude", "tab": id, "payload": {"hook_event_name": event, "session_id": "main", "reason": reason}})).unwrap()
     };
@@ -2022,7 +2024,7 @@ fn codex_hooks_find_their_tab_by_session_and_cwd() {
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
     let open = |d: &std::path::Path| {
-        api(json!({"cmd": "open_tab", "cwd": d.to_str().unwrap(), "run": ""}))["tab"]["id"]
+        api(json!({"cmd": "open_tab", "cwd": d.to_str().unwrap(), "run": ""}))["tab"]["legacy_id"]
             .as_u64()
             .unwrap() as u32
     };
@@ -2142,7 +2144,7 @@ fn prompt_echo_is_not_a_menu_and_waiting_hides_the_old_answer() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["id"]
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     let hook = |event: &str| {
@@ -2202,7 +2204,7 @@ fn caller_tab_is_protected_from_itself() {
     let api = |req: serde_json::Value| super::api(&s, &req);
     let open = || {
         api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "owner": "bot"}))
-            .unwrap()["tab"]["id"]
+            .unwrap()["tab"]["legacy_id"]
             .as_u64()
             .unwrap()
     };
@@ -2240,10 +2242,11 @@ fn caller_tab_is_protected_from_itself() {
             .is_ok()
     );
     // owner でまとめて閉じても、自分のタブは残る
+    let (u_other, u_me) = (uid_of(&s, other as u32), uid_of(&s, me as u32));
     let r = api(json!({"cmd": "close_tab", "owner": "bot", "caller": me})).unwrap();
     assert_eq!(
         (r["closed"].clone(), r["skipped_self"].clone()),
-        (json!([other]), json!([me]))
+        (json!([u_other]), json!([u_me]))
     );
     let _ = api(json!({"cmd": "close_tab", "tab": me}));
     let _ = std::fs::remove_dir_all(dir);
@@ -2258,7 +2261,7 @@ fn hooks_from_settings_and_plugin_count_once() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["id"]
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     // 流れたイベント (subscribe と webhook に出るもの) を数える
@@ -2331,7 +2334,7 @@ fn auto_yes_tabs_are_marked_in_the_sidebar() {
     }
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
     let open = |name: &str, yes: bool| {
-        api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name, "auto_yes": yes}))["tab"]["id"].as_u64().unwrap()
+        api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name, "auto_yes": yes}))["tab"]["legacy_id"].as_u64().unwrap()
     };
     let (a, _b) = (open("auto", true), open("plain", false));
     api(
@@ -2369,7 +2372,7 @@ fn row_highlight_stops_before_the_sidebar_border() {
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
     let open = |name: &str, yes: bool| {
-        api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name, "auto_yes": yes}))["tab"]["id"].as_u64().unwrap()
+        api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name, "auto_yes": yes}))["tab"]["legacy_id"].as_u64().unwrap()
     };
     let a = open("a-very-long-tab-name-here", true);
     open("plain", false);
@@ -2516,7 +2519,7 @@ fn codex_field_prompt_waits_and_auto_yes_allows_once() {
             &s,
             &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": run, "name": name}),
         )
-        .unwrap()["tab"]["id"]
+        .unwrap()["tab"]["legacy_id"]
             .as_u64()
             .unwrap() as u32;
         (id, out)
@@ -2657,7 +2660,7 @@ fn login_expiry_is_auth_required_and_alerts_once_until_an_answer() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["id"]
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -2774,7 +2777,7 @@ fn login_expiry_on_screen_is_found_once_and_not_in_quotes() {
         &s,
         &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}),
     )
-    .unwrap()["tab"]["id"]
+    .unwrap()["tab"]["legacy_id"]
         .as_u64()
         .unwrap() as u32;
     let show = |text: &str| {
@@ -3334,7 +3337,7 @@ fn tabs_report_the_agent_model_and_effort() {
     std::fs::create_dir_all(&dir).unwrap();
     super::lock(&s).sock = dir.join("t.sock").to_string_lossy().into_owned();
     let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["id"]
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}))["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     let tab = || {
@@ -3342,7 +3345,7 @@ fn tabs_report_the_agent_model_and_effort() {
             .as_array()
             .unwrap()
             .iter()
-            .find(|t| t["id"] == id)
+            .find(|t| t["legacy_id"] == id)
             .unwrap()
             .clone()
     };
@@ -3414,7 +3417,7 @@ fn tabs_report_the_agent_model_and_effort() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["id"] == id)
+        .find(|t| t["legacy_id"] == id)
         .unwrap()
         .clone();
     assert_eq!(
@@ -3447,7 +3450,7 @@ fn sidebar_shows_the_model_and_effort_when_wide_enough() {
         &s,
         &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": "work"}),
     )
-    .unwrap()["tab"]["id"]
+    .unwrap()["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     {
@@ -3533,7 +3536,7 @@ printf '\033[2J\033[Hsubmitted\r\n'; sleep 30
     .unwrap();
     let api = |req: serde_json::Value| super::api(&s, &req);
     let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": format!("sh {}", script.display())}))
-        .unwrap()["tab"]["id"]
+        .unwrap()["tab"]["legacy_id"]
         .as_u64()
         .unwrap();
     // 偽物の画面が描かれるまで待つ (重いときは 1 秒では足りない)
@@ -3806,7 +3809,7 @@ fn send_refuses_to_type_into_a_question_even_with_force() {
     let typed = dir.join("typed.txt");
     let script = dir.join("ask.sh");
     std::fs::write(&script, format!("printf '\\033[2J\\033[HPick?\\r\\n\\r\\n❯ 1. Apple\\r\\n  2. Banana\\r\\n'; cat > '{}'\n", typed.display())).unwrap();
-    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": format!("sh {}", script.display())}))["tab"]["id"].as_u64().unwrap();
+    let id = api(json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": format!("sh {}", script.display())}))["tab"]["legacy_id"].as_u64().unwrap();
     for _ in 0..50 {
         if super::lock(&s)
             .tab(id as u32)
@@ -3958,7 +3961,7 @@ fn removed_tab_shell_is_reaped_when_it_exits_later() {
         &s,
         &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}),
     )
-    .unwrap()["tab"]["id"]
+    .unwrap()["tab"]["legacy_id"]
         .as_u64()
         .unwrap() as u32;
     let pid = super::lock(&s).tab(id).unwrap().child.process_id().unwrap() as i32;
@@ -5025,13 +5028,14 @@ fn notification_click_returns_to_the_tab_and_terminal() {
     let id = super::lock(&s).tabs[1].id;
     super::lock(&s).focus_app = Some("com.googlecode.iterm2".into());
     let key = super::click_key(&super::lock(&s), id);
-    assert_eq!(key, format!("{id}|com.googlecode.iterm2"));
+    let uid = super::lock(&s).tabs[1].uid.clone();
+    assert_eq!(key, format!("{uid}|com.googlecode.iterm2"));
     assert_eq!(
         std::fs::read_to_string(dir.join("last-alert")).unwrap(),
         format!("mdeck|{key}|")
     );
     super::lock(&s).focus_app = None;
-    assert_eq!(super::click_key(&super::lock(&s), id), format!("{id}|"));
+    assert_eq!(super::click_key(&super::lock(&s), id), format!("{uid}|"));
     super::lock(&s).active = 0;
     super::api(&s, &json!({"cmd": "show_tab", "tab": id})).unwrap();
     assert_eq!(super::lock(&s).active, 1);
@@ -5106,7 +5110,7 @@ fn headers_appearing_keep_the_cursor() {
             &s,
             &json!({"cmd": "open_tab", "cwd": cwd.to_str().unwrap(), "run": "", "name": name}),
         )
-        .unwrap()["tab"]["id"]
+        .unwrap()["tab"]["legacy_id"]
             .as_u64()
             .unwrap() as u32
     };
@@ -5214,7 +5218,9 @@ fn new_tabs_take_the_smallest_free_number() {
         if let Some(n) = name {
             req["name"] = json!(n);
         }
-        super::api(s, &req).unwrap()["tab"]["id"].as_u64().unwrap() as u32
+        super::api(s, &req).unwrap()["tab"]["legacy_id"]
+            .as_u64()
+            .unwrap() as u32
     };
     let base = |s: &super::Shared| -> Vec<String> {
         super::lock(s)
@@ -5253,4 +5259,167 @@ fn new_tabs_take_the_smallest_free_number() {
         "1〜3 は使用中、4 はタイトル"
     );
     close_group_tabs(&s, &dir);
+}
+
+/// テストのタブ (前の番号 = 内部の番号) のタブの ID
+fn uid_of(s: &super::Shared, legacy: u32) -> String {
+    super::lock(s)
+        .tabs
+        .iter()
+        .find(|t| t.legacy == Some(legacy))
+        .map(|t| t.uid.clone())
+        .unwrap()
+}
+
+/// 新しいタブの ID は、英字で始まる重ならない 8 文字。番号は付かず、ID と名前で指せる。数字では指せない。
+/// MDECK_TAB にも ID が入る
+#[cfg(unix)]
+#[test]
+fn new_tabs_get_unique_ids_without_numbers() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("uid1", &[]);
+    super::lock(&s).no_legacy = true;
+    let out = dir.join("env.txt");
+    let a = super::api(
+        &s,
+        &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": format!("echo $MDECK_TAB > {}", out.display()), "name": "alpha"}),
+    )
+    .unwrap();
+    let b = super::api(
+        &s,
+        &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": ""}),
+    )
+    .unwrap();
+    let (ua, ub) = (
+        a["tab"]["id"].as_str().unwrap().to_string(),
+        b["tab"]["id"].as_str().unwrap().to_string(),
+    );
+    for u in [&ua, &ub] {
+        assert_eq!(u.len(), 8, "{u}");
+        assert!(u.starts_with(|c: char| c.is_ascii_lowercase()), "{u}");
+        assert!(
+            u.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()),
+            "{u}"
+        );
+    }
+    assert_ne!(ua, ub);
+    assert!(a["tab"]["legacy_id"].is_null(), "新しいタブに番号は無い");
+    let find = |v: serde_json::Value| super::api(&s, &json!({"cmd": "get_screen", "tab": v}));
+    assert_eq!(find(json!(ub)).unwrap()["tab"]["id"], json!(ub));
+    assert_eq!(find(json!("alpha")).unwrap()["tab"]["id"], json!(ua));
+    let id = super::lock(&s).tabs[0].id;
+    assert!(find(json!(id)).is_err(), "内部の番号では指せない");
+    for _ in 0..100 {
+        if std::fs::read_to_string(&out).is_ok_and(|v| v.trim() == ua) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&out).unwrap().trim(),
+        ua,
+        "MDECK_TAB は ID"
+    );
+    close_group_tabs(&s, &dir);
+}
+
+/// 前の版の tabs.json (ID が番号) は、戻すときに新しい ID を振り、番号は別名として残す。
+/// 移行の間は、API の tab 指定・caller・フックの MDECK_TAB で前の番号も通る。保存し直すと ID と番号の両方を残す
+#[cfg(unix)]
+#[test]
+fn old_numbered_tabs_migrate_to_ids_and_keep_their_numbers() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("uid2", &[]);
+    super::lock(&s).no_legacy = true;
+    let sock = super::lock(&s).sock.clone();
+    let d = dir.to_str().unwrap();
+    std::fs::write(
+        super::tabs_path(&sock),
+        json!({"tabs": [
+            {"id": 33, "name": "bot33", "cwd": d},
+            {"id": 45, "cwd": d}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    super::restore(&s);
+    let (u33, u45) = {
+        let st = super::lock(&s);
+        assert_eq!(st.tabs.len(), 2);
+        assert_eq!((st.tabs[0].legacy, st.tabs[1].legacy), (Some(33), Some(45)));
+        (st.tabs[0].uid.clone(), st.tabs[1].uid.clone())
+    };
+    assert_ne!(u33, u45);
+    let get = |v: serde_json::Value| super::api(&s, &json!({"cmd": "get_screen", "tab": v}));
+    for v in [json!(45), json!("45"), json!(u45)] {
+        let t = get(v).unwrap()["tab"].clone();
+        assert_eq!(
+            (t["id"].clone(), t["legacy_id"].clone()),
+            (json!(u45), json!(45))
+        );
+    }
+    assert_eq!(get(json!("bot33")).unwrap()["tab"]["id"], json!(u33));
+    // 前の番号を MDECK_TAB に持つフック (入れ替える前から動いていたエージェント) も、そのタブに届く
+    super::api(
+        &s,
+        &json!({"cmd": "hook", "tab": 45, "agent": "claude", "event": "Stop", "session": "s45"}),
+    )
+    .unwrap();
+    assert_eq!(super::lock(&s).tabs[1].session.as_deref(), Some("s45"));
+    super::api(
+        &s,
+        &json!({"cmd": "hook", "tab": u33, "agent": "claude", "event": "Stop", "session": "s33"}),
+    )
+    .unwrap();
+    assert_eq!(super::lock(&s).tabs[0].session.as_deref(), Some("s33"));
+    // caller も前の番号で通る (自分のタブへの send を断る)
+    let r = super::api(
+        &s,
+        &json!({"cmd": "send", "tab": "bot33", "text": "x", "caller": 33}),
+    );
+    assert!(r.unwrap_err().contains("self_tab"));
+    // 保存し直すと ID と番号の両方。もう一度戻しても同じ ID
+    let snap = super::snapshot(&super::lock(&s));
+    assert_eq!(snap["tabs"][1]["id"], json!(u45));
+    assert_eq!(snap["tabs"][1]["legacy_id"], json!(45));
+    kill_tabs(&s);
+    let s2: super::Shared = Default::default();
+    {
+        let mut st = super::lock(&s2);
+        st.sock = sock.clone();
+        st.no_legacy = true;
+        (st.cols, st.rows, st.sidebar) = (80, 30, 24);
+    }
+    std::fs::write(super::tabs_path(&sock), snap.to_string()).unwrap();
+    super::restore(&s2);
+    {
+        let st = super::lock(&s2);
+        assert_eq!(st.tabs[1].uid, u45);
+        assert_eq!(st.tabs[1].legacy, Some(45));
+    }
+    kill_tabs(&s2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 前の版のフックや更新のコマンドが引用符無しで入れた ID ("tab":k3x9q2ab) を、読む前に引用符で囲む。番号や文字列はそのまま
+#[test]
+fn bare_ids_from_old_hooks_are_quoted() {
+    let q = super::quote_bare_ids;
+    assert_eq!(
+        q(r#"{"cmd":"hook","agent":"claude","tab":k3x9q2ab,"payload":{"tab":1}}"#),
+        r#"{"cmd":"hook","agent":"claude","tab":"k3x9q2ab","payload":{"tab":1}}"#
+    );
+    assert_eq!(
+        q(r#"{"cmd":"restart","except":ab12cd34}"#),
+        r#"{"cmd":"restart","except":"ab12cd34"}"#
+    );
+    for ok in [
+        r#"{"tab":12}"#,
+        r#"{"tab":"x"}"#,
+        r#"{"tab":null}"#,
+        r#"{"tab":true}"#,
+    ] {
+        assert_eq!(q(ok), ok);
+    }
 }

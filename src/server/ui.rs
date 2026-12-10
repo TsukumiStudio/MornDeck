@@ -1494,7 +1494,7 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
                 "{}|{}",
                 st.tabs
                     .get(st.active)
-                    .map(|t| t.id.to_string())
+                    .map(|t| t.uid.clone())
                     .unwrap_or_default(),
                 st.focus_app.as_deref().unwrap_or("")
             );
