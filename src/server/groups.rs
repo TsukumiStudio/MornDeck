@@ -74,14 +74,9 @@ impl State {
         }
     }
 
-    /// 同じグループのタブが続けて並ぶように並べ直す。グループは最初に出てくる順、中は今の順。表示中のタブと F12 のカーソルは同じタブのまま
+    /// 同じグループのタブが続けて並ぶように並べ直す。グループは最初に出てくる順、中は今の順。表示中のタブと F12 のカーソルは同じものを指したまま
     pub(super) fn regroup(&mut self) {
-        let active = self.tabs.get(self.active).map(|t| t.id);
-        let cursor = self
-            .cursor
-            .checked_sub(CUR_TABS)
-            .and_then(|i| self.tabs.get(i))
-            .map(|t| t.id);
+        let keep = self.keep_place();
         let mut order: Vec<String> = Vec::new();
         for t in &self.tabs {
             if !order.contains(&t.group) {
@@ -90,12 +85,102 @@ impl State {
         }
         self.tabs
             .sort_by_key(|t| order.iter().position(|g| *g == t.group));
-        let pos = |id: Option<u32>| id.and_then(|id| self.tabs.iter().position(|t| t.id == id));
-        if let Some(i) = pos(active) {
+        self.restore_place(keep);
+    }
+
+    /// 表示中のタブと、F12 のカーソルが指すもの (タブの id か見出しのキー) を覚える。並びを変える前に呼ぶ
+    pub(super) fn keep_place(&self) -> (Option<u32>, Option<Result<u32, String>>) {
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let groups = self.groups();
+        let cursor = self.cursor_row().map(|r| match r {
+            SideRow::Tab(i) => Ok(self.tabs[i].id),
+            SideRow::Header(g) => Err(groups[g].0.clone()),
+        });
+        (active, cursor)
+    }
+
+    /// keep_place で覚えたものを指し直す
+    pub(super) fn restore_place(
+        &mut self,
+        (active, cursor): (Option<u32>, Option<Result<u32, String>>),
+    ) {
+        if let Some(i) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
             self.active = i;
         }
-        if let Some(i) = pos(cursor) {
-            self.cursor = CUR_TABS + i;
+        let rows = self.side_rows();
+        let groups = self.groups();
+        let row = cursor.and_then(|c| {
+            rows.iter().position(|r| match (r, &c) {
+                (SideRow::Tab(i), Ok(id)) => self.tabs[*i].id == *id,
+                (SideRow::Header(g), Err(key)) => groups[*g].0 == *key,
+                _ => false,
+            })
+        });
+        if let Some(r) = row {
+            self.cursor = CUR_TABS + r;
         }
     }
+
+    /// グループのキーと、st.tabs の中の範囲 (regroup のあとは続けて並んでいる)
+    pub(super) fn groups(&self) -> Vec<(String, std::ops::Range<usize>)> {
+        let mut out: Vec<(String, std::ops::Range<usize>)> = Vec::new();
+        for (i, t) in self.tabs.iter().enumerate() {
+            match out.last_mut() {
+                Some((k, r)) if *k == t.group => r.end = i + 1,
+                _ => out.push((t.group.clone(), i..i + 1)),
+            }
+        }
+        out
+    }
+
+    /// サイドバーのタブの欄の行。グループが 1 つなら見出しを出さない。閉じたグループのタブは、表示中のタブだけ出す
+    pub(super) fn side_rows(&self) -> Vec<SideRow> {
+        let groups = self.groups();
+        if groups.len() < 2 {
+            return (0..self.tabs.len()).map(SideRow::Tab).collect();
+        }
+        let mut rows = Vec::new();
+        for (g, (key, range)) in groups.iter().enumerate() {
+            rows.push(SideRow::Header(g));
+            let closed = self.collapsed.contains(key);
+            rows.extend(
+                range
+                    .clone()
+                    .filter(|i| !closed || *i == self.active)
+                    .map(SideRow::Tab),
+            );
+        }
+        rows
+    }
+
+    /// サイドバーの「+」の行番号
+    pub(super) fn plus_row(&self) -> usize {
+        CUR_TABS + self.side_rows().len()
+    }
+
+    /// 行番号 (CUR_TABS から) の行
+    pub(super) fn row_at(&self, row: usize) -> Option<SideRow> {
+        row.checked_sub(CUR_TABS)
+            .and_then(|r| self.side_rows().get(r).copied())
+    }
+
+    /// F12 のカーソルが指す行
+    pub(super) fn cursor_row(&self) -> Option<SideRow> {
+        self.row_at(self.cursor)
+    }
+
+    /// タブ i の行番号。隠れていれば None
+    pub(super) fn row_of_tab(&self, i: usize) -> Option<usize> {
+        self.side_rows()
+            .iter()
+            .position(|r| *r == SideRow::Tab(i))
+            .map(|r| CUR_TABS + r)
+    }
+}
+
+/// サイドバーのタブの欄の 1 行。Header はグループの番号 (groups の位置)、Tab は st.tabs の位置
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum SideRow {
+    Header(usize),
+    Tab(usize),
 }

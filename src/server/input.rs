@@ -79,8 +79,8 @@ pub(super) fn sidebar_input(s: &Shared, rest: &[u8], fwd: &mut Vec<u8>) -> (usiz
         return (0, false);
     }
     let used = if rest[0] == 0x1b { esc_len(rest) } else { 1 };
-    let plus = CUR_TABS + st.tabs.len();
-    st.cursor = st.cursor.min(plus); // 開いている間にタブが減ったとき
+    let plus = st.plus_row();
+    st.cursor = st.cursor.min(plus); // 開いている間にタブが減ったか、グループを閉じたとき
     match rest[0] {
         _ if up => st.cursor = st.cursor.saturating_sub(1),
         _ if down => st.cursor = (st.cursor + 1).min(plus),
@@ -89,8 +89,10 @@ pub(super) fn sidebar_input(s: &Shared, rest: &[u8], fwd: &mut Vec<u8>) -> (usiz
         b'c' => return (used, activate(s, st, CUR_CONFIG, fwd)),
         b'e' => return (used, activate(s, st, CUR_EXIT, fwd)),
         // タブの行の Enter はそのタブで作業に戻る (メニューは →)
-        b'\r' if (CUR_TABS..plus).contains(&st.cursor) => {
-            st.active = st.cursor - CUR_TABS;
+        b'\r' if matches!(st.cursor_row(), Some(SideRow::Tab(_))) => {
+            if let Some(SideRow::Tab(i)) = st.cursor_row() {
+                st.active = i;
+            }
             st.prefix = false;
         }
         _ if right || rest[0] == b'\r' => {
@@ -99,8 +101,9 @@ pub(super) fn sidebar_input(s: &Shared, rest: &[u8], fwd: &mut Vec<u8>) -> (usiz
         }
         _ => {}
     }
-    if (CUR_TABS..plus).contains(&st.cursor) {
-        st.active = st.cursor - CUR_TABS;
+    // タブの行に止まったときだけ表示を移す (見出しでは移さない)
+    if let Some(SideRow::Tab(i)) = st.cursor_row() {
+        st.active = i;
     }
     mark(s, &mut st);
     (used, false)
@@ -113,7 +116,7 @@ pub(super) fn activate(
     row: usize,
     fwd: &mut Vec<u8>,
 ) -> bool {
-    let plus = CUR_TABS + st.tabs.len();
+    let plus = st.plus_row();
     match row {
         CUR_CONFIG => open_menu(&mut st),
         CUR_EXIT => {
@@ -121,7 +124,11 @@ pub(super) fn activate(
             mark(s, &mut st);
             return true;
         }
-        r if r < plus => open_session(&mut st, r - CUR_TABS),
+        r if r < plus => {
+            if let Some(SideRow::Tab(i)) = st.row_at(r) {
+                open_session(&mut st, i);
+            }
+        }
         _ => {
             st.prefix = false;
             drop(st);
@@ -182,7 +189,7 @@ impl Input {
                 set_hidden(s, &mut st, false);
                 let closed = st.menu.take().is_some() | st.session.take().is_some() | st.prefix;
                 st.prefix = !closed;
-                st.cursor = CUR_TABS + st.active;
+                st.cursor = st.row_of_tab(st.active).unwrap_or(CUR_TABS);
                 mark(s, &mut st);
                 i += PREFIX.len();
                 continue;
@@ -254,11 +261,11 @@ impl Input {
         if let Some(from) = self.moving {
             if motion && button == 0 {
                 if let Some(Hit::Side(row)) = hit
-                    && (CUR_TABS..CUR_TABS + st.tabs.len()).contains(&row)
-                    && row - CUR_TABS != from
+                    && let Some(SideRow::Tab(to)) = st.row_at(row)
+                    && to != from
                 {
-                    st.move_tab(from, row - CUR_TABS);
-                    self.moving = Some(row - CUR_TABS);
+                    st.move_tab(from, to);
+                    self.moving = Some(to);
                     mark(s, &mut st);
                 }
                 return false;
@@ -335,23 +342,23 @@ impl Input {
                 (0, Some(Hit::Side(row))) => {
                     st.menu = None;
                     st.session = None;
-                    let plus = CUR_TABS + st.tabs.len();
                     // タブは選んで作業に戻る
-                    if (CUR_TABS..plus).contains(&row) {
-                        st.active = row - CUR_TABS;
+                    if let Some(SideRow::Tab(i)) = st.row_at(row) {
+                        st.active = i;
                         st.prefix = false;
-                        self.moving = Some(row - CUR_TABS);
+                        self.moving = Some(i);
                         mark(s, &mut st);
                         return false;
                     }
                     return activate(s, st, row, &mut Vec::new());
                 }
-                (2, Some(Hit::Side(row)))
-                    if (CUR_TABS..CUR_TABS + st.tabs.len()).contains(&row) =>
-                {
+                (2, Some(Hit::Side(row))) if matches!(st.row_at(row), Some(SideRow::Tab(_))) => {
+                    let Some(SideRow::Tab(i)) = st.row_at(row) else {
+                        return false;
+                    };
                     st.menu = None;
-                    st.active = row - CUR_TABS;
-                    open_session(&mut st, row - CUR_TABS);
+                    st.active = i;
+                    open_session(&mut st, i);
                     mark(s, &mut st);
                     return false;
                 }

@@ -4518,12 +4518,12 @@ fn regroup_keeps_active_and_cursor_on_same_tab() {
             t.group = g.into();
         }
         st.active = 3;
-        st.cursor = super::CUR_TABS + 3;
+        st.cursor = st.row_of_tab(3).unwrap();
         st.regroup();
         let names: Vec<_> = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
         assert_eq!(names, ["t0", "t2", "t1", "t3"]);
         assert_eq!(st.tabs[st.active].name.as_deref(), Some("t3"));
-        assert_eq!(st.cursor, super::CUR_TABS + 3);
+        assert_eq!(Some(st.cursor), st.row_of_tab(st.active), "カーソルも t3");
         // 表示中のタブが動くときも追いかける
         st.active = 1; // t2
         for (t, g) in st.tabs.iter_mut().zip(["B", "A", "B", "B"]) {
@@ -4534,5 +4534,96 @@ fn regroup_keeps_active_and_cursor_on_same_tab() {
         assert_eq!(names, ["t0", "t1", "t3", "t2"]);
         assert_eq!(st.tabs[st.active].name.as_deref(), Some("t2"));
     }
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+fn set_groups(s: &super::Shared, groups: &[&str]) {
+    let mut st = super::lock(s);
+    for (t, g) in st.tabs.iter_mut().zip(groups) {
+        t.group = g.to_string();
+    }
+    st.regroup();
+}
+
+#[cfg(unix)]
+#[test]
+fn side_rows_single_group_has_no_headers() {
+    use super::SideRow::*;
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("rows1", &["a", "b", "c"]);
+    set_groups(&s, &["A", "A", "A"]);
+    assert_eq!(super::lock(&s).side_rows(), [Tab(0), Tab(1), Tab(2)]);
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn side_rows_two_groups_have_headers() {
+    use super::SideRow::*;
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("rows2", &["a", "b", "c"]);
+    set_groups(&s, &["A", "A", "B"]);
+    let st = super::lock(&s);
+    assert_eq!(
+        st.side_rows(),
+        [Header(0), Tab(0), Tab(1), Header(1), Tab(2)]
+    );
+    assert_eq!(st.plus_row(), super::CUR_TABS + 5);
+    assert_eq!(st.row_of_tab(2), Some(super::CUR_TABS + 4));
+    drop(st);
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn collapsed_group_still_shows_active_tab() {
+    use super::SideRow::*;
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("rows3", &["a", "b", "c"]);
+    set_groups(&s, &["A", "A", "B"]);
+    {
+        let mut st = super::lock(&s);
+        st.collapsed.insert("A".into());
+        st.active = 1;
+        assert_eq!(st.side_rows(), [Header(0), Tab(1), Header(1), Tab(2)]);
+        assert_eq!(st.row_of_tab(0), None, "隠れたタブ");
+        st.prefix = true;
+        st.cursor = super::CUR_TABS;
+    }
+    let mut fwd = Vec::new();
+    super::sidebar_input(&s, b"j", &mut fwd);
+    {
+        let st = super::lock(&s);
+        assert_eq!(st.cursor_row(), Some(Tab(1)));
+        assert_eq!(st.active, 1);
+    }
+    super::sidebar_input(&s, b"j", &mut fwd);
+    {
+        let st = super::lock(&s);
+        assert_eq!(st.cursor_row(), Some(Header(1)));
+        assert_eq!(st.active, 1, "見出しでは表示中のタブを変えない");
+    }
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn cursor_clamped_when_rows_shrink() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("rows4", &["a", "b", "c"]);
+    set_groups(&s, &["A", "B", "B"]);
+    {
+        let mut st = super::lock(&s);
+        st.active = 0;
+        st.prefix = true;
+        st.cursor = st.plus_row();
+        st.collapsed.insert("B".into());
+    }
+    let mut fwd = Vec::new();
+    super::sidebar_input(&s, b"x", &mut fwd);
+    let st = super::lock(&s);
+    assert!(st.cursor <= st.plus_row());
+    drop(st);
     close_group_tabs(&s, &dir);
 }

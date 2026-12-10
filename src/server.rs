@@ -181,6 +181,8 @@ struct State {
     hidden: bool,
     /// GitHub にある今より新しい版 (起動のあと 1 日ごとに確かめる)。サイドバーの下に控えめに出す
     update: Option<String>,
+    /// サイドバーで閉じているグループのキー (tabs.json に残す)
+    collapsed: std::collections::BTreeSet<String>,
     /// 今いるフォルダ → グループのキー (.git を探した結果)
     git_roots: std::collections::HashMap<String, String>,
 }
@@ -1088,21 +1090,10 @@ impl State {
         if from >= n || to >= n || from == to {
             return;
         }
-        let active = self.tabs.get(self.active).map(|t| t.id);
-        let cursor = self
-            .cursor
-            .checked_sub(CUR_TABS)
-            .and_then(|i| self.tabs.get(i))
-            .map(|t| t.id);
+        let keep = self.keep_place();
         let t = self.tabs.remove(from);
         self.tabs.insert(to, t);
-        let pos = |id: Option<u32>| id.and_then(|id| self.tabs.iter().position(|t| t.id == id));
-        if let Some(i) = pos(active) {
-            self.active = i;
-        }
-        if let Some(i) = pos(cursor) {
-            self.cursor = CUR_TABS + i;
-        }
+        self.restore_place(keep);
         log_event(
             &self.sock,
             "ui",
@@ -1703,7 +1694,6 @@ mod ui;
 mod webhook;
 
 use api::*;
-#[allow(unused_imports)] // 仮: 見出し (group_labels) を描くまで
 use groups::*;
 use input::*;
 use persist::*;

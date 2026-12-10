@@ -126,9 +126,10 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
         );
     }
     let buf = f.buffer_mut();
-    let plus = CUR_TABS + st.tabs.len();
+    let side_rows = st.side_rows();
+    let plus = CUR_TABS + side_rows.len();
     let (row_config, row_exit, tabs_top) = rows(side.width);
-    let shown = tab_rows(st.tabs.len(), side.height, side.width, footer(st)).0;
+    let shown = tab_rows(side_rows.len(), side.height, side.width, footer(st)).0;
     if st.hidden {
         let name = st
             .tabs
@@ -185,8 +186,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             bg.fg(Color::Indexed(245)),
         );
         let h = side.height;
-        let plus = CUR_TABS + st.tabs.len();
-        let (shown, plus_y) = tab_rows(st.tabs.len(), h, side.width, footer(st));
+        let (shown, plus_y) = tab_rows(side_rows.len(), h, side.width, footer(st));
         for (row, y, icon, label) in [
             (CUR_CONFIG, row_config, "⚙", "Config (c)"),
             (CUR_EXIT, row_exit, "✕", "Exit (e)"),
@@ -211,9 +211,11 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             side.width as usize,
             bg.fg(Color::Indexed(240)),
         );
-        for (i, t) in st.tabs.iter().enumerate().take(shown) {
-            let y = tabs_top + i as u16;
-            side_hit(y, CUR_TABS + i);
+        for (r, row) in side_rows.iter().enumerate().take(shown) {
+            let y = tabs_top + r as u16;
+            side_hit(y, CUR_TABS + r);
+            let SideRow::Tab(i) = *row else { continue };
+            let t = &st.tabs[i];
             // エージェントが動いているのにフックが届いていないタブは「no hooks」(状態が出ない理由が分かるように)
             let (g, gc, label) = if t.state.is_none() && silent(t).is_some() {
                 ("!", Color::Yellow, "no hooks")
@@ -225,7 +227,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             } else {
                 bg
             };
-            let base = cursor(CUR_TABS + i, base);
+            let base = cursor(CUR_TABS + r, base);
             buf.set_style(Rect::new(0, y, side.width.saturating_sub(1), 1), base);
             let (icon, ic) = match t.agent.as_deref().or_else(|| cached_fg_agent(t)) {
                 Some("claude") => ("✻", Color::Rgb(217, 119, 87)),
@@ -261,7 +263,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             let w = |s: &str| ratatui::text::Line::from(s).width() as u16;
             let right = side
                 .width
-                .saturating_sub(if st.prefix && st.cursor == CUR_TABS + i {
+                .saturating_sub(if st.prefix && st.cursor == CUR_TABS + r {
                     5
                 } else {
                     2
@@ -293,7 +295,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
                 }
             }
             // F12 で選んでいるタブは右寄りに ⚙ (→ でメニュー)。縦線との間は 1 マス空ける
-            if st.prefix && st.cursor == CUR_TABS + i && side.width > LABEL_X + 5 {
+            if st.prefix && st.cursor == CUR_TABS + r && side.width > LABEL_X + 5 {
                 buf.set_string(side.width - 4, y, " ⚙ ", base);
             }
         }
@@ -491,7 +493,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
         f.set_cursor_position((1, y));
     }
     // タブを選んでいるときは「→ でそのタブのメニュー」を、行のすぐ右と下端の先頭に札で出す。Tab キーと紛らわしくないよう Menu と書く
-    let on_tab = st.prefix && (CUR_TABS..plus).contains(&st.cursor);
+    let on_tab = st.prefix && matches!(st.cursor_row(), Some(SideRow::Tab(_)));
     let chip = Style::default()
         .bg(Color::Yellow)
         .fg(Color::Black)
