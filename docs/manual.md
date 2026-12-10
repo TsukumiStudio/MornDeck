@@ -43,15 +43,18 @@ Press `F12` (fn+F12) to open the sidebar menu. Choose with `↑` `↓` (or `k` `
 | `Enter` | Return to the selected tab, or run the selected item ("Config", "Exit", "+") |
 | `c` | Settings ("Config") |
 | `e` | Close the screen ("Exit"; tabs and the server keep running) |
+| `p` | Show or hide the unread preview on the right (the same as "Unread preview" in the settings; saved) |
 | `F12` | Close the menu |
 
 `Shift+F12` hides and shows the sidebar.
 
 Open a new tab with "+" at the end of the tab list. The mouse works too: click a tab to switch, drag the sidebar border to resize, and scroll in a tab. Text you drag over in a tab is copied to the clipboard when you release. In agent (claude, codex, copilot) tabs, the line breaks the agent inserted at the screen width are joined (breaks before blank lines and list items stay).
 
-The settings cover updates, installing and removing hooks, the sidebar width, the usage gauge, the notification sound and popup, and webhooks. "Test sound and popup" sends a real test. The popup comes from MornDeck: the first one makes macOS ask whether to allow MornDeck notifications (System Settings → Notifications → MornDeck), and clicking a popup brings the terminal app showing MornDeck (Terminal, iTerm2, Ghostty and others) to the front and shows that tab. If the screen is in a terminal MornDeck does not know, only the tab is switched; if it is over SSH, clicking does nothing. It needs the MornDeck.app from Homebrew; a build from source, or a Mac where macOS does not allow it, shows no popup (the reason goes to the event log). Selecting a webhook shows "Edit", "Test" and "Delete"; pick one with `←` `→` and press `Enter`. "Test" sends a test event to that webhook only, and "Delete" asks again before removing it.
+The settings cover updates, installing and removing hooks, the sidebar width, the usage gauge, clickable links, the unread preview, the notification sound and popup, and webhooks. "Test sound and popup" sends a real test. The popup comes from MornDeck: the first one makes macOS ask whether to allow MornDeck notifications (System Settings → Notifications → MornDeck), and clicking a popup brings the terminal app showing MornDeck (Terminal, iTerm2, Ghostty and others) to the front and shows that tab. If the screen is in a terminal MornDeck does not know, only the tab is switched; if it is over SSH, clicking does nothing. It needs the MornDeck.app from Homebrew; a build from source, or a Mac where macOS does not allow it, shows no popup (the reason goes to the event log). Selecting a webhook shows "Edit", "Test" and "Delete"; pick one with `←` `→` and press `Enter`. "Test" sends a test event to that webhook only, and "Delete" asks again before removing it.
 
-While there are unread tabs (finished but not looked at yet, other than the one on screen), a column on the right lists them with their names and the last lines of their screens (above the input box). Clicking one switches to it. The column takes a quarter of the screen (24 to 48 columns) and is left out when that would leave the tab fewer than 40 columns. The tabs are resized when the column appears or goes away.
+While there are unread tabs (finished but not looked at yet, other than the one on screen), a column on the right lists them with their names and the last lines of their screens (above the input box). Clicking one switches to it. The column takes a quarter of the screen (24 to 48 columns) and is left out when that would leave the tab fewer than 40 columns. The tabs are resized when the column appears or goes away. Turn the column on or off with "Unread preview" in the settings (on by default) or with `p` while the `F12` sidebar menu is open; the choice is saved.
+
+A tab becomes read when it is shown on screen, or when the API (including MCP) calls `send`, `press_keys`, `choose`, `get_answer` or `get_screen` on it. `list_tabs` does not mark tabs as read.
 
 ## Tab settings
 
@@ -76,6 +79,8 @@ The sidebar groups tabs by the folder they are in. Inside a git repository, the 
 - A collapsed heading shows `●` when a tab inside is Unread, and the tab's mark when one is asking for approval or needs a login. The tab on screen stays visible under its heading even when the group is collapsed.
 - Dragging a tab and Move up / Move down work only within its group.
 - Groups start expanded. Collapsing is not saved, so all groups are expanded again after `mdeck restart`.
+
+When the shell in a tab ends (`exit` and so on), the tab closes.
 
 `mdeck kill` stops the server and every tab. The tab list is saved and comes back the next time you run `mdeck`. `mdeck restart` does both at once.
 
