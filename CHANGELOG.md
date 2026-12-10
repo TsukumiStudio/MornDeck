@@ -2,6 +2,14 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.28
+
+### Changed
+
+- Folder groups start expanded, and collapsing is no longer saved: after a restart every group is expanded again. Groups collapsed by earlier versions open too.
+- Only folders with two or more tabs get a heading. Tabs alone in their folder are listed together at the top without one.
+- A new tab without a name is titled `tab N` with the smallest number not used by an open tab, instead of a number that kept growing.
+
 ## 0.5.27
 
 ### Fixed
