@@ -2,6 +2,15 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.29
+
+### Changed
+
+- Tabs have ids instead of running numbers: 8 lowercase letters and digits starting with a letter (such as `k3x9q2ab`), unique among open tabs and kept across restarts. `list_tabs`, events, webhooks and `MDECK_TAB` carry the id in `id`.
+- Tabs from earlier versions get an id on the first start and keep their old number as `legacy_id`, with their conversations resumed as before. During the transition the old number still works in `tab`, `caller`, `except` and `MDECK_TAB`, so scripts and agents that use numbers keep working. Switch them to the tab name or id; new tabs have no number.
+- Hooks installed by earlier versions, which put `MDECK_TAB` into the JSON without quotes, still reach their tab.
+- `mdeck tabs` starts each row with the name and shows the id near the end.
+
 ## 0.5.28
 
 ### Changed
