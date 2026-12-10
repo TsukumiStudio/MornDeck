@@ -2,7 +2,7 @@
 
 const AUMID: &str = "TsukumiStudio.MornDeck";
 
-pub fn post(subtitle: &str, body: &str) -> Result<(), String> {
+pub fn post(subtitle: &str, body: &str, _click: &str) -> Result<(), String> {
     let key = format!("HKCU\\Software\\Classes\\AppUserModelId\\{AUMID}");
     let _ = std::process::Command::new("reg")
         .args([
@@ -27,6 +27,6 @@ pub fn post(subtitle: &str, body: &str) -> Result<(), String> {
 }
 
 /// mdeck notify。ここでは post と同じ
-pub fn post_here(subtitle: &str, body: &str) -> Result<(), String> {
-    post(subtitle, body)
+pub fn post_here(subtitle: &str, body: &str, click: &str) -> Result<(), String> {
+    post(subtitle, body, click)
 }

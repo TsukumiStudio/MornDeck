@@ -1489,8 +1489,17 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             log_event(&st.sock, "ui", &json!({"test": "alerts"}));
             m.notice = Some("sending…".into());
             let (s2, alerts) = (s.clone(), st.alerts.clone());
+            // 押すと、表示中のタブと端末アプリへ戻る
+            let click = format!(
+                "{}|{}",
+                st.tabs
+                    .get(st.active)
+                    .map(|t| t.id.to_string())
+                    .unwrap_or_default(),
+                st.focus_app.as_deref().unwrap_or("")
+            );
             std::thread::spawn(move || {
-                let report = test_alerts(&alerts);
+                let report = test_alerts(&alerts, &click);
                 show_report(&s2, report);
             });
         }

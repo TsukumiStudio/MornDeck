@@ -130,6 +130,8 @@ fn now_secs() -> u64 {
 
 #[derive(Default)]
 struct State {
+    /// 最後に操作した画面を出している端末アプリ (macOS の bundle id)。SSH 越しの画面なら None。通知を押したときに前に出す
+    focus_app: Option<String>,
     tabs: Vec<Tab>,
     active: usize,
     cols: u16,
@@ -289,15 +291,11 @@ fn alert_auth_now(st: &State, i: usize) {
         .take(120)
         .collect();
     let sock = st.sock.clone();
+    let click = click_key(st, t.id);
     std::thread::spawn(move || {
         let subtitle = format!("{name}: login required");
-        if let Err(e) = crate::notify::post(&subtitle, &text) {
-            log_event(
-                &sock,
-                "popup",
-                &json!({"error": e, "fallback": "osascript"}),
-            );
-            let _ = script_popup(&subtitle, &text);
+        if let Err(e) = crate::notify::post(&subtitle, &text, &click) {
+            log_event(&sock, "popup", &json!({"error": e}));
         }
     });
 }
@@ -326,21 +324,29 @@ fn alert(st: &State, i: usize) {
             .chars()
             .take(120)
             .collect();
-        // 許可を尋ねている間などは待つことがあるので、別のスレッドで出す
+        // 許可を尋ねている間などは待つことがあるので、別のスレッドで出す。
+        // 出せないときに osascript で出すと、スクリプトエディタの名前で出て押すとスクリプトエディタが開くので、理由を残すだけにする
         let sock = st.sock.clone();
+        let click = click_key(st, t.id);
         std::thread::spawn(move || {
             let subtitle = format!("{name} finished");
-            // MornDeck として出せなければ、前の版と同じ出し方 (スクリプトエディタの名前) で出す。通知が消えるよりよい
-            if let Err(e) = crate::notify::post(&subtitle, &text) {
-                log_event(
-                    &sock,
-                    "popup",
-                    &json!({"error": e, "fallback": "osascript"}),
-                );
-                let _ = script_popup(&subtitle, &text);
+            if let Err(e) = crate::notify::post(&subtitle, &text, &click) {
+                log_event(&sock, "popup", &json!({"error": e}));
             }
         });
     }
+}
+
+/// 通知を押したときに使う「タブの番号|端末アプリ」。押されて起動した mdeck が読めるよう、最後の分を ~/.mdeck/last-alert にも残す
+/// (押した知らせを macOS から受け取れなかったときの代わり)
+fn click_key(st: &State, tab: u32) -> String {
+    let key = format!("{tab}|{}", st.focus_app.as_deref().unwrap_or(""));
+    let _ = std::fs::write(last_alert_path(&st.sock), format!("mdeck|{key}|"));
+    key
+}
+
+fn last_alert_path(sock: &str) -> std::path::PathBuf {
+    std::path::Path::new(sock).with_file_name("last-alert")
 }
 
 /// 通知は MornDeck.app の名前で出す (crate::notify)
@@ -487,28 +493,8 @@ fn osc7_path(body: &[u8]) -> Option<String> {
     (!p.is_empty()).then_some(p)
 }
 
-/// macOS 以外には代わりの出し方が無い
-#[cfg(not(target_os = "macos"))]
-fn script_popup(_: &str, _: &str) -> Result<(), String> {
-    Err("no other way to show a popup".into())
-}
-
-/// MornDeck として出せないときの代わり。osascript の通知はスクリプトエディタの名前で出て、押すとスクリプトエディタが開く
-#[cfg(target_os = "macos")]
-fn script_popup(subtitle: &str, text: &str) -> Result<(), String> {
-    let out = std::process::Command::new("/usr/bin/osascript")
-        .args(["-e", "on run argv", "-e", "display notification (item 1 of argv) with title \"MornDeck\" subtitle (item 2 of argv)", "-e", "end run", text, subtitle])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
-}
-
 /// 通知音とポップアップを今の設定で実際に出し、1 行ずつ結果を返す (設定の「Test sound and popup」)
-fn test_alerts(a: &Alerts) -> Vec<String> {
+fn test_alerts(a: &Alerts, click: &str) -> Vec<String> {
     let run = |c: &mut std::process::Command| match c.output() {
         Ok(o) if o.status.success() => Ok(()),
         Ok(o) => Err(String::from_utf8_lossy(&o.stderr).trim().to_string()),
@@ -529,21 +515,15 @@ fn test_alerts(a: &Alerts) -> Vec<String> {
     } else {
         " (\"Popup when done\" is off)"
     };
-    let popup = match crate::notify::post("MornDeck test", "Test notification") {
+    let popup = match crate::notify::post("MornDeck test", "Test notification", click) {
         Ok(()) => vec![
             format!("Popup: sent{off}"),
             format!("  No banner? Allow: {}", popup_fix()),
         ],
-        Err(e) => match script_popup("MornDeck test", "Test notification") {
-            Ok(()) => vec![
-                format!("Popup: sent through Script Editor{off}: MornDeck could not ({e})"),
-                format!("  Allow: {}", popup_fix()),
-            ],
-            Err(e2) => vec![
-                format!("Popup: not shown: {e}; {e2}"),
-                format!("  Check: {}", popup_fix()),
-            ],
-        },
+        Err(e) => vec![
+            format!("Popup: not shown: {e}"),
+            format!("  Check: {}", popup_fix()),
+        ],
     };
     std::iter::once(sound).chain(popup).collect()
 }

@@ -4919,3 +4919,47 @@ fn osc8_link_stops_before_fullwidth_text() {
     assert_eq!(links[29], None, "全角の「）」");
     assert_eq!(links[cols].as_deref(), Some("https://x.example/a"));
 }
+
+/// 通知を押したときに戻る先: 最後に操作した画面の端末アプリ (SSH 越しの画面なら無し) と、通知を出したタブ。
+/// 押されたら show_tab でそのタブを画面に出す
+#[cfg(unix)]
+#[test]
+fn notification_click_returns_to_the_tab_and_terminal() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-click-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        (st.cols, st.rows, st.sidebar) = (100, 20, 24);
+    }
+    for name in ["a", "b"] {
+        super::api(
+            &s,
+            &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name}),
+        )
+        .unwrap();
+    }
+    let id = super::lock(&s).tabs[1].id;
+    super::lock(&s).focus_app = Some("com.googlecode.iterm2".into());
+    let key = super::click_key(&super::lock(&s), id);
+    assert_eq!(key, format!("{id}|com.googlecode.iterm2"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("last-alert")).unwrap(),
+        format!("mdeck|{key}|")
+    );
+    super::lock(&s).focus_app = None;
+    assert_eq!(super::click_key(&super::lock(&s), id), format!("{id}|"));
+    super::lock(&s).active = 0;
+    super::api(&s, &json!({"cmd": "show_tab", "tab": id})).unwrap();
+    assert_eq!(super::lock(&s).active, 1);
+    assert!(super::valid_app_id("com.mitchellh.ghostty"));
+    assert!(!super::valid_app_id("a b") && !super::valid_app_id(""));
+    for t in super::lock(&s).tabs.iter() {
+        let _ = std::process::Command::new("kill")
+            .arg(t.child.process_id().unwrap().to_string())
+            .status();
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

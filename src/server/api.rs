@@ -565,6 +565,15 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             drop(st);
             wait_turn(s, id, timeout(req, 0))
         }
+        // 内部用: 通知を押したときに、そのタブを画面に出す
+        "show_tab" => {
+            let mut st = lock(s);
+            let i = st.find(&req["tab"])?;
+            st.active = i;
+            (st.prefix, st.menu, st.session) = (false, None, None);
+            mark(s, &mut st);
+            Ok(json!({"ok": true, "tab": st.tab_json(i)}))
+        }
         "get_screen" => {
             let st = lock(s);
             let i = st.find(&req["tab"])?;

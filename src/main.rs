@@ -58,8 +58,10 @@ fn main() {
         sock_path()
     };
     let r = match cmd {
-        // 通知を押すと macOS が MornDeck.app (引数無しの mdeck) を起動する。端末が無ければ何もせずに終わる
+        // 通知を押すと macOS が MornDeck.app (引数無しの mdeck) を起動する。押した通知のタブと端末アプリへ戻して終わる
         None if unsafe { libc::isatty(0) } == 0 => {
+            #[cfg(target_os = "macos")]
+            notification_clicked(&sock);
             eprintln!("mdeck: no terminal on stdin (run mdeck in a terminal; from scripts use mdeck tabs / mdeck api)");
             Ok(())
         }
@@ -114,7 +116,8 @@ fn main() {
         },
         // サーバーが通知を出すときに、open で起動し直した MornDeck.app として呼ばれる (利用者は使わない)
         Some("notify") => {
-            match notify::post_here(args.get(1).map(String::as_str).unwrap_or(""), args.get(2).map(String::as_str).unwrap_or("")) {
+            let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+            match notify::post_here(arg(1), arg(2), arg(3)) {
                 Ok(()) => println!("ok"),
                 Err(e) => println!("{e}"),
             }
@@ -665,8 +668,79 @@ fn send_attach(conn: &mut UnixStream) -> std::io::Result<()> {
     writeln!(
         conn,
         "{}",
-        json!({"cmd": "attach", "cols": cols, "rows": rows})
+        json!({"cmd": "attach", "cols": cols, "rows": rows, "terminal": terminal_app()})
     )
+}
+
+/// この画面を出している端末アプリの bundle id (macOS)。通知を押したときに前に出す。
+/// SSH 越しの画面は、サーバーの Mac の端末ではないので None
+fn terminal_app() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    terminal_app_from(|k| std::env::var(k).ok())
+}
+
+fn terminal_app_from(env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if env("SSH_CONNECTION").is_some() || env("SSH_TTY").is_some() {
+        return None;
+    }
+    // LaunchServices から起動したアプリは、子のプロセスにも自分の bundle id を渡す (MornDeck のタブの中から開いたときは MornDeck のもの)
+    if let Some(id) = env("__CFBundleIdentifier").filter(|id| !id.is_empty() && id != APP_ID) {
+        return Some(id);
+    }
+    let id = match env("TERM_PROGRAM")?.as_str() {
+        "Apple_Terminal" => "com.apple.Terminal",
+        "iTerm.app" => "com.googlecode.iterm2",
+        "ghostty" => "com.mitchellh.ghostty",
+        "WezTerm" => "com.github.wez.wezterm",
+        "vscode" => "com.microsoft.VSCode",
+        "WarpTerminal" => "dev.warp.Warp-Stable",
+        _ => return None,
+    };
+    Some(id.into())
+}
+
+/// MornDeck.app の bundle id (build.sh)
+const APP_ID: &str = "studio.tsukumi.MornDeck";
+
+/// 通知の識別子 (mdeck|タブの番号|端末アプリ|…) を (タブ, 端末アプリ) に読む
+#[cfg(any(target_os = "macos", test))]
+fn parse_click(id: &str) -> Option<(Option<u32>, Option<String>)> {
+    let mut p = id.trim().split('|');
+    if p.next()? != "mdeck" {
+        return None;
+    }
+    let tab = p.next()?.parse().ok();
+    let app = p
+        .next()
+        .filter(|a| {
+            !a.is_empty()
+                && a.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        })
+        .map(str::to_string);
+    Some((tab, app))
+}
+
+/// 押された通知のタブを画面に出し、その画面の端末アプリを前に出す。押した知らせが届かなければ、最後に出した通知を使う。
+/// サーバーが動いていなければ起動しない
+#[cfg(target_os = "macos")]
+fn notification_clicked(sock: &str) {
+    let id = notify::clicked(Duration::from_secs(3)).or_else(|| {
+        std::fs::read_to_string(std::path::Path::new(sock).with_file_name("last-alert")).ok()
+    });
+    let Some((tab, app)) = id.as_deref().and_then(parse_click) else {
+        return;
+    };
+    if let Some(tab) = tab
+        && UnixStream::connect(sock).is_ok()
+    {
+        let _ = request(sock, &json!({"cmd": "show_tab", "tab": tab}));
+    }
+    if let Some(app) = app {
+        let _ = Command::new("/usr/bin/open").args(["-b", &app]).status();
+    }
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
@@ -717,6 +791,53 @@ fn api(sock: &str, req: &str) -> std::io::Result<()> {
 }
 
 /// fork した子は CLOEXEC が付く前のソケットを引き継ぐことがあるので、ソケットを作るテストと子を起動するテストを並べない。
+/// 通知の識別子から、押したときに戻るタブと端末アプリを読む。SSH 越しの画面では端末アプリを持たない
+#[cfg(test)]
+#[test]
+fn notification_clicks_know_the_tab_and_terminal() {
+    assert_eq!(
+        parse_click("mdeck|12|com.googlecode.iterm2|345-0"),
+        Some((Some(12), Some("com.googlecode.iterm2".into())))
+    );
+    assert_eq!(parse_click("mdeck|12||"), Some((Some(12), None)));
+    assert_eq!(
+        parse_click("mdeck||x y|"),
+        Some((None, None)),
+        "使えない文字"
+    );
+    assert_eq!(parse_click("other|1|a|"), None);
+    let env = |pairs: &'static [(&'static str, &'static str)]| {
+        move |k: &str| {
+            pairs
+                .iter()
+                .find(|(a, _)| *a == k)
+                .map(|(_, v)| v.to_string())
+        }
+    };
+    assert_eq!(
+        terminal_app_from(env(&[("__CFBundleIdentifier", "com.mitchellh.ghostty")])).as_deref(),
+        Some("com.mitchellh.ghostty")
+    );
+    assert_eq!(
+        terminal_app_from(env(&[
+            ("__CFBundleIdentifier", APP_ID),
+            ("TERM_PROGRAM", "Apple_Terminal")
+        ]))
+        .as_deref(),
+        Some("com.apple.Terminal"),
+        "MornDeck のタブの中から開いた画面"
+    );
+    assert_eq!(
+        terminal_app_from(env(&[
+            ("__CFBundleIdentifier", "com.apple.Terminal"),
+            ("SSH_CONNECTION", "10.0.0.2 5 10.0.0.1 22")
+        ])),
+        None,
+        "SSH 越し"
+    );
+    assert_eq!(terminal_app_from(env(&[("TERM_PROGRAM", "tmux")])), None);
+}
+
 #[cfg(test)]
 pub static FORK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

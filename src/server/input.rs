@@ -7,8 +7,14 @@ pub(super) fn attach(
     req: &Value,
 ) -> std::io::Result<()> {
     let (tx, rx) = channel::<Vec<u8>>();
+    // 画面を出している端末アプリ (SSH 越しなら無い)。最後に操作した画面のものを、通知を押したときに前に出す
+    let app = req["terminal"]
+        .as_str()
+        .filter(|a| valid_app_id(a))
+        .map(str::to_string);
     let cid = {
         let mut st = lock(&s);
+        st.focus_app = app.clone();
         st.next_client += 1;
         let cid = st.next_client;
         st.clients.push((cid, tx));
@@ -57,6 +63,12 @@ pub(super) fn attach(
                     let mut data = vec![0u8; len];
                     rd.read_exact(&mut data)?;
                     resize(&s, size.0, size.1);
+                    {
+                        let mut st = lock(&s);
+                        if st.focus_app != app {
+                            st.focus_app = app.clone();
+                        }
+                    }
                     if input.feed(&s, &data) {
                         return Ok(()); // detach
                     }
@@ -67,6 +79,14 @@ pub(super) fn attach(
     lock(&s).clients.retain(|(c, _)| *c != cid);
     let _ = w.shutdown(std::net::Shutdown::Both);
     res
+}
+
+/// 端末アプリの bundle id として使える文字だけか (open -b に渡す)
+pub(super) fn valid_app_id(a: &str) -> bool {
+    !a.is_empty()
+        && a.len() <= 255
+        && a.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
 /// F12 のサイドバー操作。上下で選び (タブは選ぶと表示する)、Enter か → で開く。タブの行は Enter で作業に戻り、→ でメニュー。戻り値は (使ったバイト数, 離脱するか)。
