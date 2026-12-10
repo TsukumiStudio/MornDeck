@@ -530,9 +530,9 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
     }
     if f12 {
         let text = if on_tab {
-            "  Enter show tab  ↑↓/jk select  c Config  e Exit  F12 close"
+            "  Enter show tab  ↑↓/jk select  c Config  p Preview  e Exit  F12 close"
         } else if st.prefix {
-            " ↑↓/jk select  Enter OK  c Config  e Exit  F12 close"
+            " ↑↓/jk select  Enter OK  c Config  p Preview  e Exit  F12 close"
         } else if st.session.is_some() {
             // キーはタブのメニューの中に出す。ここはサイドバーの案内と食い違わないように閉じ方だけ
             " Menu  F12 close"
@@ -1170,7 +1170,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (Some(Row::Hook(i)), _) => st.hooks.get(*i).map_or("↑↓/jk select", |h| hook_verb(h.1)),
         (Some(Row::Sidebar), _) => "↑↓/jk select  ←/→ width  F12 close",
         (Some(Row::Sound), _) => "↑↓/jk select  ←/→ sound  F12 close",
-        (Some(Row::Popup | Row::Quiet | Row::Usage | Row::Links), _) => {
+        (Some(Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview), _) => {
             "↑↓/jk select  ←/→ on / off  F12 close"
         }
         (Some(Row::Dest(..)), _) if m.confirm => "←/→ Keep / Delete  Enter OK",
@@ -1319,12 +1319,13 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             let sock = st.sock.clone();
             save_alerts(&sock, &st.alerts);
         }
-        (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links) if lr => {
+        (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview) if lr => {
             let a = &mut st.alerts;
             let flag = match row {
                 Row::Popup => &mut a.notify,
                 Row::Quiet => &mut a.quiet_hooked,
                 Row::Links => &mut a.links,
+                Row::Preview => &mut a.preview,
                 _ => &mut a.usage,
             };
             *flag = !*flag;

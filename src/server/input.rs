@@ -108,6 +108,13 @@ pub(super) fn sidebar_input(s: &Shared, rest: &[u8], fwd: &mut Vec<u8>) -> (usiz
         b'j' => st.cursor = (st.cursor + 1).min(plus),
         b'c' => return (used, activate(s, st, CUR_CONFIG, fwd)),
         b'e' => return (used, activate(s, st, CUR_EXIT, fwd)),
+        // 右の Unread のプレビューを出す・隠す (設定の Unread preview と同じ。保存する)
+        b'p' => {
+            st.alerts.preview = !st.alerts.preview;
+            let sock = st.sock.clone();
+            save_alerts(&sock, &st.alerts);
+            log_event(&sock, "ui", &json!({"preview": st.alerts.preview}));
+        }
         // タブの行の Enter はそのタブで作業に戻る (メニューは →)
         b'\r' if matches!(st.cursor_row(), Some(SideRow::Tab(_))) => {
             if let Some(SideRow::Tab(i)) = st.cursor_row() {
@@ -411,6 +418,7 @@ impl Input {
                             Row::Sidebar
                                 | Row::Usage
                                 | Row::Links
+                                | Row::Preview
                                 | Row::Sound
                                 | Row::Popup
                                 | Row::Quiet

@@ -1392,7 +1392,8 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             notify: false,
             quiet_hooked: true,
             usage: true,
-            links: true
+            links: true,
+            preview: true
         }
     );
     for row in [super::Row::Popup, super::Row::Quiet] {
@@ -1408,7 +1409,8 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             notify: true,
             quiet_hooked: false,
             usage: true,
-            links: true
+            links: true,
+            preview: true
         }
     );
     // 前の版の「音: オン」は Glass として読む
@@ -5422,4 +5424,49 @@ fn bare_ids_from_old_hooks_are_quoted() {
     ] {
         assert_eq!(q(ok), ok);
     }
+}
+
+/// 右の Unread のプレビューは、設定の「Unread preview」(既定はオン) とサイドバー操作中の p で出す・隠す。どちらも config.json に残る
+#[cfg(unix)]
+#[test]
+fn unread_preview_can_be_turned_off_and_on() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("pvset", &["main", "api"]);
+    let sock = super::lock(&s).sock.clone();
+    assert!(super::load_alerts(&sock).preview, "既定はオン");
+    let full = {
+        let mut st = super::lock(&s);
+        (st.cols, st.rows) = (120, 20);
+        st.active = 0;
+        let full = st.inner_size().0;
+        let t = &mut st.tabs[1];
+        (t.unread, t.state) = (true, Some("done"));
+        assert!(st.preview() > 0);
+        full
+    };
+    // サイドバー操作中の p で隠す。列が無くなり、タブはその幅を使う
+    super::lock(&s).prefix = true;
+    let mut fwd = Vec::new();
+    super::sidebar_input(&s, b"p", &mut fwd);
+    {
+        let st = super::lock(&s);
+        assert!(!st.alerts.preview);
+        assert_eq!(st.preview(), 0);
+        assert_eq!(st.inner_size().0, full);
+        assert!(st.prefix, "サイドバー操作は続く");
+    }
+    assert!(fwd.is_empty(), "p はタブへ送らない");
+    assert!(!super::load_alerts(&sock).preview, "保存した");
+    // 設定の行の ←/→ で戻す
+    {
+        let mut st = super::lock(&s);
+        st.prefix = false;
+        let sel = super::menu_sel(&st, |r| *r == super::Row::Preview);
+        st.menu = Some(super::Menu::new(sel));
+    }
+    super::menu_input(&s, b"\x1b[C");
+    assert!(super::lock(&s).alerts.preview);
+    assert!(super::lock(&s).preview() > 0);
+    assert!(super::load_alerts(&sock).preview);
+    close_group_tabs(&s, &dir);
 }

@@ -206,6 +206,8 @@ struct Alerts {
     usage: bool,
     /// タブの中の URL を外側の端末で開けるリンク (OSC 8) にして出す
     links: bool,
+    /// 右の Unread のプレビューの列を出す
+    preview: bool,
 }
 
 impl Default for Alerts {
@@ -216,6 +218,7 @@ impl Default for Alerts {
             quiet_hooked: true,
             usage: true,
             links: true,
+            preview: true,
         }
     }
 }
@@ -263,11 +266,12 @@ fn load_alerts(sock: &str) -> Alerts {
         quiet_hooked: b("quiet_hooked", d.quiet_hooked),
         usage: b("usage", d.usage),
         links: b("links", d.links),
+        preview: b("preview", d.preview),
     }
 }
 
 fn save_alerts(sock: &str, a: &Alerts) {
-    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links});
+    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "preview": a.preview});
     log_event(sock, "config", &v);
     let _ = write_atomic(&config_path(sock), &v.to_string());
 }
@@ -746,6 +750,8 @@ enum Row {
     Usage,
     /// URL を外側の端末で開けるリンクにするか
     Links,
+    /// 右の Unread のプレビュー
+    Preview,
     Sound,
     Popup,
     Quiet,
@@ -767,6 +773,7 @@ fn menu_rows(st: &State) -> Vec<Row> {
         Row::Sidebar,
         Row::Usage,
         Row::Links,
+        Row::Preview,
         Row::SortTabs,
         Row::Head("Notifications"),
         Row::Sound,
@@ -897,6 +904,10 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
         Row::Links => (
             sub("Clickable links"),
             format!("← {} →", on(st.alerts.links)),
+        ),
+        Row::Preview => (
+            sub("Unread preview"),
+            format!("← {} →", on(st.alerts.preview)),
         ),
         Row::Sound => (
             sub("Sound when done"),
@@ -1038,10 +1049,13 @@ impl State {
             })
             .collect()
     }
-    /// 右の Unread の列の幅。Unread のタブがあり、端末に 40 列以上残るときだけ出す (無ければ 0)
+    /// 右の Unread の列の幅。設定でオンで、Unread のタブがあり、端末に 40 列以上残るときだけ出す (無ければ 0)
     fn preview(&self) -> u16 {
         let w = (self.cols / 4).clamp(24, 48);
-        if !self.preview_tabs().is_empty() && self.cols.saturating_sub(self.side() + w) >= 40 {
+        if self.alerts.preview
+            && !self.preview_tabs().is_empty()
+            && self.cols.saturating_sub(self.side() + w) >= 40
+        {
             w
         } else {
             0
