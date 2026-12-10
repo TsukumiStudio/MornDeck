@@ -72,13 +72,14 @@ The menu has:
 
 ### Folder groups
 
-The sidebar groups tabs by the folder they are in. Inside a git repository, the group is the repository's top folder. After a `cd` in a tab, the tab moves to its new group within about a second. A folder that becomes a repository later (`git init`) turns into its group within about 10 seconds. Only folders with two or more tabs get a heading; tabs alone in their folder are listed together at the top without one. With nothing to separate (one group, or every tab in its own folder), no headings are shown.
+The sidebar groups tabs by the folder they are in. Inside a git repository, the group is the repository's top folder. After a `cd` in a tab, the tab moves to its new group within about a second. The group follows the folder of the tab's shell, so a `cd` inside an agent (claude and others) does not move the tab: it stays with the folder the agent was started in. A folder that becomes a repository later (`git init`) turns into its group within about 10 seconds. Only folders with two or more tabs get a heading; tabs alone in their folder are listed together at the top without one. With nothing to separate (one group, or every tab in its own folder), no headings are shown.
 
 - A heading reads `▾ folder-name`. When two folders share a name, the parent is added, as in `work/app`; if the parents match too, more of the path is added until the headings differ (`x/a/app` and `y/a/app`).
 - Click a heading, or select it with `F12` and press `Enter` or `→`, to collapse or expand the group. A collapsed heading reads `▸ folder-name (number of tabs)`.
 - A collapsed heading shows `●` when a tab inside is Unread, and the tab's mark when one is asking for approval or needs a login. The tab on screen stays visible under its heading even when the group is collapsed.
 - Dragging a tab and Move up / Move down work only within its group.
 - Groups start expanded. Collapsing is not saved, so all groups are expanded again after `mdeck restart`.
+- Groups are made automatically; you cannot create, remove or rename them. The commands, the API and MCP have no group operations either (the `cwd` of each tab in `list_tabs` tells which folder it is in).
 
 When the shell in a tab ends (`exit` and so on), the tab closes.
 
