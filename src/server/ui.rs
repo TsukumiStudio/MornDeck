@@ -28,6 +28,11 @@ pub(super) fn render_loop(s: Shared) {
             t.unread = false;
         }
         let _ = st.refresh_groups();
+        // Unread の列が出たり消えたりしたら、タブの端末の幅を合わせ直す
+        let want = st.inner_size().0 as usize;
+        if st.tabs.first().is_some_and(|t| t.term.columns() != want) {
+            relayout(&s, &mut st);
+        }
         let full =
             std::mem::take(&mut st.full_redraw) || size != (st.cols, st.rows) || term.is_none();
         let mut out = b"\x1b[?2026h".to_vec();
@@ -111,7 +116,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
     // サイドバーを隠しているときは、上端の 1 行に名前と戻し方だけ出す
     let side = Rect::new(0, 0, st.side().min(area.width), area.height);
     let top = st.hidden as u16;
-    let pw = st.preview_width().min(area.width - side.width);
+    let pw = st.preview().min(area.width - side.width);
     let main = Rect::new(
         side.width,
         top,
@@ -1165,7 +1170,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (Some(Row::Hook(i)), _) => st.hooks.get(*i).map_or("↑↓/jk select", |h| hook_verb(h.1)),
         (Some(Row::Sidebar), _) => "↑↓/jk select  ←/→ width  F12 close",
         (Some(Row::Sound), _) => "↑↓/jk select  ←/→ sound  F12 close",
-        (Some(Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview), _) => {
+        (Some(Row::Popup | Row::Quiet | Row::Usage | Row::Links), _) => {
             "↑↓/jk select  ←/→ on / off  F12 close"
         }
         (Some(Row::Dest(..)), _) if m.confirm => "←/→ Keep / Delete  Enter OK",
@@ -1314,13 +1319,12 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             let sock = st.sock.clone();
             save_alerts(&sock, &st.alerts);
         }
-        (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview) if lr => {
+        (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links) if lr => {
             let a = &mut st.alerts;
             let flag = match row {
                 Row::Popup => &mut a.notify,
                 Row::Quiet => &mut a.quiet_hooked,
                 Row::Links => &mut a.links,
-                Row::Preview => &mut a.preview,
                 _ => &mut a.usage,
             };
             *flag = !*flag;
@@ -1329,9 +1333,6 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             }
             let sock = st.sock.clone();
             save_alerts(&sock, &st.alerts);
-            if row == Row::Preview {
-                relayout(s, &mut st);
-            }
         }
         (b'\r', Row::Hook(i)) => {
             if let Some(&(agent, status)) = st.hooks.get(*i) {
@@ -2136,107 +2137,75 @@ fn exists_cached(path: &str) -> bool {
     yes
 }
 
-/// 右の列に、Unread のタブ (完了してまだ見ていないもの。表示中のタブは除く) の名前と画面の終わりを並べる。押すとそのタブへ移る
 pub(super) fn draw_preview(buf: &mut Buffer, area: Rect, st: &State) {
-    if area.width < 4 || area.height < 2 {
+    if area.width < 4 || area.height < 3 {
         return;
     }
-    let dim = Style::default().fg(Color::DarkGray);
-    for y in area.y..area.y + area.height {
-        buf.set_string(area.x, y, "│", dim);
+    let line = Style::default().fg(Color::Indexed(240));
+    for y in area.top()..area.bottom() {
+        buf.set_stringn(area.x, y, "│", 1, line);
     }
-    let (x, w) = (area.x + 2, area.width as usize - 3);
-    let unread: Vec<usize> = (0..st.tabs.len())
-        .filter(|&i| i != st.active && st.tabs[i].unread && st.tabs[i].state == Some("done"))
-        .collect();
-    buf.set_string(
-        x,
-        area.y,
-        clip(&format!("Unread ({})", unread.len()), w),
-        Style::default().add_modifier(Modifier::BOLD),
-    );
-    if unread.is_empty() {
-        buf.set_string(x, area.y + 2, clip("No unread tabs", w), dim);
-        return;
-    }
-    // 1 つのタブに 3 行以上 (名前・画面の行・空き)。入らない分は最後の行に数だけ出す
-    let rows = area.height.saturating_sub(2) as usize;
-    let fits = if unread.len() * 3 <= rows {
-        unread.len()
-    } else {
-        (rows.saturating_sub(1) / 3).max(1)
-    };
-    let more = unread.len() - fits;
-    let each = (rows - (more > 0) as usize) / fits;
-    for (k, &i) in unread.iter().take(fits).enumerate() {
+    let tabs = st.preview_tabs();
+    let x = area.x + 2;
+    let w = (area.width - 3) as usize;
+    // 1 つのタブに最低 4 行 (名前と 3 行)。入りきらないタブは出さない
+    let per = (area.height / tabs.len().max(1) as u16).max(4);
+    let mut y = area.y;
+    for i in tabs {
+        if y + 2 > area.bottom() {
+            break;
+        }
+        let h = per.min(area.bottom() - y);
         let t = &st.tabs[i];
-        let y0 = area.y + 2 + (k * each) as u16;
-        let name = t.name.clone().unwrap_or_else(|| t.title.clone());
-        buf.set_string(x, y0, "✓ ", Style::default().fg(Color::LightGreen));
-        buf.set_string(
-            x + 2,
-            y0,
-            clip(&name, w.saturating_sub(2)),
-            Style::default().add_modifier(Modifier::BOLD),
-        );
-        let lines = preview_lines(&screen_lines(&t.term));
-        let n = each.saturating_sub(2);
-        let start = lines.len().saturating_sub(n);
-        for (j, l) in lines[start..].iter().enumerate() {
-            buf.set_string(
+        let name = t.name.as_ref().unwrap_or(&t.title);
+        let head = Style::default()
+            .fg(Color::LightGreen)
+            .add_modifier(Modifier::BOLD);
+        buf.set_stringn(x, y, format!("● {name}"), w, head);
+        let body = preview_lines(&screen_lines(&t.term));
+        let n = (h as usize).saturating_sub(2);
+        let start = body.len().saturating_sub(n);
+        for (k, l) in body[start..].iter().enumerate() {
+            buf.set_stringn(
                 x,
-                y0 + 1 + j as u16,
-                clip(l, w),
-                Style::default().fg(Color::Gray),
+                y + 1 + k as u16,
+                l,
+                w,
+                Style::default().fg(Color::Indexed(250)),
             );
         }
-        st.hits.borrow_mut().push((
-            Rect::new(area.x, y0, area.width, (each as u16).max(1)),
-            Hit::Preview(i),
-        ));
-    }
-    if more > 0 {
-        buf.set_string(
-            x,
-            area.y + area.height - 1,
-            clip(&format!("+{more} more"), w),
-            dim,
-        );
+        st.hits
+            .borrow_mut()
+            .push((Rect::new(area.x, y, area.width, h), Hit::Preview(i)));
+        y += h;
     }
 }
 
-/// 画面の行のうち、プレビューに出すもの。下端の入力欄 (罫線で囲まれた部分) から下と、前後の空行は除く
+/// プレビューに出す行。下端の入力欄 (❯ › > の行と、それを挟む ─ の線) とその下の案内を除き、空行を詰める
 pub(super) fn preview_lines(lines: &[String]) -> Vec<String> {
-    let border = |l: &String| {
-        let t = l.trim();
-        t.chars().count() >= 3 && t.chars().all(|c| c == '─')
-    };
-    let mut end = lines.len();
-    while end > 0 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    // 下から 10 行以内の、一番上の罫線より上を出す
-    let low = end.saturating_sub(10);
-    if let Some(b) = (low..end).find(|&i| border(&lines[i])) {
-        end = b;
-    }
-    let mut v: Vec<String> = lines[..end].to_vec();
-    while v.last().is_some_and(|l| l.trim().is_empty()) {
-        v.pop();
-    }
-    // 空行が続くところは 1 行にする
-    v.dedup_by(|a, b| a.trim().is_empty() && b.trim().is_empty());
-    v
-}
-
-/// 表示幅 max までで切る (はみ出す分は捨てる)
-pub(super) fn clip(text: &str, max: usize) -> String {
-    let w = |c: char| ratatui::text::Line::from(c.to_string()).width();
-    let mut used = 0;
-    text.chars()
-        .take_while(|c| {
-            used += w(*c);
-            used <= max
+    let rule = |l: &str| !l.trim().is_empty() && l.trim().chars().all(|c| c == '─' || c == '━');
+    let bottom = lines.len().saturating_sub(8);
+    let end = lines
+        .iter()
+        .enumerate()
+        .skip(bottom)
+        .rev()
+        .find(|(_, l)| {
+            let t = l.trim_start_matches([' ', '│']);
+            t.starts_with(['❯', '›', '>'])
         })
+        .map(|(i, _)| i)
+        .map(|i| {
+            if i > 0 && rule(&lines[i - 1]) {
+                i - 1
+            } else {
+                i
+            }
+        })
+        .unwrap_or(lines.len());
+    lines[..end]
+        .iter()
+        .filter(|l| !l.trim().is_empty() && !rule(l))
+        .map(|l| l.trim_end().to_string())
         .collect()
 }

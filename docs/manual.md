@@ -51,7 +51,7 @@ Open a new tab with "+" at the end of the tab list. The mouse works too: click a
 
 The settings cover updates, installing and removing hooks, the sidebar width, the usage gauge, the notification sound and popup, and webhooks. "Test sound and popup" sends a real test. The popup comes from MornDeck: the first one makes macOS ask whether to allow MornDeck notifications (System Settings → Notifications → MornDeck), and clicking a popup opens nothing. It needs the MornDeck.app from Homebrew; a build from source, or a Mac where macOS does not allow it, shows the popup through Script Editor instead. Selecting a webhook shows "Edit", "Test" and "Delete"; pick one with `←` `→` and press `Enter`. "Test" sends a test event to that webhook only, and "Delete" asks again before removing it.
 
-Turning on "Unread preview" in the settings adds a column on the right that lists unread tabs (finished but not looked at yet) with their names and the end of their screens (above the input box). Clicking one switches to it. The column takes a third of the space beside the sidebar (28 to 60 columns) and is left out when that would leave the tab fewer than 80 columns. It stays even with no unread tabs. It is off by default.
+While there are unread tabs (finished but not looked at yet, other than the one on screen), a column on the right lists them with their names and the last lines of their screens (above the input box). Clicking one switches to it. The column takes a quarter of the screen (24 to 48 columns) and is left out when that would leave the tab fewer than 40 columns. The tabs are resized when the column appears or goes away.
 
 ## Tab settings
 

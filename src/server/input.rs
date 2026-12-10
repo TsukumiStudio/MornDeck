@@ -388,7 +388,6 @@ impl Input {
                             Row::Sidebar
                                 | Row::Usage
                                 | Row::Links
-                                | Row::Preview
                                 | Row::Sound
                                 | Row::Popup
                                 | Row::Quiet
