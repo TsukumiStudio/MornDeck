@@ -4790,3 +4790,28 @@ fn sort_tabs_sorts_within_group() {
     assert_eq!(tab_names(&s), "zab");
     close_group_tabs(&s, &dir);
 }
+
+#[test]
+fn snapshot_saves_collapsed_groups() {
+    let s: super::Shared = Default::default();
+    let mut st = super::lock(&s);
+    st.collapsed.insert("/x/a".into());
+    assert_eq!(super::snapshot(&st)["collapsed"], json!(["/x/a"]));
+}
+
+#[test]
+fn restore_reads_collapsed_groups() {
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-collapsed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("t.sock").to_string_lossy().into_owned();
+    super::lock(&s).sock = sock.clone();
+    std::fs::write(
+        super::tabs_path(&sock),
+        json!({"tabs": [], "collapsed": ["/x/a"]}).to_string(),
+    )
+    .unwrap();
+    super::restore(&s);
+    assert!(super::lock(&s).collapsed.contains("/x/a"));
+    let _ = std::fs::remove_dir_all(dir);
+}
