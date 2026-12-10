@@ -2941,29 +2941,8 @@ fn agent_selection_joins_wrapped_lines() {
     );
 }
 
-/// パスらしい語だけを拾う。行番号は含め、終わりの句読点は外す。URL は拾わない
-#[test]
-fn paths_are_found_in_text() {
-    let f = |s: &str| {
-        let v: Vec<char> = s.chars().collect();
-        super::find_paths(&v)
-            .into_iter()
-            .map(|(a, b)| v[a..b].iter().collect::<String>())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        f("see src/server/ui.rs:1652, and ~/git/a."),
-        ["src/server/ui.rs:1652", "~/git/a"]
-    );
-    assert_eq!(
-        f("README.md を見て (Cargo.toml)"),
-        ["README.md", "Cargo.toml"]
-    );
-    assert!(f("https://example.com/a version 0.5 ok").is_empty());
-}
-
-/// macOS では、あるファイルのパス (絶対・~/・cwd からの相対、行番号付きも) を file:// のリンクにし、クリックで Finder に渡す。
-/// 無いパスはリンクにしない。macOS 以外ではリンクにしない。パスの書き方が / のものだけ見る (Windows の C:\… は扱わない)
+/// macOS では、あるファイルのパス (cwd からの相対、行番号付きも) を file:// のリンクにし、乗せると Finder の案内を出す。
+/// 無いパスはリンクにしない。macOS 以外ではリンクにしない
 #[cfg(unix)]
 #[test]
 fn local_files_become_links_on_macos() {
@@ -2971,15 +2950,7 @@ fn local_files_become_links_on_macos() {
     let dir = std::env::temp_dir().join(format!("mdeck-filelink-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/a.rs"), "").unwrap();
-    let abs = dir.join("src/a.rs").to_string_lossy().into_owned();
     let cwd = dir.to_string_lossy().into_owned();
-    assert_eq!(
-        super::local_path("src/a.rs:12:3", Some(&cwd)),
-        Some(format!("{cwd}/src/a.rs"))
-    );
-    assert_eq!(super::local_path(&abs, None), Some(abs.clone()));
-    assert_eq!(super::local_path("src/none.rs", Some(&cwd)), None);
-    assert_eq!(super::local_path("src/a.rs", None), None);
     let (cols, rows) = (60u16, 2u16);
     let (tx, _rx) = std::sync::mpsc::channel();
     let mut term = alacritty_terminal::Term::new(
@@ -4841,4 +4812,110 @@ fn unread_tabs_are_previewed_on_the_right_and_clicking_switches() {
             .status();
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 在るファイルのパス (絶対・相対・~/ と :行番号 付き) をリンクにし、無いものや ただの語はリンクにしない
+// パスの書き方が / のものだけ見る (Windows の C:\… は扱わない。リンクは macOS だけで作る)
+#[cfg(unix)]
+#[test]
+fn find_paths_links_only_existing_files() {
+    let dir = std::env::temp_dir().join(format!("mdeck-paths-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "").unwrap();
+    std::fs::write(dir.join("README.md"), "").unwrap();
+    let cwd = dir.to_str().unwrap();
+    let abs = format!("{cwd}/src/main.rs");
+    let find = |s: &str| {
+        let text: Vec<char> = s.chars().collect();
+        super::find_paths(&text, Some(cwd))
+            .into_iter()
+            .map(|(a, b, p)| (text[a..b].iter().collect::<String>(), p))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        find("see src/main.rs:12:3, and README.md."),
+        [
+            ("src/main.rs:12:3".to_string(), abs.clone()),
+            ("README.md".to_string(), format!("{cwd}/README.md"))
+        ]
+    );
+    assert_eq!(find(&format!("`{abs}`")), [(abs.clone(), abs.clone())]);
+    assert!(find("src/nothing.rs and/or 1.5 version").is_empty());
+    // 日本語の名前 (全角の後ろ半分の列は \0)、文に続けて書いたもの
+    std::fs::write(dir.join("黄色い扉.mp4"), "").unwrap();
+    let jp = format!("{cwd}/黄色い扉.mp4");
+    let cells = |s: &str| {
+        s.chars()
+            .flat_map(|c| if c.is_ascii() { vec![c] } else { vec![c, '\0'] })
+            .collect::<Vec<char>>()
+    };
+    let find_cells = |s: &str| {
+        let text = cells(s);
+        super::find_paths(&text, Some(cwd))
+            .into_iter()
+            .map(|(a, b, p)| {
+                let shown: String = text[a..b].iter().filter(|c| **c != '\0').collect();
+                (shown, p)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(find_cells(&jp), [(jp.clone(), jp.clone())]);
+    assert_eq!(
+        find_cells(&format!("動画は{jp}です")),
+        [(jp.clone(), jp.clone())]
+    );
+    assert_eq!(
+        find_cells("README.mdを見て"),
+        [("README.md".to_string(), format!("{cwd}/README.md"))]
+    );
+    let text: Vec<char> = "src/main.rs".chars().collect();
+    assert!(
+        super::find_paths(&text, None).is_empty(),
+        "作業フォルダが分からなければ相対パスは探さない"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 実行できるファイルは開かず場所を見せるだけにする
+#[cfg(unix)]
+#[test]
+fn runnable_files_are_not_opened() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("mdeck-safe-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (doc, script, cmd) = (dir.join("a.txt"), dir.join("run"), dir.join("b.command"));
+    for f in [&doc, &script, &cmd] {
+        std::fs::write(f, "").unwrap();
+    }
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(super::safe_to_open(&doc));
+    assert!(super::safe_to_open(&dir), "フォルダは開く");
+    assert!(!super::safe_to_open(&script));
+    assert!(!super::safe_to_open(&cmd));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// 中のアプリ (claude) の OSC 8 のリンクが URL の後ろの全角の文 (「）。ウチが…」) まで含んでいても、URL の部分だけを開く。全角の文字はリンクにしない
+#[test]
+fn osc8_link_stops_before_fullwidth_text() {
+    use alacritty_terminal::vte::ansi::Processor;
+    let (cols, rows) = (60usize, 2usize);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut term = alacritty_terminal::Term::new(
+        alacritty_terminal::term::Config::default(),
+        &alacritty_terminal::term::test::TermSize::new(cols, rows),
+        super::Listener(tx),
+    );
+    let mut parser: Processor = Processor::new();
+    parser.advance(
+        &mut term,
+        "\x1b]8;;https://github.com/o/r/pull/1%EF%BC%89%E3%80%82%E3%82%A6%E3%83%81\x1b\\https://github.com/o/r/pull/1）。ウチ\x1b]8;;\x1b\\\r\n\x1b]8;;https://x.example/a）b\x1b\\https://x.example/a）b\x1b]8;;\x1b\\"
+            .as_bytes(),
+    );
+    let links = super::link_map(&term, cols, rows, None);
+    assert_eq!(links[0].as_deref(), Some("https://github.com/o/r/pull/1"));
+    // 「https://github.com/o/r/pull/1」は 29 文字。その後ろの「）」はリンクにしない
+    assert_eq!(links[28].as_deref(), Some("https://github.com/o/r/pull/1"));
+    assert_eq!(links[29], None, "全角の「）」");
+    assert_eq!(links[cols].as_deref(), Some("https://x.example/a"));
 }

@@ -112,7 +112,7 @@ mdeck reads these from Claude Code's cached server-managed settings (`~/.claude/
 
 ## Links
 
-URLs in a tab (plain `http://` / `https://` text, also across wrapped lines, and the links apps print with OSC 8) are drawn in light blue, and the one under the mouse is underlined. Pointing at one also shows "Open link: Click" next to it. Clicking it opens it in the default browser (on WSL, the Windows one), and the link flashes. Dragging to select text does not open it. Cmd+click (on macOS), Ctrl+click and Option+click open it too. On macOS, paths of files and folders on the screen (absolute, `~/`, or relative to the tab's folder, also with a line number such as `:12`) become links too when they exist. Pointing at one shows "Show in Finder: Click", and clicking it shows the item in Finder. "Clickable links" in the settings turns this off.
+URLs in a tab (plain `http://` / `https://` text, also across wrapped lines, and the links apps print with OSC 8) are drawn in light blue, and the one under the mouse is underlined. Pointing at one also shows "Open link: Click" next to it. Clicking it opens it in the default browser (on WSL, the Windows one), and the link flashes. Dragging to select text does not open it. Cmd+click (on macOS), Ctrl+click and Option+click open it too. On macOS, paths of files and folders on the screen (absolute, `~/`, or relative to the tab's folder, also with a line number such as `:12`, with Japanese names, or written right next to Japanese text) become links too when they exist. Pointing at one shows "Show in Finder: Click"; clicking a file shows it in Finder, and clicking a folder opens it (`.app` bundles and executable files are only shown, never launched). "Clickable links" in the settings turns this off.
 
 ## Usage gauge
 

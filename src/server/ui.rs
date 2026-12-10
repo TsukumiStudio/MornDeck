@@ -1927,12 +1927,19 @@ pub(super) fn link_map(
             (l.uri().starts_with("https://") || l.uri().starts_with("http://"))
                 && !l.uri().chars().any(|c| c.is_control())
         }) {
-            link[row * w + col] = Some(l.uri().into());
+            let uri = trim_link_uri(l.uri());
+            // 後ろの全角の文までリンクにされていたら、その文字はリンクにしない
+            if uri.len() == l.uri().len() || cell.c.is_ascii_graphic() {
+                link[row * w + col] = Some(uri.into());
+            }
         }
-        if !cell
+        // 全角の後ろ半分は \0 にする (空白にするとパスがそこで切れる)
+        if cell
             .flags
             .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
         {
+            text[row * w + col] = '\0';
+        } else {
             text[row * w + col] = cell.c;
         }
         if col == w - 1 && cell.flags.contains(Flags::WRAPLINE) {
@@ -1952,15 +1959,11 @@ pub(super) fn link_map(
             }
         }
         if FILE_LINKS {
-            for (a, b) in find_paths(span) {
+            for (a, b, path) in find_paths(span, cwd) {
                 // URL の中の /… は見ない
                 if (a..b).any(|i| link[start * w + i].is_some()) {
                     continue;
                 }
-                let word: String = span[a..b].iter().collect();
-                let Some(path) = local_path(&word, cwd) else {
-                    continue;
-                };
                 let uri: std::rc::Rc<str> = format!("file://{path}").into();
                 for i in a..b {
                     link[start * w + i] = Some(uri.clone());
@@ -1984,8 +1987,13 @@ pub(super) fn open_url(url: &str) {
             if !FILE_LINKS {
                 return;
             }
+            // ファイルは Finder で場所を見せる。フォルダはそのまま開く (.app などのフォルダは起動せず場所を見せる)
+            let p = std::path::Path::new(path);
             let mut c = std::process::Command::new("/usr/bin/open");
-            c.arg("-R").arg(path);
+            if !p.is_dir() || !safe_to_open(p) {
+                c.arg("-R");
+            }
+            c.arg(path);
             c
         } else if cfg!(target_os = "macos") {
             std::process::Command::new("/usr/bin/open")
@@ -2055,68 +2063,120 @@ pub(super) fn find_urls(text: &[char]) -> Vec<(usize, usize)> {
     v
 }
 
-/// パスらしい語 (/ を含むか、名前.拡張子) の (始まり, 終わり)。ASCII だけとし、空白・日本語・括弧や引用符で切る。
-/// 終わりの句読点は含めない (行番号の :12 は含める)
-pub(super) fn find_paths(text: &[char]) -> Vec<(usize, usize)> {
-    let path_char = |c: char| {
-        c.is_ascii_alphanumeric()
-            || matches!(c, '/' | '.' | '_' | '-' | '~' | '+' | '@' | ':' | '%' | '=')
+/// 文字の中のローカルのファイルのパス (始まり, 終わり, 絶対パス)。/・~/・./・../ で始まるか、/ か . を含む語で、
+/// 在るものだけ返す。後ろの :行番号(:列) と句読点はパスに含めない (リンクの範囲には :行番号 も含める)。
+/// 日本語の名前も読む。文に続けて書いたもの (「a.rs を」「は/Users/…」) は、英数字と日本語の境目で前後を削って探す。
+/// text の \0 は全角文字の後ろ半分の列で、パスの文字としては数えない
+pub(super) fn find_paths(text: &[char], cwd: Option<&str>) -> Vec<(usize, usize, String)> {
+    let path_char = |c: char| c == '\0' || c.is_alphanumeric() || "/._-~+@%=:#,".contains(c);
+    let home = std::env::var("HOME").ok();
+    let resolve = |a: usize, b: usize| -> Option<(usize, String)> {
+        let mut end = b;
+        // 終わりの句読点を落とす
+        while end > a && matches!(text[end - 1], '.' | ',' | ':' | '#') {
+            end -= 1;
+        }
+        let token: String = text[a..end].iter().filter(|c| **c != '\0').collect();
+        // :行番号 と :行番号:列 はパスに含めない
+        let mut file = token.as_str();
+        for _ in 0..2 {
+            if let Some((head, tail)) = file.rsplit_once(':')
+                && !tail.is_empty()
+                && tail.chars().all(|c| c.is_ascii_digit())
+            {
+                file = head;
+            }
+        }
+        let looks = !file.contains("://")
+            && file.len() <= 1024
+            && (file.contains('/') || file.contains('.'))
+            && file.chars().any(|c| c.is_alphanumeric());
+        let abs = match file {
+            _ if !looks => None,
+            f if f.starts_with('/') => Some(f.to_string()),
+            "~" => home.clone(),
+            f if f.starts_with("~/") => home.as_ref().map(|h| format!("{h}{}", &f[1..])),
+            f => cwd.map(|c| format!("{}/{f}", c.trim_end_matches('/'))),
+        };
+        abs.filter(|p| exists_cached(p)).map(|p| (end, p))
     };
     let mut v = Vec::new();
     let mut i = 0;
     while i < text.len() {
-        if !path_char(text[i]) {
+        if !path_char(text[i]) || (i > 0 && path_char(text[i - 1])) {
             i += 1;
             continue;
         }
-        let mut end = i;
-        while end < text.len() && path_char(text[end]) {
-            end += 1;
+        let mut next = i;
+        while next < text.len() && path_char(text[next]) {
+            next += 1;
         }
-        let (a, mut b) = (i, end);
-        i = end;
-        while b > a && matches!(text[b - 1], '.' | ':' | ',') {
-            b -= 1;
+        // 英数字と日本語の境目。長い候補から順に試す (始まりは前から、終わりは後ろから)
+        let wide = |k: usize| text[k] == '\0' || !text[k].is_ascii();
+        let starts: Vec<usize> = std::iter::once(i)
+            .chain((i + 1..next).filter(|&k| !wide(k) && wide(k - 1)))
+            .collect();
+        let ends: Vec<usize> = std::iter::once(next)
+            .chain((i + 1..next).rev().filter(|&k| !wide(k - 1) && wide(k)))
+            .collect();
+        let found = starts
+            .iter()
+            .take(8)
+            .flat_map(|&a| {
+                ends.iter()
+                    .take(8)
+                    .filter(move |&&b| b > a)
+                    .map(move |&b| (a, b))
+            })
+            .find_map(|(a, b)| resolve(a, b).map(|(e, p)| (a, e, p)));
+        if let Some(hit) = found {
+            v.push(hit);
         }
-        let word: String = text[a..b].iter().collect();
-        let name = word.trim_end_matches(|c: char| c.is_ascii_digit() || c == ':');
-        let pathy = name.contains('/')
-            || name.rsplit_once('.').is_some_and(|(stem, ext)| {
-                !stem.is_empty() && ext.chars().any(|c| c.is_ascii_alphabetic())
-            });
-        if pathy && !word.contains("://") {
-            v.push((a, b));
-        }
+        i = next.max(i + 1);
     }
     v
 }
 
-/// 語をファイルのパスとして読み、あれば絶対パスを返す。後ろの :行 と :行:列 は外す。~/ はホーム、相対パスは cwd から。
-/// 描くたびに調べるので、結果はしばらく覚えておく
-pub(super) fn local_path(word: &str, cwd: Option<&str>) -> Option<String> {
-    let mut p = word;
-    for _ in 0..2 {
-        if let Some((head, tail)) = p.rsplit_once(':')
-            && !tail.is_empty()
-            && tail.chars().all(|c| c.is_ascii_digit())
+/// ローカルのファイルを開いても安全か。実行できるもの (実行の権限・.app・.command など) は開かず、場所を見せるだけにする
+// Windows のテストのビルドでは使う所が無い (テストは unix だけ、本番は open_url)
+#[cfg_attr(all(test, not(unix)), allow(dead_code))]
+pub(super) fn safe_to_open(path: &std::path::Path) -> bool {
+    const RUNNABLE: [&str; 12] = [
+        "app",
+        "command",
+        "tool",
+        "terminal",
+        "pkg",
+        "mpkg",
+        "workflow",
+        "scpt",
+        "applescript",
+        "jar",
+        "action",
+        "prefpane",
+    ];
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .unwrap_or_default();
+    if RUNNABLE.contains(&ext.as_str()) {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(path)
+            && m.is_file()
+            && m.permissions().mode() & 0o111 != 0
         {
-            p = head;
+            return false;
         }
     }
-    let p = p.trim_end_matches(':');
-    if p.is_empty() || p.contains(':') {
-        return None;
-    }
-    let abs = if let Some(rest) = p.strip_prefix("~/") {
-        format!("{}/{rest}", std::env::var("HOME").ok()?)
-    } else if p.starts_with('/') {
-        p.to_string()
-    } else {
-        format!("{}/{p}", cwd?.trim_end_matches('/'))
-    };
-    exists_cached(&abs).then_some(abs)
+    true
 }
 
+/// パスがあるか。描くたびに調べるので、結果はしばらく覚えておく
 fn exists_cached(path: &str) -> bool {
     use std::collections::HashMap;
     use std::time::Instant;
@@ -2208,4 +2268,43 @@ pub(super) fn preview_lines(lines: &[String]) -> Vec<String> {
         .filter(|l| !l.trim().is_empty() && !rule(l))
         .map(|l| l.trim_end().to_string())
         .collect()
+}
+
+/// 中のアプリのリンク (OSC 8) の URL を、全角の句読点・かっこや生の非 ASCII 文字の手前で切る。
+/// claude は「…/pull/1）。ウチが…」のように URL の後ろの文までリンクに含めることがある
+pub(super) fn trim_link_uri(uri: &str) -> &str {
+    let b = uri.as_bytes();
+    let hex = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii() {
+            return &uri[..i];
+        }
+        // %XX で書かれた UTF-8 を 1 文字ぶん読む
+        if b[i] == b'%' {
+            let mut bytes = Vec::new();
+            let mut j = i;
+            while j + 2 < b.len() && b[j] == b'%' {
+                let (Some(h), Some(l)) = (hex(b[j + 1]), hex(b[j + 2])) else {
+                    break;
+                };
+                bytes.push(h << 4 | l);
+                j += 3;
+                if let Ok(s) = std::str::from_utf8(&bytes) {
+                    let c = s.chars().next().unwrap_or(' ');
+                    if matches!(c, '\u{3000}'..='\u{303f}' | '\u{ff00}'..='\u{ffef}') {
+                        return &uri[..i];
+                    }
+                    break;
+                }
+                if bytes.len() >= 4 {
+                    break;
+                }
+            }
+            i = j.max(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+    uri
 }
