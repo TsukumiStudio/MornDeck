@@ -402,7 +402,7 @@ fn background_tab_output_does_not_redraw_but_title_does() {
     )
     .unwrap();
     // 裏のタブ: 出力を続けたあとタイトルを変える (タイトルの制御文字は落とす)
-    super::api(&s, &json!({"cmd": "open_tab", "cwd": cwd, "run": "sleep 3; for i in 1 2 3 4 5; do printf x; sleep 0.1; done; sleep 1; printf '\\033]0;bgtitle\\007'; sleep 5"})).unwrap();
+    super::api(&s, &json!({"cmd": "open_tab", "cwd": cwd, "run": "echo started; sleep 3; for i in 1 2 3 4 5; do printf x; sleep 0.1; done; sleep 1; printf '\\033]0;bgtitle\\007'; sleep 5"})).unwrap();
     // シェルがコマンドを受け取って出力が落ち着いてから見る
     super::lock(&s).active = 0;
     let screen = |s: &super::Shared| super::screen_lines(&super::lock(s).tabs[1].term).join("\n");
@@ -412,9 +412,12 @@ fn background_tab_output_does_not_redraw_but_title_does() {
             f()
         })
     };
-    // シェルがコマンドを受け取ったら (プロンプトの形はシェルで違うので文字で見る)、sleep 3 の間に落ち着くのを待つ
+    // コマンドが動き出したら (打ち込んだ文字の表示ではなく、出力の行で見る。シェルの設定の読み込みが遅いと、
+    // 実行前にシェルが付けるタイトルの描き直しが後ろへずれる)、sleep 3 の間に落ち着くのを待つ
     assert!(
-        until(&|| screen(&s).contains("sleep 3; for")),
+        until(&|| super::screen_lines(&super::lock(&s).tabs[1].term)
+            .iter()
+            .any(|l| l == "started")),
         "{}",
         screen(&s)
     );
