@@ -495,10 +495,14 @@ impl Input {
             }
             (Some(_), false, false) => {
                 self.selecting = None;
-                let text = t
-                    .term
-                    .selection_to_string()
-                    .filter(|s| !s.trim().is_empty());
+                // エージェントは画面の幅で自分で改行を入れるので、その改行をつなぐ
+                let agent = t.agent.is_some() || cached_fg_agent(t).is_some();
+                let text = if agent {
+                    agent_selection(&t.term)
+                } else {
+                    t.term.selection_to_string()
+                }
+                .filter(|s| !s.trim().is_empty());
                 match text {
                     Some(text) => copy(&mut st, &text),
                     None => t.term.selection = None,
@@ -509,6 +513,105 @@ impl Input {
         mark(s, &mut st);
         false
     }
+}
+
+/// 選んだ文字。エージェント (claude など) が画面の幅で入れた改行はつなぐ
+pub(super) fn agent_selection(term: &Term<Listener>) -> Option<String> {
+    let text = term.selection_to_string()?;
+    let range = term.selection.as_ref()?.to_range(term)?;
+    let g = term.grid();
+    let rows: Vec<(String, bool)> = (range.start.line.0..=range.end.line.0)
+        .map(|l| {
+            let row = &g[Line(l)];
+            let full: String = (0..g.columns())
+                .map(|c| &row[Column(c)])
+                .filter(|c| !c.flags.contains(Flags::WIDE_CHAR_SPACER))
+                .map(|c| c.c)
+                .collect();
+            let soft = row[Column(g.columns() - 1)].flags.contains(Flags::WRAPLINE);
+            (full.trim_end().to_string(), soft)
+        })
+        .collect();
+    Some(join_wrapped(&text, &rows, g.columns()))
+}
+
+/// 右に空けておく列。claude の差分の表示は 136 列の画面で 129 列までで折り返す
+const WRAP_MARGIN: usize = 8;
+
+/// text (選んだ文字。行は rows の端末の折り返しでつないだ論理行) のうち、エージェントが画面の幅で入れた改行をつなぐ。
+/// rows は選んだ範囲の各行の全体 (右の空白を除く) と、端末の折り返しで次の行へ続くか。
+/// 改行の前の行に次の行の最初の語が入らなかったときだけつなぐ。次の行が空・箇条書き・枠などのときはつながない。
+/// 次の行の字下げは外し、差分の表示 (「  103 +…」の続きの「      +…」) は + / - も外して文字のままつなぐ
+pub(super) fn join_wrapped(text: &str, rows: &[(String, bool)], cols: usize) -> String {
+    use ratatui::text::Line as TLine;
+    let width = |s: &str| TLine::from(s).width();
+    // 端末の折り返しでつないだ論理行ごとの (最初の行, 最後の行)
+    let mut groups: Vec<(&str, &str)> = Vec::new();
+    let mut open = false;
+    for (full, soft) in rows {
+        if open {
+            groups.last_mut().unwrap().1 = full;
+        } else {
+            groups.push((full, full));
+        }
+        open = *soft;
+    }
+    // 行の終わりまで選ぶと、最後に改行が付く
+    let (body_text, tail) = match text.strip_suffix('\n') {
+        Some(t) => (t, "\n"),
+        None => (text, ""),
+    };
+    let lines: Vec<&str> = body_text.split('\n').collect();
+    if lines.len() != groups.len() {
+        return text.to_string();
+    }
+    let diff_head = |l: &str| {
+        let t = l.trim_start();
+        let d = t.chars().take_while(char::is_ascii_digit).count();
+        (d > 0 && (t[d..].starts_with(" +") || t[d..].starts_with(" -")))
+            .then(|| l.len() - t.len() + d + 1)
+    };
+    let mut out = lines[0].to_string();
+    // 今の論理行の最初の行 (差分の続きかを見る)
+    let mut head = groups[0].0;
+    for k in 1..lines.len() {
+        let (prev, next) = (groups[k - 1].1, groups[k].0);
+        let body = next.trim_start();
+        let indent = next.len() - body.len();
+        // 差分の続き: 前の論理行の + / - と同じ列に + / - がある
+        let diff = diff_head(head)
+            .is_some_and(|at| indent == at && head[at..].chars().next() == body.chars().next());
+        let word = if diff {
+            body[1..]
+                .chars()
+                .next()
+                .map(|c| c.to_string())
+                .unwrap_or_default()
+        } else {
+            body.split(' ').next().unwrap_or("").to_string()
+        };
+        let list = body.starts_with(['-', '*', '•', '⏺', '⎿', '│', '─', '❯', '>', '#', '+'])
+            || body
+                .split_once(". ")
+                .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let full = width(prev) + 1 + width(&word) > cols.saturating_sub(WRAP_MARGIN);
+        let line = lines[k];
+        if body.is_empty() || (!diff && list) || !full {
+            out.push('\n');
+            out.push_str(line);
+            head = next;
+            continue;
+        }
+        // 選んだ部分の字下げ (と差分の印) を外してつなぐ
+        let skip = line.len() - line.trim_start().len() + diff as usize;
+        let rest = line.get(skip..).unwrap_or("");
+        let wide = |c: Option<char>| c.is_some_and(|c| width(&c.to_string()) > 1);
+        if !diff && !wide(out.chars().last()) && !wide(rest.chars().next()) {
+            out.push(' ');
+        }
+        out.push_str(rest);
+    }
+    out + tail
 }
 
 /// 今のタブの画面の (col, row) にある URL を開き、一瞬色を反転する。URL でなければ何もしない

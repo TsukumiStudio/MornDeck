@@ -47,7 +47,7 @@ Press `F12` (fn+F12) to open the sidebar menu. Choose with `↑` `↓` (or `k` `
 
 `Shift+F12` hides and shows the sidebar.
 
-Open a new tab with "+" at the end of the tab list. The mouse works too: click a tab to switch, drag the sidebar border to resize, and scroll in a tab.
+Open a new tab with "+" at the end of the tab list. The mouse works too: click a tab to switch, drag the sidebar border to resize, and scroll in a tab. Text you drag over in a tab is copied to the clipboard when you release. In agent (claude, codex, copilot) tabs, the line breaks the agent inserted at the screen width are joined (breaks before blank lines and list items stay).
 
 The settings cover updates, installing and removing hooks, the sidebar width, the usage gauge, the notification sound and popup, and webhooks. "Test sound and popup" sends a real test. The popup comes from MornDeck: the first one makes macOS ask whether to allow MornDeck notifications (System Settings → Notifications → MornDeck), and clicking a popup opens nothing. It needs the MornDeck.app from Homebrew; a build from source, or a Mac where macOS does not allow it, shows the popup through Script Editor instead. Selecting a webhook shows "Edit", "Test" and "Delete"; pick one with `←` `→` and press `Enter`. "Test" sends a test event to that webhook only, and "Delete" asks again before removing it.
 

@@ -2835,6 +2835,94 @@ fn urls_are_found_without_trailing_punctuation_or_japanese() {
     assert!(f("no link here").is_empty());
 }
 
+/// エージェントが画面の幅で入れた改行だけをつなぐ。地の文は空白で、日本語は空白なしで、差分の続きは + を外して文字のままつなぐ。
+/// 短い行の後、空行、箇条書きの前ではつながない
+#[test]
+fn agent_copy_joins_lines_wrapped_at_the_screen_width() {
+    let cols = 40;
+    let rows = |v: &[&str]| v.iter().map(|l| (l.to_string(), false)).collect::<Vec<_>>();
+    let j = |v: &[&str]| super::join_wrapped(&v.join("\n"), &rows(v), cols);
+    // 地の文 (32 列 + 次の語 7 列は 40 - 8 列に入らない)
+    assert_eq!(
+        j(&[
+            "⏺ The quick brown fox jumps over",
+            "  lazy dogs and keeps on running.",
+            "",
+            "  Short line.",
+            "  - next item"
+        ]),
+        "⏺ The quick brown fox jumps over lazy dogs and keeps on running.\n\n  Short line.\n  - next item"
+    );
+    assert_eq!(
+        j(&["⏺ あいうえおかきくけこさしすせそたち", "  つてとなにぬねの"]),
+        "⏺ あいうえおかきくけこさしすせそたちつてとなにぬねの"
+    );
+    assert_eq!(
+        j(&[
+            "  103 +let value = some_function(arg",
+            "      +ument);",
+            "  104  next"
+        ]),
+        "  103 +let value = some_function(argument);\n  104  next"
+    );
+    // 行の終わりまで選んだときの最後の改行は残す。端末の折り返しでつないだ行は 1 行として数える
+    assert_eq!(
+        super::join_wrapped(
+            "⏺ The quick brown fox jumps over\n  lazy\n",
+            &rows(&["⏺ The quick brown fox jumps over", "  lazy"]),
+            cols
+        ),
+        "⏺ The quick brown fox jumps over lazy\n"
+    );
+    assert_eq!(
+        super::join_wrapped(
+            "aaaabbbb\nshort",
+            &[
+                ("aaaa".into(), true),
+                ("bbbb".into(), false),
+                ("short".into(), false)
+            ],
+            cols
+        ),
+        "aaaabbbb\nshort"
+    );
+}
+
+/// エージェントのタブで選んだ文字は、画面の幅で入った改行をつないでコピーする
+#[test]
+fn agent_selection_joins_wrapped_lines() {
+    use alacritty_terminal::index::{Column, Line, Point, Side};
+    use alacritty_terminal::selection::{Selection, SelectionType};
+    use alacritty_terminal::vte::ansi::Processor;
+    let (cols, rows) = (40usize, 3usize);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut term = alacritty_terminal::Term::new(
+        alacritty_terminal::term::Config::default(),
+        &alacritty_terminal::term::test::TermSize::new(cols, rows),
+        super::Listener(tx),
+    );
+    let mut parser: Processor = Processor::new();
+    parser.advance(
+        &mut term,
+        "⏺ The quick brown fox jumps over\r\n  lazy dogs.".as_bytes(),
+    );
+    let mut sel = Selection::new(
+        SelectionType::Simple,
+        Point::new(Line(0), Column(2)),
+        Side::Left,
+    );
+    sel.update(Point::new(Line(1), Column(11)), Side::Right);
+    term.selection = Some(sel);
+    assert_eq!(
+        super::agent_selection(&term).as_deref(),
+        Some("The quick brown fox jumps over lazy dogs.")
+    );
+    assert_eq!(
+        term.selection_to_string().as_deref(),
+        Some("The quick brown fox jumps over\n  lazy dogs.")
+    );
+}
+
 /// パスらしい語だけを拾う。行番号は含め、終わりの句読点は外す。URL は拾わない
 #[test]
 fn paths_are_found_in_text() {
