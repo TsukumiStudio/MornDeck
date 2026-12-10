@@ -1386,6 +1386,8 @@ fn new_tab(
         &TermSize::new(cols as usize, rows as usize),
         Listener(tx),
     );
+    // 見出しが出ることがあるので、F12 のカーソルの指すものを保つ
+    let keep = st.keep_place();
     st.tabs.push(Tab {
         id,
         term,
@@ -1434,6 +1436,7 @@ fn new_tab(
         model: None,
         effort: None,
     });
+    st.restore_place(keep);
     if focus || st.tabs.len() == 1 {
         st.active = st.tabs.len() - 1;
     }
@@ -1558,6 +1561,8 @@ fn remove_tab(s: &Shared, id: u32) {
     changed(s, &mut st);
     if let Some(i) = st.tabs.iter().position(|t| t.id == id) {
         let j = st.tab_json(i);
+        // 見出しが消えることがあるので、F12 のカーソルの指すものを保つ (閉じたタブを指していたらそのグループの見出しへ)
+        let keep = st.keep_place();
         let t = st.tabs.remove(i);
         // 読み口が閉じた時点ではシェルがまだ終わっていないことがある。1 回の try_wait で済ませるとゾンビが残る
         let mut child = t.child;
@@ -1565,6 +1570,8 @@ fn remove_tab(s: &Shared, id: u32) {
         if st.active > i || st.active >= st.tabs.len() {
             st.active = st.active.saturating_sub(1);
         }
+        // 表示中のタブが閉じたときは、上で選び直したタブのまま (覚えた id がもう無いので restore_place は変えない)
+        st.restore_place(keep);
         st.emit(json!({"event": "tab_closed", "tab": j}));
         mark(s, &mut st);
     }

@@ -5078,3 +5078,80 @@ fn collapsing_a_group_above_keeps_the_cursor() {
     }
     close_group_tabs(&s, &dir);
 }
+
+/// タブを開いたり閉じたりして見出しが出たり消えたりしても、F12 のカーソルは同じタブ (や「+」) を指したまま
+#[cfg(unix)]
+#[test]
+fn headers_appearing_keep_the_cursor() {
+    use super::SideRow::*;
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("mdeck-keep2-{}", std::process::id()));
+    let (p, q) = (dir.join("p"), dir.join("q"));
+    std::fs::create_dir_all(&p).unwrap();
+    std::fs::create_dir_all(&q).unwrap();
+    let s: super::Shared = Default::default();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        (st.cols, st.rows, st.sidebar) = (80, 30, 24);
+    }
+    let open = |name: &str, cwd: &std::path::Path| {
+        super::api(
+            &s,
+            &json!({"cmd": "open_tab", "cwd": cwd.to_str().unwrap(), "run": "", "name": name}),
+        )
+        .unwrap()["tab"]["id"]
+            .as_u64()
+            .unwrap() as u32
+    };
+    open("a", &p);
+    open("b", &p);
+    // グループが 1 つになるまで待つ (見出しは無い)。行: a, b, +
+    let settle = |s: &super::Shared| {
+        for _ in 0..50 {
+            let mut st = super::lock(s);
+            for t in st.tabs.iter_mut() {
+                t.group_at = None;
+            }
+            st.refresh_groups();
+            if st.tabs.iter().all(|t| t.group != "?") {
+                return;
+            }
+            drop(st);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    settle(&s);
+    assert_eq!(super::lock(&s).groups().len(), 1);
+    super::lock(&s).cursor = super::CUR_TABS + 1; // b
+    // 別のフォルダのタブを開くと見出しが出る。カーソルは b のまま
+    let c = open("c", &q);
+    assert_eq!(super::lock(&s).cursor_row(), Some(Tab(1)));
+    settle(&s);
+    assert!(super::lock(&s).groups().len() == 2);
+    assert_eq!(
+        super::lock(&s).cursor_row(),
+        Some(Tab(1)),
+        "グループが決まったあとも b"
+    );
+    // 「+」にいるときに見出しが消えても「+」のまま
+    {
+        let mut st = super::lock(&s);
+        st.cursor = st.plus_row();
+    }
+    let _ = super::lock(&s).tabs[2].child.kill();
+    super::remove_tab(&s, c);
+    {
+        let st = super::lock(&s);
+        assert_eq!(st.groups().len(), 1);
+        assert_eq!(st.cursor, st.plus_row(), "「+」のまま");
+    }
+    // 「+」にいるときに見出しが出ても「+」のまま
+    open("d", &q);
+    {
+        let st = super::lock(&s);
+        assert_eq!(st.cursor, st.plus_row());
+    }
+    kill_tabs(&s);
+    let _ = std::fs::remove_dir_all(dir);
+}
