@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.31
+
+### Fixed
+
+- The macOS release of 0.5.30 stopped at signing, so 0.5.30 was not published. 0.5.31 carries the changes listed under 0.5.30.
+
 ## 0.5.30
 
 ### Added
