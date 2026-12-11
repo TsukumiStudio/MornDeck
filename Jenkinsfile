@@ -70,12 +70,12 @@ pipeline {
       environment {
         VERSION = "${env.TAG_NAME.substring(1)}"
         // GitHub への git push (MornNotary への依頼、tap) は、その段の GH_TOKEN を gh から渡す。
-        // jenkins の git の既定 (osxkeychain) は使わない (キーチェーンが読めないと「could not read Username」で止まるため)
-        GIT_CONFIG_COUNT = '2'
+        // Homebrew の git の既定 (/opt/homebrew/etc/gitconfig の osxkeychain) は読まない (キーチェーンが読めないと「could not read Username」で止まるため)。
+        // 空の値で helper を消す書き方は、Jenkins が空の環境変数を落とすので使えない
+        GIT_CONFIG_NOSYSTEM = '1'
+        GIT_CONFIG_COUNT = '1'
         GIT_CONFIG_KEY_0 = 'credential.https://github.com.helper'
-        GIT_CONFIG_VALUE_0 = ''
-        GIT_CONFIG_KEY_1 = 'credential.https://github.com.helper'
-        GIT_CONFIG_VALUE_1 = '!gh auth git-credential'
+        GIT_CONFIG_VALUE_0 = '!gh auth git-credential'
       }
       stages {
         stage('Release: Check') {
