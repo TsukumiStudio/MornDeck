@@ -69,6 +69,13 @@ pipeline {
       when { tag pattern: 'v\\d+\\.\\d+\\.\\d+', comparator: 'REGEXP' }
       environment {
         VERSION = "${env.TAG_NAME.substring(1)}"
+        // GitHub への git push (MornNotary への依頼、tap) は、その段の GH_TOKEN を gh から渡す。
+        // jenkins の git の既定 (osxkeychain) は使わない (キーチェーンが読めないと「could not read Username」で止まるため)
+        GIT_CONFIG_COUNT = '2'
+        GIT_CONFIG_KEY_0 = 'credential.https://github.com.helper'
+        GIT_CONFIG_VALUE_0 = ''
+        GIT_CONFIG_KEY_1 = 'credential.https://github.com.helper'
+        GIT_CONFIG_VALUE_1 = '!gh auth git-credential'
       }
       stages {
         stage('Release: Check') {
