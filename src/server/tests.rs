@@ -5527,3 +5527,44 @@ fn unread_preview_width_follows_drag_and_settings() {
     assert_eq!(super::lock(&s).preview(), 30);
     close_group_tabs(&s, &dir);
 }
+
+/// 使用量のゲージの今の位置の印 │ は、塗り (黄・緑・赤) の上では黒、塗りの無い灰色の上では白 (黄の上の白は見えない)
+#[test]
+fn usage_gauge_marker_contrasts_with_its_cell() {
+    use ratatui::style::Color;
+    let now = 1_000_000_000;
+    let day = 86_400;
+    let week = |used: f64, left: u64| crate::usage::Week {
+        used,
+        resets_at: now + left,
+        window: 7 * day,
+    };
+    // 4 割過ぎて 5 割使った (1 日未満の使いすぎで黄)、4 割過ぎて 2 割使った (緑)
+    for (w, fill, on_fill) in [
+        (week(50.0, 42 * day / 10), Color::Yellow, true),
+        (week(20.0, 42 * day / 10), Color::LightGreen, false),
+    ] {
+        let mut st = super::State::default();
+        (st.cols, st.rows) = (80, 24);
+        st.usage[0] = Some(w);
+        let side = ratatui::layout::Rect::new(0, 0, 24, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(side);
+        super::draw_usage(&mut buf, side, &st, now);
+        let y = (0..side.height)
+            .find(|&y| buf[(1, y)].symbol() == "C")
+            .expect("Claude の行")
+            + 1;
+        let x = (1..side.width - 1)
+            .find(|&x| buf[(x, y)].symbol() == "│")
+            .expect("今の位置の印");
+        let c = &buf[(x, y)];
+        if on_fill {
+            assert_eq!(c.bg, fill);
+            assert_eq!(c.fg, Color::Black, "塗りの上は黒");
+        } else {
+            assert_eq!(c.bg, Color::Indexed(238));
+            assert_eq!(c.fg, Color::White, "灰色の上は白");
+        }
+        assert_eq!(buf[(1, y)].bg, fill);
+    }
+}

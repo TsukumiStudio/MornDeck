@@ -609,8 +609,10 @@ pub(super) fn draw_usage(buf: &mut ratatui::buffer::Buffer, side: Rect, st: &Sta
             } else {
                 bg.bg(Color::Indexed(238))
             };
+            // 今の位置の印は、塗りの上 (黄・緑・赤) では黒、塗りの無い灰色の上では白にする (黄の上の白は見えないため)
+            let mark = if x < used { Color::Black } else { Color::White };
             let (sym, style) = if x == at {
-                ("│", cell.fg(Color::White).add_modifier(Modifier::BOLD))
+                ("│", cell.fg(mark).add_modifier(Modifier::BOLD))
             } else {
                 (" ", cell)
             };
