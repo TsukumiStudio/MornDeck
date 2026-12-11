@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.33
+
+### Fixed
+
+- The "now" marker in the usage gauge is drawn in black over the colored part of the bar (it was white, which was hard to see on yellow). It stays white over the gray part.
+
 ## 0.5.32
 
 ### Fixed
