@@ -236,8 +236,10 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
         "version" => {
             // ロックの外で確かめる (id を起動する)
             let session_lost = crate::sys::session_lost();
+            let stale_codex = crate::sys::stale_codex_daemons().0;
             let mut st = lock(s);
             st.session_lost = session_lost;
+            st.stale_codex = stale_codex.clone();
             // 呼んだ側が新しいサーバーを起動するとき (restart の handoff) に引き継ぐ設定フォルダの場所
             let env: serde_json::Map<String, Value> = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]
                 .into_iter()
@@ -258,7 +260,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             Ok(
                 json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id(), "exe": std::env::current_exe().ok(),
                       "hooks": hooks, "hooks_received": st.hooks_received, "last_hook_at": st.last_hook, "received": st.received, "tabs": st.tabs.len(),
-                      "silent_tabs": silent_tabs, "claude_policy": policy, "session_lost": session_lost, "env": env}),
+                      "silent_tabs": silent_tabs, "claude_policy": policy, "session_lost": session_lost, "stale_codex": stale_codex, "env": env}),
             )
         }
         "list_tabs" => {

@@ -234,8 +234,8 @@ usage: mdeck [command]
   guide         print the guide for AI agents that control mdeck
   kill          stop the server and every tab
   restart       restart the server on the installed version (tabs resume their agents).
-                If the server was left in an ended login session (macOS, after logging in again), this moves it to the current one
-  recover       if the server was left in an ended login session, wait until no tab is busy, then move it (as restart does)
+                If the server or the codex daemon was left in an ended login session (macOS, after logging in again), this moves them to the current one
+  recover       if the server or the codex daemon was left in an ended login session, wait until no tab is busy, then move them (as restart does)
   recover install     run `mdeck recover` at each login (macOS LaunchAgent; recover uninstall removes it)
   doctor        show versions, hook status and whether hooks reach the server
   uninstall     remove the hooks from claude / codex / copilot and stop the server
@@ -431,6 +431,16 @@ fn doctor(sock: &str) {
                 "server     {ver}, pid {}, {} tabs{stale}",
                 v["pid"], v["tabs"]
             );
+            let (codex, roots) = sys::stale_codex_daemons();
+            if !codex.is_empty() {
+                println!(
+                    "codex      the codex daemon ({}) was left in a login session that has ended: commands and apps that codex tabs start cannot look up names or reach the GUI",
+                    sys::describe_daemons(&codex, roots)
+                );
+                println!(
+                    "           run `mdeck restart` in this login session: it stops the tabs, then that daemon, and starts them again (conversations resume)"
+                );
+            }
             if v["session_lost"] == true {
                 println!(
                     "session    LOST: the server was left in a login session that has ended. Its tabs cannot look up names (DNS) or reach the GUI or the keychain"
@@ -534,15 +544,17 @@ fn restart(sock: &str) -> std::io::Result<()> {
     }
     // 終わったログインセッションに取り残されたサーバーは、exec で入れ替えても取り残されたまま。
     // 呼んだ側が今のログインセッションにいれば、こちらで新しいサーバーを起動する
-    if let Some(v) = ask(sock, &json!({"cmd": "version"}))
-        && v["session_lost"] == true
-    {
-        if !sys::session_lost() {
+    // codex の常駐デーモンが取り残されているときも、タブを止めてからデーモンを止め、ここで新しいサーバーを起動する
+    if let Some(v) = ask(sock, &json!({"cmd": "version"})) {
+        let here = !sys::session_lost();
+        if here && (v["session_lost"] == true || !sys::stale_codex_daemons().0.is_empty()) {
             let n = hand_off(sock, &v)?;
             println!("restarted the server in this login session ({n} tabs)");
             return Ok(());
         }
-        eprintln!("{SESSION_LOST_HELP}");
+        if v["session_lost"] == true {
+            eprintln!("{SESSION_LOST_HELP}");
+        }
     }
     let r = request(sock, &json!({"cmd": "restart"}))?;
     if r["ok"] != true {
@@ -581,6 +593,16 @@ pub fn hand_off(sock: &str, v: &Value) -> std::io::Result<usize> {
             let _ = pid;
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+    // タブ (codex のタブも) が止まってから、終わったログインセッションの codex の常駐デーモンを止める。
+    // 戻った codex のタブは、新しいデーモンをこのセッションで起動する
+    let (stale, roots) = sys::stale_codex_daemons();
+    if !stale.is_empty() {
+        sys::stop_processes(&stale);
+        println!(
+            "stopped the codex daemon left in the ended login session ({})",
+            sys::describe_daemons(&stale, roots)
+        );
     }
     drop(connect(sock)?);
     wait_back(sock)
@@ -1063,4 +1085,26 @@ fn recover_login_agent_is_a_valid_plist() {
         assert_eq!(v["EnvironmentVariables"]["MDECK_SOCK"].as_str(), sock);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 古い codex の常駐デーモン: 今のログインより前に起動し、親が launchd で、自分のもの。子孫も一緒に止める (デーモンが先)
+#[test]
+fn stale_codex_daemons_are_found_with_their_children() {
+    let d = "/Users/u/.codex/packages/app-server-daemon/releases/1/bin/codex";
+    let procs = vec![
+        (10, 1, 501, 100, d.to_string()), // ログイン (200) より前: 古い
+        (11, 10, 501, 105, "/usr/bin/python3".into()), // その子
+        (12, 11, 501, 106, "/bin/zsh".into()), // 孫
+        (20, 1, 501, 300, d.to_string()), // ログインの後: 新しい
+        (30, 1, 502, 100, d.to_string()), // ほかの利用者
+        (40, 7, 501, 100, d.to_string()), // タブの codex の子 (親が launchd でない)
+        (50, 1, 501, 100, "/opt/x/codex".into()), // 常駐デーモンではない
+    ];
+    let (pids, roots) = sys::stale_daemons(&procs, 200, 501, "/.codex/packages/app-server-daemon/");
+    assert_eq!((pids.clone(), roots), (vec![10, 11, 12], 1));
+    assert_eq!(
+        sys::describe_daemons(&pids, roots),
+        "pid [10] and 2 child processes"
+    );
+    assert_eq!(sys::describe_daemons(&[10], 1), "pid [10]");
 }

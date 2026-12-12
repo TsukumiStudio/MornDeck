@@ -5621,3 +5621,23 @@ fn sidebar_warns_when_the_session_is_lost() {
         .unwrap_or_else(|| panic!("{text:#?}"));
     assert!(text[at + 1].contains("run mdeck restart"), "{text:#?}");
 }
+
+/// codex の常駐デーモンが終わったログインセッションに残っていれば、サイドバーに警告と直し方を出す
+#[test]
+fn sidebar_warns_when_the_codex_daemon_is_stale() {
+    let mut st = super::State::default();
+    (st.cols, st.rows, st.sidebar) = (100, 30, 24);
+    st.stale_codex = vec![123];
+    let mut t =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(st.cols, st.rows)).unwrap();
+    t.draw(|f| super::draw(f, &st)).unwrap();
+    let b = t.backend().buffer();
+    let text: Vec<String> = (0..st.rows)
+        .map(|y| (0..24).map(|x| b[(x, y)].symbol().to_string()).collect())
+        .collect();
+    let at = text
+        .iter()
+        .position(|l| l.contains("! codex in old session"))
+        .unwrap_or_else(|| panic!("{text:#?}"));
+    assert!(text[at + 1].contains("run mdeck restart"), "{text:#?}");
+}

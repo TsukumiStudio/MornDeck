@@ -333,6 +333,8 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
         // 終わったログインセッションの警告、フックの警告の順。新しい版は、警告が無いときだけ灰色で控えめに出す
         let warn = if st.session_lost {
             Some(("! old login session".to_string(), Color::LightRed))
+        } else if !st.stale_codex.is_empty() {
+            Some(("! codex in old session".to_string(), Color::LightRed))
         } else if st
             .hooks
             .iter()
@@ -364,7 +366,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             buf.set_stringn(
                 0,
                 h.saturating_sub(3),
-                if st.session_lost {
+                if st.session_lost || !st.stale_codex.is_empty() {
                     "  run mdeck restart"
                 } else {
                     "  F12 → Config"

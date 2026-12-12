@@ -195,6 +195,8 @@ struct State {
     update: Option<String>,
     /// サーバーが終わったログインセッションに取り残されている (macOS で再ログインした後)。サイドバーに警告を出す
     session_lost: bool,
+    /// 終わったログインセッションに残っている codex の常駐デーモン (とその子孫) の pid。サイドバーに警告を出す
+    stale_codex: Vec<i32>,
     /// サイドバーで閉じているグループのキー (tabs.json に残す)
     collapsed: std::collections::BTreeSet<String>,
     /// 今いるフォルダ → グループのキー (.git を探した結果)
@@ -1048,15 +1050,20 @@ fn busy(t: &Tab) -> bool {
     }
 }
 
-/// 30 秒ごとに、サーバーが終わったログインセッションに取り残されていないかを見る
+/// 30 秒ごとに、サーバーと codex の常駐デーモンが終わったログインセッションに取り残されていないかを見る
 fn session_loop(s: Shared) {
     loop {
         let lost = crate::sys::session_lost();
+        let codex = crate::sys::stale_codex_daemons().0;
         {
             let mut st = lock(&s);
-            if st.session_lost != lost {
-                st.session_lost = lost;
-                log_event(&st.sock, "session", &json!({"lost": lost}));
+            if st.session_lost != lost || st.stale_codex != codex {
+                log_event(
+                    &st.sock,
+                    "session",
+                    &json!({"lost": lost, "stale_codex": codex}),
+                );
+                (st.session_lost, st.stale_codex) = (lost, codex);
                 mark(&s, &mut st);
             }
         }

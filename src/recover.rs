@@ -20,27 +20,37 @@ pub fn run(sock: &str) -> std::io::Result<()> {
             say("the server is not running; nothing to do");
             return Ok(());
         };
-        if v["session_lost"] != true {
-            say("the server is in a live login session; nothing to do");
+        let (codex, roots) = crate::sys::stale_codex_daemons();
+        let lost = v["session_lost"] == true;
+        if !lost && codex.is_empty() {
+            say("the server and the codex daemon are in this login session; nothing to do");
             return Ok(());
         }
+        let what = if lost {
+            "the server is in an ended login session".to_string()
+        } else {
+            format!(
+                "the codex daemon ({}) is in an ended login session",
+                crate::sys::describe_daemons(&codex, roots)
+            )
+        };
         let busy = crate::ask(sock, &json!({"cmd": "list_tabs"}))
             .map(|r| busy_tabs(&r))
             .unwrap_or_else(|| vec!["(no answer)".into()]);
         calm = if busy.is_empty() { calm + 1 } else { 0 };
         if last.as_ref() != Some(&busy) {
             if busy.is_empty() {
-                say("the server is in an ended login session and no tab is busy");
+                say(&format!("{what} and no tab is busy"));
             } else {
                 say(&format!(
-                    "the server is in an ended login session; waiting for busy tabs: {}",
+                    "{what}; waiting for busy tabs: {}",
                     busy.join(" ")
                 ));
             }
             last = Some(busy);
         }
         if calm >= CALM_CHECKS {
-            say("moving the server to this login session");
+            say("stopping the tabs and starting them again in this login session");
             let n = crate::hand_off(sock, &v)?;
             say(&format!(
                 "restarted the server in this login session ({n} tabs)"

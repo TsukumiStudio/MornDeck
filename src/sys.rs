@@ -382,3 +382,186 @@ pub fn name_is_uid(out: &[u8]) -> bool {
     let s = s.trim();
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
+
+/// 今のログイン (Mac の画面へのログイン) の時刻 (unix 秒)。utmpx の console の最後の記録。
+/// 手元のビルドでは MDECK_TEST_LOGIN_TIME で決められる (試験用)
+#[cfg(target_os = "macos")]
+pub fn login_time() -> Option<u64> {
+    #[cfg(debug_assertions)]
+    if let Some(t) = std::env::var("MDECK_TEST_LOGIN_TIME")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        return Some(t);
+    }
+    let me = unsafe { libc::getuid() };
+    let name = unsafe {
+        let pw = libc::getpwuid(me);
+        if pw.is_null() {
+            return None;
+        }
+        std::ffi::CStr::from_ptr((*pw).pw_name).to_bytes().to_vec()
+    };
+    let mut last = None;
+    unsafe {
+        libc::setutxent();
+        loop {
+            let u = libc::getutxent();
+            if u.is_null() {
+                break;
+            }
+            let u = &*u;
+            let field = |f: &[libc::c_char]| {
+                f.iter()
+                    .take_while(|c| **c != 0)
+                    .map(|c| *c as u8)
+                    .collect::<Vec<u8>>()
+            };
+            if u.ut_type == libc::USER_PROCESS
+                && field(&u.ut_line) == b"console"
+                && field(&u.ut_user) == name
+            {
+                last = last.max(Some(u.ut_tv.tv_sec as u64));
+            }
+        }
+        libc::endutxent();
+    }
+    last
+}
+
+/// 終わったログインセッションに残っている codex の常駐デーモン (app-server-daemon) と、その子孫の pid。
+/// codex のタブは、すでに動いている常駐デーモンにつないでコマンドや GUI のアプリを起動させるので、
+/// 再ログインの前から動いているデーモンが残ると、新しいサーバーのタブからでも名前解決や GUI が使えない。
+/// 今のログインより前に起動し、親が launchd (1) のものを古いとみなす
+/// 返すのは (pid の一覧, そのうち先頭のいくつがデーモン本体か)。残りは子孫
+#[cfg(target_os = "macos")]
+pub fn stale_codex_daemons() -> (Vec<i32>, usize) {
+    let Some(login) = login_time() else {
+        return (Vec::new(), 0);
+    };
+    // 手元のビルドの試験では、本物のデーモンに触れないよう、MDECK_TEST_DAEMON_PATH を含むものだけを選ぶ
+    #[cfg(debug_assertions)]
+    let marker =
+        std::env::var("MDECK_TEST_DAEMON_PATH").unwrap_or_else(|_| CODEX_DAEMON.to_string());
+    #[cfg(not(debug_assertions))]
+    let marker = CODEX_DAEMON.to_string();
+    stale_daemons(&all_processes(), login, unsafe { libc::getuid() }, &marker)
+}
+
+/// codex の常駐デーモンの実行ファイルのパスに含まれるもの
+#[cfg(target_os = "macos")]
+const CODEX_DAEMON: &str = "/.codex/packages/app-server-daemon/";
+
+#[cfg(not(target_os = "macos"))]
+pub fn stale_codex_daemons() -> (Vec<i32>, usize) {
+    (Vec::new(), 0)
+}
+
+/// プロセス一覧 (pid, 親, uid, 起動した時刻, 実行ファイル) から、古い常駐デーモン (先頭) とその子孫を選ぶ
+#[cfg(any(target_os = "macos", test))]
+pub fn stale_daemons(
+    procs: &[(i32, i32, u32, u64, String)],
+    login: u64,
+    uid: u32,
+    marker: &str,
+) -> (Vec<i32>, usize) {
+    let mut out: Vec<i32> = procs
+        .iter()
+        .filter(|(_, ppid, u, start, exe)| {
+            *ppid == 1 && *u == uid && *start < login && exe.contains(marker)
+        })
+        .map(|p| p.0)
+        .collect();
+    let roots = out.len();
+    let mut i = 0;
+    while i < out.len() {
+        let parent = out[i];
+        out.extend(
+            procs
+                .iter()
+                .filter(|p| p.1 == parent && !out.contains(&p.0))
+                .map(|p| p.0)
+                .collect::<Vec<_>>(),
+        );
+        i += 1;
+    }
+    (out, roots)
+}
+
+#[cfg(target_os = "macos")]
+fn all_processes() -> Vec<(i32, i32, u32, u64, String)> {
+    let mut pids = vec![0 as libc::pid_t; 8192];
+    let n = unsafe {
+        libc::proc_listallpids(
+            pids.as_mut_ptr().cast(),
+            (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int,
+        )
+    };
+    pids.truncate(n.max(0) as usize);
+    pids.into_iter()
+        .filter(|p| *p > 0)
+        .filter_map(|pid| {
+            let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let got = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    libc::PROC_PIDTBSDINFO,
+                    0,
+                    (&mut info as *mut libc::proc_bsdinfo).cast(),
+                    size,
+                )
+            };
+            if got != size {
+                return None;
+            }
+            let mut path = [0u8; 4096];
+            let len =
+                unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+            let exe = String::from_utf8_lossy(&path[..len.max(0) as usize]).into_owned();
+            Some((
+                pid,
+                info.pbi_ppid as i32,
+                info.pbi_uid,
+                info.pbi_start_tvsec,
+                exe,
+            ))
+        })
+        .collect()
+}
+
+/// 止めるプロセスの説明 (デーモンの pid と子孫の数)
+pub fn describe_daemons(pids: &[i32], roots: usize) -> String {
+    let (r, rest) = pids.split_at(roots.min(pids.len()));
+    if rest.is_empty() {
+        format!("pid {r:?}")
+    } else {
+        format!("pid {r:?} and {} child processes", rest.len())
+    }
+}
+
+/// 古い常駐デーモンを止める (TERM、5 秒で止まらなければ KILL)。止めた数を返す
+pub fn stop_processes(pids: &[i32]) -> usize {
+    #[cfg(unix)]
+    {
+        let alive = |p: i32| unsafe { libc::kill(p, 0) } == 0;
+        for p in pids {
+            unsafe { libc::kill(*p, libc::SIGTERM) };
+        }
+        for _ in 0..50 {
+            if !pids.iter().any(|p| alive(*p)) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        for p in pids.iter().filter(|p| alive(**p)) {
+            unsafe { libc::kill(*p, libc::SIGKILL) };
+        }
+        pids.len()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pids;
+        0
+    }
+}
