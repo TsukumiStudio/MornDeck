@@ -85,6 +85,14 @@ When the shell in a tab ends (`exit` and so on), the tab closes.
 
 `mdeck kill` stops the server and every tab. The tab list is saved and comes back the next time you run `mdeck`. `mdeck restart` does both at once.
 
+### After logging in again (macOS)
+
+Logging out does not stop the server and its tabs: they are left in the login session that has ended. Inside those tabs, name lookups (DNS), GUI apps (anything that opens a window) and the keychain do not work. The bottom of the sidebar then shows `! old login session`, and `mdeck doctor` shows `session LOST`.
+
+- Run `mdeck restart` in a terminal of the current login session (on the Mac's screen, or over ssh): the server saves its tabs and stops, and a new server starts in the current session. Agent conversations resume; commands running in tabs stop. Running it from inside one of the stranded tabs cannot move the server (it says so and restarts the server as before).
+- Run `mdeck recover install` once, and at each login a LaunchAgent (`~/Library/LaunchAgents/studio.tsukumi.MornDeck.recover.plist`) runs `mdeck recover`. If the server was left behind, it checks every 10 seconds and moves the server once it has seen no busy tab twice in a row (busy: an agent that is working, or a shell running a command such as a build). It waits as long as that takes. If the server was not left behind, it does nothing. It logs to `~/.mdeck/recover.log`.
+- `mdeck recover` run by hand waits and moves the server the same way. `mdeck recover uninstall` (and `mdeck uninstall`) removes the LaunchAgent.
+
 ## Hooks
 
 MornDeck learns each agent's state through its hooks. Install them from the settings (`F12`, `c`, Hooks, `Enter` on each agent). `mdeck hooks install` does the same for claude from the command line.
@@ -157,7 +165,7 @@ Each tab has an id: 8 lowercase letters and digits starting with a letter, such 
 
 | Command | Arguments | Action |
 | --- | --- | --- |
-| `list_tabs` | | List tabs |
+| `list_tabs` | | List tabs. `busy` is true while the tab is at work (its agent is working, or its shell is running a command) |
 | `open_tab` | `cwd`, `name?`, `owner?`, `agent?`, `args?`, `run?`, `yolo?`, `auto_yes?`, `wait?`, `timeout_ms?` | Open a tab. `agent` is `claude` (default), `codex` or `copilot`. With `run`, runs that command instead |
 | `close_tab` | `tab` or `owner`, `force?` | Close a tab. With `owner`, closes every tab of that owner |
 | `update_tab` | `tab`, `name?`, `owner?`, `auto_yes?` | Change a tab's settings |
@@ -260,7 +268,7 @@ With `owner`, the webhook receives only the events of tabs with the same `owner`
 
 ## Uninstall
 
-`mdeck uninstall` removes the hooks (the claude plugin and its marketplace entry too) and the MCP registration and stops the server. Run it before `--zap`. `--zap` moves `~/.mdeck/` to the Trash; it holds the logs and webhook secrets, so empty the Trash to erase them. The `.mdeck-bak` copies of your settings from before the hooks are kept.
+`mdeck uninstall` removes the hooks (the claude plugin and its marketplace entry too), the MCP registration and the `mdeck recover install` LaunchAgent, and stops the server. Run it before `--zap`. `--zap` moves `~/.mdeck/` to the Trash; it holds the logs and webhook secrets, so empty the Trash to erase them. The `.mdeck-bak` copies of your settings from before the hooks are kept.
 
 ## Files
 

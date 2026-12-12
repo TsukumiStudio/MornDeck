@@ -85,6 +85,14 @@ Unread のタブ (完了してまだ見ていないもの。表示中のタブ�
 
 `mdeck kill` でサーバーとすべてのタブを止めます。タブの一覧は保存され、次に `mdeck` を開くと戻ります。`mdeck restart` はこの 2 つを続けて行います。
 
+### 再ログインの後 (macOS)
+
+ログアウトしてもサーバーとタブは止まらず、終わったログインセッションに取り残されます。そのタブの中では、名前解決 (DNS)・GUI のアプリ (窓を出すもの)・キーチェーンが使えません。このときサイドバーの下に `! old login session` が、`mdeck doctor` に `session LOST` が出ます。
+
+- 今のログインセッションの端末 (Mac の画面のターミナルか、ssh) で `mdeck restart` を実行すると、サーバーがタブを保存して止まり、新しいサーバーが今のセッションで起動します。エージェントの会話は再開し、タブの中で動いていたコマンドは止まります。取り残されたタブの中から実行しても移れません (そのときはそう表示して、今までどおり起動し直すだけです)。
+- `mdeck recover install` を一度実行しておくと、ログインのたびに LaunchAgent (`~/Library/LaunchAgents/studio.tsukumi.MornDeck.recover.plist`) が `mdeck recover` を動かします。サーバーが取り残されていれば、作業中のタブ (エージェントが working のタブと、シェルでビルドなどのコマンドが動いているタブ) が無いことを 10 秒おきに 2 回続けて確かめてから移します。待つ時間に上限はありません。取り残されていなければ何もしません。記録は `~/.mdeck/recover.log` に残ります。
+- `mdeck recover` は手で実行しても同じように待ってから移します。`mdeck recover uninstall` (と `mdeck uninstall`) で LaunchAgent を外します。
+
 ## フック
 
 状態は各エージェントのフックで受け取ります。設定 (`F12` → `c` → Hooks で各エージェントの行の `Enter`) で入れます。claude はコマンドの `mdeck hooks install` でも入れられます。
@@ -157,7 +165,7 @@ mdeck api '{"cmd":"send","tab":"work","text":"テストを直して"}'
 
 | コマンド | 引数 | 動き |
 | --- | --- | --- |
-| `list_tabs` | | タブの一覧 |
+| `list_tabs` | | タブの一覧。`busy` は作業中 (エージェントが working か、シェルでコマンドが動いている) |
 | `open_tab` | `cwd`, `name?`, `owner?`, `agent?`, `args?`, `run?`, `yolo?`, `auto_yes?`, `wait?`, `timeout_ms?` | タブを開く。`agent` は `claude` (既定) / `codex` / `copilot`。`run` を渡すとそのコマンドを動かす |
 | `close_tab` | `tab` か `owner`, `force?` | タブを閉じる。`owner` を渡すと、その owner のタブをまとめて閉じる |
 | `update_tab` | `tab`, `name?`, `owner?`, `auto_yes?` | タブの設定を変える |
@@ -260,7 +268,7 @@ mdeck api '{"cmd":"add_webhook","owner":"mytool","url":"https://example.com/hook
 
 ## アンインストール
 
-`mdeck uninstall` はフック (claude のプラグインとマーケットプレイスの登録も) と MCP の登録を外してサーバーを止めます。`--zap` の前に実行してください。`--zap` は `~/.mdeck/` をゴミ箱へ移します。ログと通知先の鍵が入っているので、消し切るにはゴミ箱を空にしてください。フックを入れる前の設定を残した `.mdeck-bak` は消しません。
+`mdeck uninstall` はフック (claude のプラグインとマーケットプレイスの登録も)・MCP の登録・`mdeck recover install` の LaunchAgent を外してサーバーを止めます。`--zap` の前に実行してください。`--zap` は `~/.mdeck/` をゴミ箱へ移します。ログと通知先の鍵が入っているので、消し切るにはゴミ箱を空にしてください。フックを入れる前の設定を残した `.mdeck-bak` は消しません。
 
 ## ファイル
 
