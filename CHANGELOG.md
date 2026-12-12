@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.35
+
+### Added
+
+- A codex daemon (`~/.codex/packages/app-server-daemon/`) still running from before the current login is detected: codex tabs ask it to run commands and apps, so they could not look up names or reach the GUI even after the server had moved. The sidebar shows `! codex in old session` and `mdeck doctor` shows a `codex` line. `mdeck restart` and `mdeck recover` stop the tabs, then that daemon and its children, and start everything again in the current session.
+
 ## 0.5.34
 
 ### Added
