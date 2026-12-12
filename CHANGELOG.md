@@ -2,6 +2,15 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.34
+
+### Added
+
+- After logging in again on macOS, a server left in the ended login session (where its tabs cannot look up names, open windows or read the keychain) is detected. The sidebar shows `! old login session` and `mdeck doctor` shows `session LOST`, with what to do.
+- `mdeck restart` run in the current login session moves such a server there: it saves and stops its tabs, and the new server starts in the caller's session. Agent conversations resume.
+- `mdeck recover` waits until no tab is busy (an agent working, or a shell running a command such as a build), then moves a stranded server. `mdeck recover install` adds a LaunchAgent that runs it at each login; `mdeck recover uninstall` and `mdeck uninstall` remove it.
+- `list_tabs` reports `busy` for each tab.
+
 ## 0.5.33
 
 ### Fixed
