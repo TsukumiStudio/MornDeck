@@ -330,8 +330,10 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
                 bg.fg(Color::Indexed(250)),
             );
         }
-        // フックの警告が先。新しい版は、警告が無いときだけ灰色で控えめに出す
-        let warn = if st
+        // 終わったログインセッションの警告、フックの警告の順。新しい版は、警告が無いときだけ灰色で控えめに出す
+        let warn = if st.session_lost {
+            Some(("! old login session".to_string(), Color::LightRed))
+        } else if st
             .hooks
             .iter()
             .any(|(_, s)| matches!(s, hooks::Status::Blocked { .. }))
@@ -362,7 +364,11 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             buf.set_stringn(
                 0,
                 h.saturating_sub(3),
-                "  F12 → Config",
+                if st.session_lost {
+                    "  run mdeck restart"
+                } else {
+                    "  F12 → Config"
+                },
                 side.width.saturating_sub(1) as usize,
                 warn,
             );

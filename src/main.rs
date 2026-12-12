@@ -431,6 +431,14 @@ fn doctor(sock: &str) {
             }
             // フックが一度も届いていないのに、エージェントが動いているタブ
             for t in v["silent_tabs"].as_array().into_iter().flatten() {
+            if v["session_lost"] == true {
+                println!(
+                    "session    LOST: the server was left in a login session that has ended. Its tabs cannot look up names (DNS) or reach the GUI or the keychain"
+                );
+                println!(
+                    "           run `mdeck restart` in a terminal of the current login session (on the Mac's screen, or over ssh). `mdeck recover install` does it at each login"
+                );
+            }
                 println!(
                     "no hooks   tab {} {} ({}): the agent runs but no hook has arrived from this tab",
                     t["name"].as_str().unwrap_or("-"),

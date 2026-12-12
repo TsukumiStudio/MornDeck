@@ -193,6 +193,8 @@ struct State {
     hidden: bool,
     /// GitHub にある今より新しい版 (起動のあと 1 日ごとに確かめる)。サイドバーの下に控えめに出す
     update: Option<String>,
+    /// サーバーが終わったログインセッションに取り残されている (macOS で再ログインした後)。サイドバーに警告を出す
+    session_lost: bool,
     /// サイドバーで閉じているグループのキー (tabs.json に残す)
     collapsed: std::collections::BTreeSet<String>,
     /// 今いるフォルダ → グループのキー (.git を探した結果)
@@ -1033,6 +1035,35 @@ fn check_update() -> Result<Option<String>, String> {
 }
 
 /// 起動の 1 分後と、そのあと 1 日ごとに新しい版を確かめる。ネットに出られないときは黙って次の回を待つ
+/// タブが作業中か。エージェントが working のときと、シェルの前面でエージェント以外のもの (ビルドなど) が動いているとき。
+/// 待っているだけのエージェント (done・waiting など) と、何も動かしていないシェルは作業中ではない (mdeck recover はこれが無くなるまで待つ)
+fn busy(t: &Tab) -> bool {
+    if status(t) == Some("working") {
+        return true;
+    }
+    let shell = t.child.process_id().map(|p| p as crate::sys::Pid);
+    match fg_pid(t) {
+        Some(fg) => Some(fg) != shell && fg_agent(Some(fg)).is_none(),
+        None => false,
+    }
+}
+
+/// 30 秒ごとに、サーバーが終わったログインセッションに取り残されていないかを見る
+fn session_loop(s: Shared) {
+    loop {
+        let lost = crate::sys::session_lost();
+        {
+            let mut st = lock(&s);
+            if st.session_lost != lost {
+                st.session_lost = lost;
+                log_event(&st.sock, "session", &json!({"lost": lost}));
+                mark(&s, &mut st);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    }
+}
+
 fn update_loop(s: Shared) {
     std::thread::sleep(std::time::Duration::from_secs(60));
     loop {
@@ -1140,7 +1171,7 @@ impl State {
     fn tab_json(&self, i: usize) -> Value {
         let t = &self.tabs[i];
         json!({
-            "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "active": i == self.active,
+            "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "busy": busy(t), "active": i == self.active,
             "owner": t.owner, "cwd": tab_cwd(t), "last_used": t.last_used,
             "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
         })
@@ -1396,6 +1427,8 @@ pub fn run(sock: &str) -> std::io::Result<()> {
     std::thread::spawn(move || auto_yes_loop(r));
     let r = shared.clone();
     std::thread::spawn(move || update_loop(r));
+    let r = shared.clone();
+    std::thread::spawn(move || session_loop(r));
 
     for conn in listener.incoming().flatten() {
         let s = shared.clone();

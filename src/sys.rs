@@ -358,3 +358,27 @@ pub fn reap(pids: &mut Vec<Pid>) {
         }
     });
 }
+
+/// このプロセスが、終わったログインセッションに取り残されているか (macOS)。
+/// ログアウトの後も動き続けたプロセスとその子は、利用者の名前も DNS の設定も引けず、GUI やキーチェーンにもつながらない。
+/// そのとき `id -un` は名前の代わりに番号を出す。手元のビルドでは MDECK_TEST_SESSION=lost / ok で決められる (試験用)
+pub fn session_lost() -> bool {
+    #[cfg(debug_assertions)]
+    if let Ok(v) = std::env::var("MDECK_TEST_SESSION") {
+        return v == "lost";
+    }
+    cfg!(target_os = "macos")
+        && Command::new("/usr/bin/id")
+            .arg("-un")
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|o| name_is_uid(&o.stdout))
+}
+
+/// `id -un` の出力が名前でなく番号だけ (利用者を引けなかった)
+pub fn name_is_uid(out: &[u8]) -> bool {
+    let s = String::from_utf8_lossy(out);
+    let s = s.trim();
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}

@@ -5568,3 +5568,56 @@ fn usage_gauge_marker_contrasts_with_its_cell() {
         assert_eq!(buf[(1, y)].bg, fill);
     }
 }
+
+/// mdeck recover が待つ「作業中」: エージェントが working のとき、シェルの前面でエージェント以外 (ビルドなど) が動いているとき。
+/// 何も動かしていないシェルと、終わって待っているエージェントは作業中ではない
+#[cfg(unix)]
+#[test]
+fn busy_tabs_are_working_agents_and_running_commands() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("busy", &["build", "idle"]);
+    // build のタブのシェルに打ち込む
+    let _ = super::lock(&s).tabs[0].writer.write_all(b"sleep 30\r");
+    let busy = |s: &super::Shared| {
+        let v = super::api(s, &json!({"cmd": "list_tabs"})).unwrap();
+        crate::recover::busy_tabs(&v)
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while busy(&s) != vec!["build".to_string()] && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(
+        busy(&s),
+        vec!["build".to_string()],
+        "前面で sleep が動いている"
+    );
+    // 待っているだけのエージェントは作業中でなく、working は作業中
+    {
+        let mut st = super::lock(&s);
+        st.tabs[1].state = Some("done");
+    }
+    assert_eq!(busy(&s), vec!["build".to_string()]);
+    super::lock(&s).tabs[1].state = Some("working");
+    assert_eq!(busy(&s), vec!["build".to_string(), "idle".to_string()]);
+    close_group_tabs(&s, &dir);
+}
+
+/// 終わったログインセッションに取り残されたら、サイドバーの下に警告と直し方を出す (フックの警告より先)
+#[test]
+fn sidebar_warns_when_the_session_is_lost() {
+    let mut st = super::State::default();
+    (st.cols, st.rows, st.sidebar) = (100, 30, 24);
+    st.session_lost = true;
+    let mut t =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(st.cols, st.rows)).unwrap();
+    t.draw(|f| super::draw(f, &st)).unwrap();
+    let b = t.backend().buffer();
+    let text: Vec<String> = (0..st.rows)
+        .map(|y| (0..24).map(|x| b[(x, y)].symbol().to_string()).collect())
+        .collect();
+    let at = text
+        .iter()
+        .position(|l| l.contains("! old login session"))
+        .unwrap_or_else(|| panic!("{text:#?}"));
+    assert!(text[at + 1].contains("run mdeck restart"), "{text:#?}");
+}

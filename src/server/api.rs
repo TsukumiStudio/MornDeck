@@ -234,7 +234,15 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
     match cmd {
         // mdeck doctor が読む、サーバーの版とフックの様子
         "version" => {
-            let st = lock(s);
+            // ロックの外で確かめる (id を起動する)
+            let session_lost = crate::sys::session_lost();
+            let mut st = lock(s);
+            st.session_lost = session_lost;
+            // 呼んだ側が新しいサーバーを起動するとき (restart の handoff) に引き継ぐ設定フォルダの場所
+            let env: serde_json::Map<String, Value> = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"]
+                .into_iter()
+                .filter_map(|k| Some((k.to_string(), json!(std::env::var(k).ok()?))))
+                .collect();
             let hooks: Vec<Value> = hooks::status()
                 .into_iter()
                 .zip(hooks::files())
@@ -250,7 +258,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             Ok(
                 json!({"ok": true, "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id(), "exe": std::env::current_exe().ok(),
                       "hooks": hooks, "hooks_received": st.hooks_received, "last_hook_at": st.last_hook, "received": st.received, "tabs": st.tabs.len(),
-                      "silent_tabs": silent_tabs, "claude_policy": policy}),
+                      "silent_tabs": silent_tabs, "claude_policy": policy, "session_lost": session_lost, "env": env}),
             )
         }
         "list_tabs" => {
