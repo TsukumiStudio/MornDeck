@@ -91,6 +91,7 @@ Unread のタブ (完了してまだ見ていないもの。表示中のタブ�
 
 - 今のログインセッションの端末 (Mac の画面のターミナルか、ssh) で `mdeck restart` を実行すると、サーバーがタブを保存して止まり、新しいサーバーが今のセッションで起動します。エージェントの会話は再開し、タブの中で動いていたコマンドは止まります。取り残されたタブの中から実行しても移れません (そのときはそう表示して、今までどおり起動し直すだけです)。
 - `mdeck recover install` を一度実行しておくと、ログインのたびに LaunchAgent (`~/Library/LaunchAgents/studio.tsukumi.MornDeck.recover.plist`) が `mdeck recover` を動かします。サーバーが取り残されていれば、作業中のタブ (エージェントが working のタブと、シェルでビルドなどのコマンドが動いているタブ) が無いことを 10 秒おきに 2 回続けて確かめてから移します。待つ時間に上限はありません。取り残されていなければ何もしません。記録は `~/.mdeck/recover.log` に残ります。
+- codex の常駐デーモン (`~/.codex/packages/app-server-daemon/` の codex。codex のタブはこれにコマンドや GUI のアプリを起動させます) も、ログアウトの後に残ります。今のログインより前から動いているものが残っていると、サーバーを移した後も codex のタブからは名前解決や GUI が使えません。このときサイドバーに `! codex in old session` が、`mdeck doctor` に `codex` の行が出ます。`mdeck restart` と `mdeck recover` は、タブを止めてからそのデーモン (と子孫) を止め、サーバーとタブを起動し直します。戻った codex のタブは、新しいデーモンを今のセッションで起動します。codex をタブの外 (ChatGPT のアプリなど) でも使っていると、そちらもつなぎ直しになります。
 - `mdeck recover` は手で実行しても同じように待ってから移します。`mdeck recover uninstall` (と `mdeck uninstall`) で LaunchAgent を外します。
 
 ## フック
