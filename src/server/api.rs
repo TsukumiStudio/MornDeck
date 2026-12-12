@@ -700,10 +700,16 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 let st = lock(s);
                 st.find(&req["except"]).ok().map(|i| st.tabs[i].uid.clone())
             };
+            // handoff: このプロセスは止まるだけで、呼んだ側が新しいサーバーを起動する (終わったログインセッションから移るとき)
+            let handoff = req["handoff"] == true;
             let s = s.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(200));
-                restart(&s, except, exe);
+                if handoff {
+                    hand_off(&s, except);
+                } else {
+                    restart(&s, except, exe);
+                }
             });
             Ok(json!({"ok": true}))
         }

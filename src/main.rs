@@ -8,6 +8,7 @@ mod notify;
 #[cfg(windows)]
 #[path = "notify_windows.rs"]
 mod notify;
+mod recover;
 mod server;
 mod sys;
 mod usage;
@@ -155,6 +156,14 @@ fn main() {
         },
         Some("kill") => kill(&sock),
         Some("restart") => restart(&sock),
+        Some("recover") => match args.get(1).map(String::as_str) {
+            None => recover::run(&sock),
+            Some("install") => recover::install(&sock),
+            Some("uninstall") => recover::uninstall().map(|had| {
+                println!("{}", if had { "removed the login agent" } else { "the login agent is not installed" })
+            }),
+            _ => usage(),
+        },
         Some("doctor") => {
             doctor(&sock);
             Ok(())
@@ -172,6 +181,14 @@ fn main() {
                 }
             }
             let r = kill(&sock);
+            match recover::uninstall() {
+                Ok(true) => println!("removed the login agent (mdeck recover)"),
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("mdeck: cannot remove the login agent: {e}");
+                    failed = true;
+                }
+            }
             if let Err(e) = hooks::uninstall_plugin() {
                 eprintln!("mdeck: cannot remove the claude plugin: {e}");
                 failed = true;
@@ -216,7 +233,10 @@ usage: mdeck [command]
   mcp install   register the MCP server with claude, codex and copilot (mcp uninstall removes it)
   guide         print the guide for AI agents that control mdeck
   kill          stop the server and every tab
-  restart       restart the server on the installed version (tabs resume their agents)
+  restart       restart the server on the installed version (tabs resume their agents).
+                If the server was left in an ended login session (macOS, after logging in again), this moves it to the current one
+  recover       if the server was left in an ended login session, wait until no tab is busy, then move it (as restart does)
+  recover install     run `mdeck recover` at each login (macOS LaunchAgent; recover uninstall removes it)
   doctor        show versions, hook status and whether hooks reach the server
   uninstall     remove the hooks from claude / codex / copilot and stop the server
   --licenses    print third-party licenses
@@ -376,6 +396,18 @@ fn doctor(sock: &str) {
             .map(|((a, s), (_, f))| (a.to_string(), s.label(a), f.display().to_string()))
             .collect()
     };
+    #[cfg(target_os = "macos")]
+    println!(
+        "recover    {}",
+        if recover::plist_path().is_file() {
+            format!(
+                "login agent installed ({})",
+                recover::plist_path().display()
+            )
+        } else {
+            "login agent not installed (`mdeck recover install` moves the server to the new login session after logging in again)".into()
+        }
+    );
     match server {
         None => {
             println!("server     not running (run `mdeck` to start it)");
@@ -399,6 +431,14 @@ fn doctor(sock: &str) {
                 "server     {ver}, pid {}, {} tabs{stale}",
                 v["pid"], v["tabs"]
             );
+            if v["session_lost"] == true {
+                println!(
+                    "session    LOST: the server was left in a login session that has ended. Its tabs cannot look up names (DNS) or reach the GUI or the keychain"
+                );
+                println!(
+                    "           run `mdeck restart` in a terminal of the current login session (on the Mac's screen, or over ssh). `mdeck recover install` does it at each login"
+                );
+            }
             // フックの場所はサーバーの環境変数で決まるので、サーバーの見ているものを出す
             hooks(
                 v["hooks"]
@@ -431,14 +471,6 @@ fn doctor(sock: &str) {
             }
             // フックが一度も届いていないのに、エージェントが動いているタブ
             for t in v["silent_tabs"].as_array().into_iter().flatten() {
-            if v["session_lost"] == true {
-                println!(
-                    "session    LOST: the server was left in a login session that has ended. Its tabs cannot look up names (DNS) or reach the GUI or the keychain"
-                );
-                println!(
-                    "           run `mdeck restart` in a terminal of the current login session (on the Mac's screen, or over ssh). `mdeck recover install` does it at each login"
-                );
-            }
                 println!(
                     "no hooks   tab {} {} ({}): the agent runs but no hook has arrived from this tab",
                     t["name"].as_str().unwrap_or("-"),
@@ -500,18 +532,69 @@ fn restart(sock: &str) -> std::io::Result<()> {
         println!("the server is not running");
         return Ok(());
     }
+    // 終わったログインセッションに取り残されたサーバーは、exec で入れ替えても取り残されたまま。
+    // 呼んだ側が今のログインセッションにいれば、こちらで新しいサーバーを起動する
+    if let Some(v) = ask(sock, &json!({"cmd": "version"}))
+        && v["session_lost"] == true
+    {
+        if !sys::session_lost() {
+            let n = hand_off(sock, &v)?;
+            println!("restarted the server in this login session ({n} tabs)");
+            return Ok(());
+        }
+        eprintln!("{SESSION_LOST_HELP}");
+    }
     let r = request(sock, &json!({"cmd": "restart"}))?;
     if r["ok"] != true {
         return Err(std::io::Error::other(r["error"].to_string()));
     }
+    wait_back(sock).map(|n| println!("restarted the server ({n} tabs)"))
+}
+
+const SESSION_LOST_HELP: &str = "mdeck: the server was left in a login session that has ended (after logging in again), so its tabs cannot look up names or reach the GUI or the keychain. This shell is in that session too. Run `mdeck restart` in a terminal of the current login session (on the Mac's screen, or over ssh) to move it, or install `mdeck recover install` to do it at each login";
+
+/// 終わったログインセッションのサーバーを止めさせ (タブは保存して止める)、このプロセスのログインセッションで新しいサーバーを起動する。
+/// v は止めるサーバーの version の答え。戻ったタブの数を返す
+pub fn hand_off(sock: &str, v: &Value) -> std::io::Result<usize> {
+    // 設定フォルダの場所は前のサーバーのものを引き継ぐ (この端末やログインの環境に無くても)
+    for key in ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+        if let Some(val) = v["env"][key].as_str()
+            && std::env::var(key).map_or(true, |x| x.is_empty())
+        {
+            // SAFETY: このプロセスはまだスレッドを作っていない
+            unsafe { std::env::set_var(key, val) };
+        }
+    }
+    let r = ask(sock, &json!({"cmd": "restart", "handoff": true}))
+        .ok_or_else(|| std::io::Error::other("the server did not answer"))?;
+    if r["ok"] != true {
+        return Err(std::io::Error::other(r["error"].to_string()));
+    }
+    // 前のサーバーが終わってから起動する (ソケットはそのサーバーが消す)
+    if let Some(pid) = v["pid"].as_i64() {
+        for _ in 0..300 {
+            #[cfg(unix)]
+            if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+                break;
+            }
+            #[cfg(not(unix))]
+            let _ = pid;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    drop(connect(sock)?);
+    wait_back(sock)
+}
+
+/// サーバーが戻ってタブの一覧に答えるまで待つ。タブの数を返す
+fn wait_back(sock: &str) -> std::io::Result<usize> {
     for _ in 0..120 {
         std::thread::sleep(Duration::from_millis(500));
         // 入れ替わる前のサーバーにつながると、返事の前に切れる
         if let Ok(r) = request(sock, &json!({"cmd": "list_tabs"}))
             && let Some(tabs) = r["tabs"].as_array()
         {
-            println!("restarted the server ({} tabs)", tabs.len());
-            return Ok(());
+            return Ok(tabs.len());
         }
     }
     Err(std::io::Error::other("the server did not come back"))
@@ -897,6 +980,16 @@ fn install_hooks(agent: &str) -> std::io::Result<()> {
 }
 
 /// つながらなければ None (connect と違ってサーバーを起動しない)
+/// 動いているサーバーに聞く。動いていなければ None (起動しない)
+pub fn ask(sock: &str, req: &Value) -> Option<Value> {
+    let mut c = UnixStream::connect(sock).ok()?;
+    let _ = c.set_read_timeout(Some(Duration::from_secs(10)));
+    writeln!(c, "{req}").ok()?;
+    let mut line = String::new();
+    BufReader::new(c).read_line(&mut line).ok()?;
+    serde_json::from_str(&line).ok()
+}
+
 fn running_version(sock: &str) -> Option<String> {
     let mut c = UnixStream::connect(sock).ok()?;
     let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
@@ -914,4 +1007,60 @@ pub fn request(sock: &str, req: &Value) -> std::io::Result<Value> {
     let mut line = String::new();
     BufReader::new(c).read_line(&mut line)?;
     serde_json::from_str(&line).map_err(std::io::Error::other)
+}
+
+/// 利用者を引けないときの `id -un` は番号を出す (終わったログインセッション)
+#[test]
+fn user_lookup_failure_means_the_session_is_lost() {
+    assert!(sys::name_is_uid(b"501\n"));
+    assert!(!sys::name_is_uid(b"matsufriends\n"));
+    assert!(!sys::name_is_uid(b"user1\n"));
+    assert!(!sys::name_is_uid(b""));
+}
+
+/// ログインのたびに mdeck recover を動かす LaunchAgent。plutil が読めて、版ごとのフォルダでなく PATH の mdeck を使い、
+/// recover が終わってもサーバーを止めさせない (AbandonProcessGroup)
+#[cfg(target_os = "macos")]
+#[test]
+fn recover_login_agent_is_a_valid_plist() {
+    let dir = std::env::temp_dir().join(format!("mdeck-plist-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for sock in [None, Some("/tmp/a&b/t.sock")] {
+        let p = dir.join("a.plist");
+        std::fs::write(
+            &p,
+            recover::plist("/opt/homebrew/bin/mdeck", "/bin/zsh", sock, "/tmp/r.log"),
+        )
+        .unwrap();
+        let ok = Command::new("/usr/bin/plutil")
+            .arg("-lint")
+            .arg(&p)
+            .output()
+            .unwrap();
+        assert!(
+            ok.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ok.stdout)
+        );
+        let json = Command::new("/usr/bin/plutil")
+            .args(["-convert", "json", "-o", "-"])
+            .arg(&p)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&json.stdout).unwrap();
+        assert_eq!(
+            v["ProgramArguments"],
+            json!([
+                "/bin/zsh",
+                "-lc",
+                "exec \"$0\" recover",
+                "/opt/homebrew/bin/mdeck"
+            ])
+        );
+        assert_eq!(v["RunAtLoad"], true);
+        assert_eq!(v["AbandonProcessGroup"], true);
+        assert_eq!(v["LimitLoadToSessionType"], "Aqua");
+        assert_eq!(v["EnvironmentVariables"]["MDECK_SOCK"].as_str(), sock);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

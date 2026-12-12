@@ -152,7 +152,34 @@ pub(super) fn write_atomic(path: &std::path::Path, body: &str) -> std::io::Resul
 pub(super) static LISTEN_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
 pub(super) fn restart(s: &Shared, except: Option<String>, exe: Option<std::path::PathBuf>) {
-    let mut st = lock(s); // 保存し終わるまで save_loop に上書きさせない
+    let Some(_st) = stop_for_restart(s, except, exe.as_deref()) else {
+        return;
+    };
+    let mut cmd = std::process::Command::new(exe.unwrap_or_else(server_exe));
+    cmd.arg("server");
+    exec_server(cmd)
+}
+
+/// タブを保存して止め、ソケットを消して終わる。新しいサーバーは呼んだ側 (`mdeck restart`) が自分のログインセッションで起動する。
+/// exec で入れ替えると、終わったログインセッションに取り残されたままになるため。
+/// ソケットが無い間は、画面は 20 秒つなぎ直しを試みる。タブの中の MCP やフックは、タブと一緒に止まっている
+pub(super) fn hand_off(s: &Shared, except: Option<String>) {
+    let Some(st) = stop_for_restart(s, except, None) else {
+        return;
+    };
+    log_event(&st.sock, "hand_off", &json!({}));
+    let _ = std::fs::remove_file(&st.sock);
+    std::process::exit(0);
+}
+
+/// 起動し直す前に、タブの一覧を保存し、画面へ入れ替えの印を送り、タブを止める。保存できなければ None (何もしない)。
+/// 返すロックは入れ替わるまで持つ (保存し終わったものを save_loop に上書きさせない)
+fn stop_for_restart<'a>(
+    s: &'a Shared,
+    except: Option<String>,
+    exe: Option<&std::path::Path>,
+) -> Option<std::sync::MutexGuard<'a, State>> {
+    let mut st = lock(s);
     log_event(&st.sock, "restart", &json!({"except": except, "exe": exe}));
     let mut snap = snapshot(&st);
     if let (Some(e), Some(tabs)) = (except, snap["tabs"].as_array_mut()) {
@@ -160,7 +187,7 @@ pub(super) fn restart(s: &Shared, except: Option<String>, exe: Option<std::path:
     }
     if let Err(e) = write_atomic(&tabs_path(&st.sock), &snap.to_string()) {
         eprintln!("restart: save tabs: {e}");
-        return;
+        return None;
     }
     st.clients
         .retain(|(_, c)| c.send(RESTART_MARK.to_vec()).is_ok());
@@ -175,9 +202,7 @@ pub(super) fn restart(s: &Shared, except: Option<String>, exe: Option<std::path:
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    let mut cmd = std::process::Command::new(exe.unwrap_or_else(server_exe));
-    cmd.arg("server");
-    exec_server(cmd)
+    Some(st)
 }
 
 #[cfg(unix)]
