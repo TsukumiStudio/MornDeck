@@ -483,6 +483,9 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 
 /* ---------- ボタンとダイアログ ---------- */
 
+.list-head .bell { margin: 0 -4px 0 0; color: var(--text-2); }
+.list-head .bell[aria-pressed="true"] { color: var(--accent); }
+.list-head .bell[aria-pressed="true"] svg { fill: currentColor; }
 .list-head .add, .chat-head #close-tab { margin: 0 -10px 0 0; color: var(--text-2); }
 @media (hover: hover) and (pointer: fine) {
   .icon-btn:hover { background: var(--surface-2); color: var(--text); }

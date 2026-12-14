@@ -66,6 +66,10 @@ const STRINGS = {
     closeConfirm: "Type {name} to confirm",
     otherAnswer: "Or type an answer",
     answer: "Answer",
+    notifyOn: "Turn on notifications",
+    notifyOff: "Turn off notifications",
+    notifyDenied: "Notifications are blocked in the browser settings.",
+    notifyFailed: "Could not turn on notifications.",
   },
   ja: {
     tabs: "タブ",
@@ -127,6 +131,10 @@ const STRINGS = {
     closeConfirm: "確かめるため {name} と入力してください",
     otherAnswer: "または答えを入力",
     answer: "答える",
+    notifyOn: "通知をオンにする",
+    notifyOff: "通知をオフにする",
+    notifyDenied: "ブラウザの設定で通知が止められています。",
+    notifyFailed: "通知をオンにできませんでした。",
   },
 };
 function tr(key, vars) {
@@ -164,6 +172,7 @@ function onError(e) {
   if (e instanceof AuthError) {
     localStorage.removeItem(TOKEN_KEY);
     token = "";
+    shareWithWorker().catch(() => {});
     showSignin(tr("badTokenAgain"));
     return;
   }
@@ -826,6 +835,65 @@ $("close-form").addEventListener("submit", async (e) => {
   }
 });
 
+// ---------- 通知 (Web Push) ----------
+// Service Worker は localStorage を読めないので、トークンと言語を Cache Storage に渡す
+
+async function shareWithWorker() {
+  if (!("caches" in window)) return;
+  const c = await caches.open("morndeck-auth");
+  if (token) await c.put("token", new Response(token));
+  else await c.delete("token");
+  await c.put("lang", new Response(LANG));
+}
+
+function keyBytes(b64) {
+  const s = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(s, (ch) => ch.charCodeAt(0));
+}
+
+let pushKey = null;
+async function setupPush() {
+  const btn = $("notify");
+  if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const v = await api("api/push").catch(() => null);
+  if (!v?.enabled) return;
+  pushKey = v.key;
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  btn.hidden = false;
+  setBell(!!sub && Notification.permission === "granted");
+}
+
+function setBell(on) {
+  const btn = $("notify");
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+  btn.setAttribute("aria-label", tr(on ? "notifyOff" : "notifyOn"));
+  btn.title = tr(on ? "notifyOff" : "notifyOn");
+}
+
+$("notify").addEventListener("click", async () => {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  try {
+    if (sub && $("notify").getAttribute("aria-pressed") === "true") {
+      await api("api/push/unsubscribe", { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+      setBell(false);
+      return;
+    }
+    if ((await Notification.requestPermission()) !== "granted") {
+      setConn(false, tr("notifyDenied"));
+      return;
+    }
+    const s = sub || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushKey) }));
+    const v = await api("api/push/subscribe", { endpoint: s.endpoint });
+    setBell(!!v.ok);
+  } catch (e) {
+    if (e instanceof AuthError) onError(e);
+    else setConn(false, tr("notifyFailed"));
+  }
+});
+
 // ---------- events ----------
 
 function setConn(ok, msg) {
@@ -906,6 +974,8 @@ async function start() {
     if (!token) return;
   }
   if (current) openTab(current, false);
+  shareWithWorker().catch(() => {});
+  setupPush().catch(() => {});
   listen();
 }
 

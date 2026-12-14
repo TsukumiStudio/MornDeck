@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::sys::{self, UnixStream};
 
+mod push;
 mod transcript;
 
 const DEFAULT_PORT: u16 = 8765;
@@ -335,7 +336,7 @@ fn call(sock: &str, req: &Value) -> Result<Value, String> {
 }
 
 /// subscribe の流れを読み続け、返事を記録する。サーバーが止まったら 2 秒おきにつなぎ直す
-fn record_loop(sock: String, chats: Arc<Chats>) {
+fn record_loop(sock: String, chats: Arc<Chats>, push: Arc<push::Push>) {
     loop {
         if let Ok(mut c) = UnixStream::connect(&sock)
             && writeln!(c, "{}", json!({"cmd": "subscribe"})).is_ok()
@@ -346,6 +347,11 @@ fn record_loop(sock: String, chats: Arc<Chats>) {
                 let Ok(ev) = serde_json::from_str::<Value>(&l) else {
                     continue;
                 };
+                if push.public.is_some() {
+                    // 送るのに時間がかかっても、流れの読み取りは止めない
+                    let (push, ev) = (push.clone(), ev.clone());
+                    std::thread::spawn(move || push.notify(&ev));
+                }
                 if ev["event"] == "state" && ev["state"] == "done" {
                     let id = ev["tab"]["id"].as_str().unwrap_or("");
                     chats.record_answer(
@@ -536,6 +542,7 @@ pub(crate) struct Ctx {
     pub token: String,
     pub chats: Arc<Chats>,
     pub finder: transcript::Finder,
+    pub push: Arc<push::Push>,
 }
 
 fn authorized(ctx: &Ctx, req: &Request) -> bool {
@@ -846,10 +853,52 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             }
             relay(call(sock, &json!({"cmd": "close_tab", "tab": tab})))
         }
+        ("GET", "/api/push") => (
+            200,
+            json!({"ok": true, "enabled": ctx.push.public.is_some(), "key": ctx.push.public, "devices": ctx.push.count()}),
+        ),
+        ("POST", "/api/push/subscribe" | "/api/push/unsubscribe") => {
+            let v = match body_json(req) {
+                Ok(v) => v,
+                Err(e) => return (400, e),
+            };
+            let endpoint = v["endpoint"].as_str().unwrap_or("");
+            if req.path.ends_with("unsubscribe") {
+                ctx.push.unsubscribe(endpoint);
+            } else if ctx.push.public.is_none() || !ctx.push.subscribe(endpoint) {
+                return (
+                    400,
+                    err(
+                        "invalid",
+                        "notifications are off, or the endpoint is not https",
+                    ),
+                );
+            }
+            (200, json!({"ok": true, "devices": ctx.push.count()}))
+        }
+        ("GET", "/api/push/notices") => {
+            let since = req
+                .query
+                .get("since")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0.0);
+            (200, json!({"ok": true, "notices": ctx.push.notices(since)}))
+        }
         (
             _,
-            "/api/tabs" | "/api/chat" | "/api/send" | "/api/choose" | "/api/interrupt"
-            | "/api/answer" | "/api/folders" | "/api/open" | "/api/close",
+            "/api/tabs"
+            | "/api/chat"
+            | "/api/send"
+            | "/api/choose"
+            | "/api/interrupt"
+            | "/api/answer"
+            | "/api/folders"
+            | "/api/open"
+            | "/api/close"
+            | "/api/push"
+            | "/api/push/subscribe"
+            | "/api/push/unsubscribe"
+            | "/api/push/notices",
         ) => (405, err("invalid", "method not allowed")),
         _ => (404, err("not_found", "no such endpoint")),
     }
@@ -937,14 +986,24 @@ fn serve(sock: &str, opts: &Opts) -> std::io::Result<()> {
     let token = load_or_create_token(&opts.token_file)?;
     let chats = Arc::new(Chats::new(app_dir(sock).join("chats")));
     let listener = TcpListener::bind(opts.addr)?;
+    let vapid = std::env::var_os("MDECK_APP_VAPID_KEY_FILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| app_dir(sock).join("vapid.pem"));
+    let push = Arc::new(push::Push::new(&app_dir(sock), vapid));
+    if push.public.is_none() {
+        eprintln!(
+            "mdeck app: notifications are off (openssl was not found or could not make the key)"
+        );
+    }
     {
-        let (sock, chats) = (sock.to_string(), chats.clone());
-        std::thread::spawn(move || record_loop(sock, chats));
+        let (sock, chats, push) = (sock.to_string(), chats.clone(), push.clone());
+        std::thread::spawn(move || record_loop(sock, chats, push));
     }
     let ctx = Arc::new(Ctx {
         sock: sock.to_string(),
         token,
         chats,
+        push,
         finder: transcript::Finder::new(
             crate::hooks::agent_dir("claude"),
             crate::hooks::agent_dir("codex"),
@@ -1191,6 +1250,7 @@ mod tests {
             token: "t".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
         };
         let (s, v) = handle_api(
             &ctx,
@@ -1280,6 +1340,7 @@ mod tests {
             token: "t".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
         };
         let last = || seen.lock().unwrap().last().unwrap().clone();
         let dir = d.to_string_lossy().into_owned();
@@ -1469,6 +1530,7 @@ mod tests {
             token: "t".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
         };
         ctx.chats.append("k3x9q2ab", &json!({"time": 1797260405.0, "role": "user", "kind": "choose", "text": "Yes", "source": "app"}));
         let (_, v) = handle_api(&ctx, &req("GET", "/api/chat?tab=k3x9q2ab", Value::Null));
@@ -1499,6 +1561,7 @@ mod tests {
             token: "a".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
         });
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
