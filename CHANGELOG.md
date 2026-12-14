@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.36
+
+### Changed
+
+- Webhooks no longer get AutoYes answers (`auto_yes`) or the options shown in AutoYes tabs (`choices`), so a receiver is not woken for prompts nobody needs to answer. `subscribe` still streams them. Replies (`done`), login expiry (`auth_required`) and options in other tabs are sent as before.
+
 ## 0.5.35
 
 ### Added
