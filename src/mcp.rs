@@ -47,6 +47,12 @@ fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["tab"], "properties": {"tab": tab.clone(), "timeout_ms": {"type": "integer", "description": "If given, wait up to this many ms. If omitted, return at once"}}}},
         {"name": "get_screen", "description": "The lines currently on the tab's screen (lines)",
          "inputSchema": {"type": "object", "required": ["tab"], "properties": {"tab": tab}}},
+        {"name": "list_inputs", "description": "List what was typed into tabs, oldest first: lines typed on screen (kind typed, one per Enter), send, choose (with question and choice) and press_keys (key names such as Esc). Each input is {time (unix seconds), at (Japan time, ISO 8601), tab (id), name, owner, kind, text?, question?, choice?, hidden?}. Secret-looking values are replaced by ***; input typed while the terminal hides it (such as a password) has hidden: true and no text. Inputs are kept for 7 days. more: true means limit cut the list; call again with since set to the last time",
+         "inputSchema": {"type": "object", "properties": {
+            "since": {"type": "number", "description": "Only inputs after this time (unix seconds, exclusive). Default: everything kept"},
+            "owner": {"type": "string", "description": "Only tabs with this owner"},
+            "tab": {"type": "string", "description": "Only this tab (id or name)"},
+            "limit": {"type": "integer", "description": "Most inputs to return. Default 200, at most 2000"}}}},
         {"name": "list_webhooks", "description": "List webhooks (header names only). With owner, that owner's list; without, the global list that receives every tab's events",
          "inputSchema": {"type": "object", "properties": {"owner": owner.clone()}}},
         {"name": "add_webhook", "description": "Add a webhook. Replies (state: done), choices (not from auto_yes tabs) and login expiry (state: auth_required, once per tab until the next reply) are POSTed to it, including the reply text. The same URL is replaced together with its headers. Keep one URL per owner (a new URL per request piles up). Failed deliveries are not retried",
@@ -205,7 +211,7 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(names.len(), 13);
+        assert_eq!(names.len(), 14);
         for n in &names {
             assert_eq!(super::to_request(n, json!({})).unwrap()["cmd"], n.as_str());
         }
