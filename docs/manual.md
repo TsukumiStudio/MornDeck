@@ -181,6 +181,7 @@ Each tab has an id: 8 lowercase letters and digits starting with a letter, such 
 | `add_webhook` | `url`, `owner?`, `headers?` | Add a webhook |
 | `remove_webhook` | `url`, `owner?` | Remove a webhook |
 | `test_webhooks` | `url`, `owner?` | Send a test event to one webhook |
+| `list_inputs` | `since?`, `owner?`, `tab?`, `limit?` | What was typed into the tabs (see [Input log](#input-log)) |
 
 Tabs carry the agent's `model` and `effort` (`null` when unknown; Copilot CLI is always unknown).
 
@@ -237,6 +238,34 @@ A key that can use MCP can run anything on that Mac (see [Security](#security)).
 restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <public key>
 ```
 
+## Input log
+
+MornDeck records every input to every tab, whoever made it, one JSON line each, in `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl`. Days are split at midnight Japan time (UTC+9), and the date in the name is that day.
+
+| `kind` | What counts as one input | Kept |
+| --- | --- | --- |
+| `typed` | A line typed on the screen, when Enter is pressed (single keys are not recorded; pastes count as part of the line) | `text` |
+| `send` | `send` | `text` |
+| `choose` | `choose` | `question` (the question or the permission asked, when known) and `choice` (the option picked) |
+| `press_keys` | `press_keys` | `text`: key names such as `Esc`, `Enter`, `Down`, `Ctrl+C`, and typed characters |
+
+- Text is one line, cut at 200 characters.
+- Values that look secret become `***`: URL queries and fragments, `user:pass@` in URLs, the word after `Bearer` or `Basic`, the value of `token=`, `password:`, `API_KEY=` and the like, tokens of known shapes (`sk-`, `ghp_`, `xoxb-` and others), long runs of letters and digits, and PEM keys.
+- While the terminal hides what is typed (a password prompt, or `stty -echo`), only the kind is kept, with `hidden: true` and no text.
+- Files older than 7 days (counting today) are deleted. A day's file stops growing at 4 MB. The folder and files are readable only by you.
+- AutoYes answers are not recorded.
+
+`list_inputs` (API and MCP) returns the inputs after `since` (unix seconds, not included), oldest first. `owner` and `tab` (id or name) narrow the list, and `limit` caps it (default 200, at most 2000). Each `time` is unique, so when `more` is `true`, call again with `since` set to the last `time`.
+
+```json
+{"ok": true, "more": false, "inputs": [
+  {"time": 1797262879.827, "at": "2026-12-15T00:41:19+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "send", "text": "fix the tests"},
+  {"time": 1797262901.512, "at": "2026-12-15T00:41:41+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "choose", "question": "Bash: cargo test", "choice": "Yes"},
+  {"time": 1797262950.004, "at": "2026-12-15T00:42:30+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "typed", "text": "export API_KEY=***"},
+  {"time": 1797262990.117, "at": "2026-12-15T00:43:10+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "typed", "hidden": true}
+]}
+```
+
 ## Webhook
 
 MornDeck POSTs JSON to the registered URLs at these moments. When the URL cannot be reached or answers 5xx, it sends again up to 3 times (after 5, 15 and 45 seconds). Each notification has an `event_id` that stays the same when sent again, and `attempt` counts the tries.
@@ -266,6 +295,7 @@ With `owner`, the webhook receives only the events of tabs with the same `owner`
 - Anyone who can use this socket, the API or MCP can run anything on the Mac as you (`run` in `open_tab`, `send`, `press_keys`). An ssh key that may use MCP is as powerful as a shell.
 - Webhooks send the reply text to the receiver. To an `http://` URL, the text and the header secrets travel unencrypted.
 - `~/.mdeck/events.log` records API calls, replies and hook payloads; each string value is cut at 300 characters. `mcp.log` records the `SSH_CONNECTION` (client address) of each MCP session. Webhook header values are not logged, and webhook URLs are logged only up to the host.
+- `~/.mdeck/logs/` keeps what was typed into the tabs for 7 days, with secret-looking values masked (see [Input log](#input-log)).
 - Webhook URLs and header values are stored as plain text in `~/.mdeck/webhooks.json` and `owner_webhooks.json`, readable only by you.
 - When the server starts, including when `mdeck api` or `mdeck mcp` starts it, saved tabs resume their agent conversations with the same `yolo` and AutoYes settings.
 

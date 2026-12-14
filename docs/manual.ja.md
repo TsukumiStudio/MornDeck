@@ -181,6 +181,7 @@ mdeck api '{"cmd":"send","tab":"work","text":"テストを直して"}'
 | `add_webhook` | `url`, `owner?`, `headers?` | 通知先を足す |
 | `remove_webhook` | `url`, `owner?` | 通知先を消す |
 | `test_webhooks` | `url`, `owner?` | 1 つの通知先へ試しに送る |
+| `list_inputs` | `since?`, `owner?`, `tab?`, `limit?` | タブへの入力の記録を読む ([入力の記録](#入力の記録)) |
 
 タブにはエージェントの `model` と `effort` があります (分からなければ `null`。copilot は常に分かりません)。
 
@@ -237,6 +238,34 @@ MCP を使える鍵は、その Mac で何でも実行できます ([セキュ�
 restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 ```
 
+## 入力の記録
+
+だれの入力かにかかわらず、全部のタブへの入力を 1 件 1 行の JSON で `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl` に残します。日付は日本時間 (UTC+9) の 0 時で区切り、名前の日付はその日です。
+
+| `kind` | 1 件になるもの | 残すもの |
+| --- | --- | --- |
+| `typed` | 画面で打った 1 行 (Enter を押したとき。キー 1 つずつは残さず、ペーストはその行に入る) | `text` |
+| `send` | `send` | `text` |
+| `choose` | `choose` | `question` (分かるときの質問や許可の内容) と `choice` (選んだ選択肢) |
+| `press_keys` | `press_keys` | `text`: `Esc`・`Enter`・`Down`・`Ctrl+C` などのキーの名前と、打った文字 |
+
+- 文は 1 行にまとめ、200 文字で切ります。
+- 秘密っぽい値は `***` にします。URL のクエリと `#` 以降、URL の `user:pass@`、`Bearer`・`Basic` の次の語、`token=`・`password:`・`API_KEY=` などの値、形の決まったトークン (`sk-`・`ghp_`・`xoxb-` など)、英字と数字の長い塊、PEM の鍵です。
+- 端末が入力を表示しない間 (パスワードの入力や `stty -echo`) は、種類だけを `hidden: true` で残し、中身は残しません。
+- 7 日 (今日を含む) より古いファイルは消します。1 日のファイルは 4 MB で書くのをやめます。フォルダとファイルは本人だけが読めます。
+- AutoYes の答えは残しません。
+
+`list_inputs` (API と MCP) は、`since` (unix 秒。その時刻は含まない) より後の入力を古い順に返します。`owner` と `tab` (id か名前) で絞り、`limit` で件数を抑えます (既定 200、最大 2000)。`time` は重ならないので、`more` が `true` なら最後の `time` を `since` にしてもう一度呼びます。
+
+```json
+{"ok": true, "more": false, "inputs": [
+  {"time": 1797262879.827, "at": "2026-12-15T00:41:19+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "send", "text": "fix the tests"},
+  {"time": 1797262901.512, "at": "2026-12-15T00:41:41+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "choose", "question": "Bash: cargo test", "choice": "Yes"},
+  {"time": 1797262950.004, "at": "2026-12-15T00:42:30+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "typed", "text": "export API_KEY=***"},
+  {"time": 1797262990.117, "at": "2026-12-15T00:43:10+09:00", "tab": "k3x9q2ab", "name": "work", "owner": "mytool", "kind": "typed", "hidden": true}
+]}
+```
+
 ## Webhook
 
 登録した URL へ、次のときに JSON を POST します。つながらないときや 5xx が返ったときは、5 秒・15 秒・45 秒後に最大 3 回送り直します。通知には送り直しても変わらない `event_id` と、何回目かを表す `attempt` が付きます。
@@ -266,6 +295,7 @@ mdeck api '{"cmd":"add_webhook","owner":"mytool","url":"https://example.com/hook
 - このソケット・API・MCP を使える人は、その Mac であなたとして何でも実行できます (`open_tab` の `run`、`send`、`press_keys`)。ssh 越しに MCP を使わせる鍵は、シェルを渡すのと同じです。
 - Webhook は返事の本文を送り先へ送ります。`http://` の送り先には、本文もヘッダーの鍵も暗号化されずに流れます。
 - `~/.mdeck/events.log` に、API の呼び出し・返事・フックの内容が残ります (文字列の値はそれぞれ 300 文字で切ります)。`mcp.log` には MCP の接続ごとの `SSH_CONNECTION` (接続元のアドレス) が残ります。通知先のヘッダーの値はログに残さず、URL はホストまでしか残しません。
+- `~/.mdeck/logs/` に、タブへの入力を秘密っぽい値を伏せて 7 日分残します ([入力の記録](#入力の記録))。
 - 通知先の URL とヘッダーの値は、`~/.mdeck/webhooks.json` と `owner_webhooks.json` に、本人だけが読める平文で保存します。
 - サーバーが起動すると (`mdeck api` や `mdeck mcp` が起動したときも)、保存したタブはエージェントの会話を再開します。`yolo` と AutoYes の設定も元のままです。
 
