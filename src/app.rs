@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 
 use crate::sys::{self, UnixStream};
 
+mod transcript;
+
 const DEFAULT_PORT: u16 = 8765;
 /// 同時に扱う接続の数。イベントの流れ (1 画面に 1 本) を含む
 const MAX_CONNS: usize = 64;
@@ -533,6 +535,7 @@ pub(crate) struct Ctx {
     pub sock: String,
     pub token: String,
     pub chats: Arc<Chats>,
+    pub finder: transcript::Finder,
 }
 
 fn authorized(ctx: &Ctx, req: &Request) -> bool {
@@ -552,6 +555,18 @@ fn tab_arg(v: &Value) -> Result<String, Value> {
         .filter(|t| valid_tab_id(t))
         .map(str::to_string)
         .ok_or_else(|| err("invalid", "tab (the tab id) is required"))
+}
+
+/// サーバーが保存しているタブの情報 (tabs.json、2 秒ごとに書かれる) から会話の id を読み、エージェントの記録を読む
+fn agent_transcript(ctx: &Ctx, tab: &str) -> Option<Vec<Value>> {
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(Path::new(&ctx.sock).with_file_name("tabs.json")).ok()?,
+    )
+    .ok()?;
+    let t = saved["tabs"].as_array()?.iter().find(|t| t["id"] == tab)?;
+    let agent = t["agent"].as_str()?;
+    let path = ctx.finder.find(agent, t["session"].as_str()?)?;
+    Some(transcript::read(agent, &path))
 }
 
 /// ソケットの答えを HTTP の状態に読み替える
@@ -611,7 +626,24 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             .filter(|v| v["ok"] == true)
             .and_then(|v| v["inputs"].as_array().cloned())
             .unwrap_or_default();
-            let messages = merge_history(ctx.chats.read(&tab), &inputs);
+            let messages = match agent_transcript(ctx, &tab) {
+                // エージェントの記録があれば、発言と返事は全文をそこから取る。選択肢への答えは記録に無いので足す
+                Some(tr) => {
+                    let mut own: Vec<Value> = ctx
+                        .chats
+                        .read(&tab)
+                        .into_iter()
+                        .filter(|m| m["kind"] == "choose")
+                        .collect();
+                    own.extend(tr);
+                    let chooses: Vec<Value> = inputs
+                        .into_iter()
+                        .filter(|i| i["kind"] == "choose")
+                        .collect();
+                    merge_history(own, &chooses)
+                }
+                None => merge_history(ctx.chats.read(&tab), &inputs),
+            };
             (
                 200,
                 json!({"ok": true, "tab": ans["tab"], "state": ans["state"], "question": ans["question"], "options": ans["options"], "messages": messages}),
@@ -780,6 +812,10 @@ fn serve(sock: &str, opts: &Opts) -> std::io::Result<()> {
         sock: sock.to_string(),
         token,
         chats,
+        finder: transcript::Finder::new(
+            crate::hooks::agent_dir("claude"),
+            crate::hooks::agent_dir("codex"),
+        ),
     });
     eprintln!(
         "mdeck app: serving on http://{} (token: {}). Ctrl+C stops it",
@@ -1021,6 +1057,7 @@ mod tests {
             sock,
             token: "t".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
+            finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
         };
         let (s, v) = handle_api(
             &ctx,
@@ -1093,6 +1130,60 @@ mod tests {
         );
     }
 
+    /// サーバーの tabs.json に会話の id があれば、発言と返事はエージェントの記録から全文を出す。選択肢への答えはアプリの記録から足す
+    #[test]
+    fn chat_uses_the_agent_transcript() {
+        let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tmp("transcript");
+        let (sock, _) = fake_server(&d, |r| match r["cmd"].as_str().unwrap() {
+            "get_answer" => {
+                json!({"ok": true, "tab": {"id": "k3x9q2ab"}, "state": "done", "seq": 9, "answer": "short"})
+            }
+            "list_inputs" => {
+                json!({"ok": true, "inputs": [{"time": 1797260401.0, "kind": "typed", "text": "cut at 200"}]})
+            }
+            _ => json!({"ok": true}),
+        });
+        std::fs::write(
+            d.join("tabs.json"),
+            json!({"tabs": [{"id": "k3x9q2ab", "agent": "claude", "session": "s-1"}]}).to_string(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(d.join("claude/projects/-x")).unwrap();
+        let lines = [
+            json!({"type": "user", "timestamp": "2026-12-14T15:00:01Z", "message": {"role": "user", "content": "the full prompt"}}),
+            json!({"type": "assistant", "timestamp": "2026-12-14T15:00:09Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "the full reply"}]}}),
+        ];
+        std::fs::write(
+            d.join("claude/projects/-x/s-1.jsonl"),
+            lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
+        )
+        .unwrap();
+        let ctx = Ctx {
+            sock,
+            token: "t".repeat(64),
+            chats: Arc::new(Chats::new(d.join("chats"))),
+            finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+        };
+        ctx.chats.append("k3x9q2ab", &json!({"time": 1797260405.0, "role": "user", "kind": "choose", "text": "Yes", "source": "app"}));
+        let (_, v) = handle_api(&ctx, &req("GET", "/api/chat?tab=k3x9q2ab", Value::Null));
+        let texts: Vec<&str> = v["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(texts, ["the full prompt", "Yes", "the full reply"]);
+        // 記録は書き換えない
+        assert_eq!(
+            std::fs::read_to_string(d.join("claude/projects/-x/s-1.jsonl"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+    }
+
     #[test]
     fn http_requires_the_token_for_api_but_not_for_the_page() {
         let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1102,6 +1193,7 @@ mod tests {
             sock,
             token: "a".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
+            finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
         });
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();

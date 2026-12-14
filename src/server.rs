@@ -1904,6 +1904,7 @@ mod webhook;
 use api::*;
 use groups::*;
 use input::*;
+pub(crate) use inputlog::mask_text;
 use persist::*;
 use screen::*;
 use ui::*;

@@ -213,6 +213,61 @@ pub(super) fn mask(s: &str) -> String {
     out.join(" ")
 }
 
+/// mask と同じ規則で伏せ、改行と空白はそのまま残す (会話の全文を Markdown のまま見せるため)。
+/// PEM の鍵は BEGIN から END の行まで伏せる
+pub(crate) fn mask_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(k) = rest.find("-----BEGIN") {
+        out.push_str(&mask_text(&rest[..k]));
+        out.push_str("***");
+        let tail = &rest[k..];
+        rest = match tail.find("-----END") {
+            Some(e) => {
+                let after = &tail[e + 8..];
+                // END の行の残り (" PRIVATE KEY-----") まで飛ばす
+                after.find('\n').map_or("", |n| &after[n..])
+            }
+            None => "",
+        };
+    }
+    let mut after_scheme = false;
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String, after: &mut bool| {
+        if word.is_empty() {
+            return;
+        }
+        out.push_str(&if *after {
+            "***".to_string()
+        } else {
+            mask_word(word)
+        });
+        let lw = word.to_ascii_lowercase();
+        *after = matches!(
+            lw.as_str(),
+            "bearer"
+                | "basic"
+                | "token"
+                | "authorization:"
+                | "password:"
+                | "passwd:"
+                | "token:"
+                | "secret:"
+        );
+        word.clear();
+    };
+    for c in rest.chars() {
+        if c.is_whitespace() {
+            flush(&mut word, &mut out, &mut after_scheme);
+            out.push(c);
+        } else {
+            word.push(c);
+        }
+    }
+    flush(&mut word, &mut out, &mut after_scheme);
+    out
+}
+
 fn mask_word(w: &str) -> String {
     if let Some(p) = w.find("://") {
         return mask_url(w, p);
