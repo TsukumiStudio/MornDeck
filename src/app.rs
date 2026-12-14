@@ -557,6 +557,28 @@ fn tab_arg(v: &Value) -> Result<String, Value> {
         .ok_or_else(|| err("invalid", "tab (the tab id) is required"))
 }
 
+/// アプリから開いたタブの owner
+pub(crate) const APP_OWNER: &str = "morndeck-app";
+
+/// 新しいタブのフォルダ。`~` を展開し、あるフォルダの絶対パスだけ
+fn open_cwd(raw: &str) -> Result<String, String> {
+    let raw = raw.trim();
+    let path = match raw.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            format!("{}{rest}", std::env::var("HOME").unwrap_or_default())
+        }
+        _ => raw.to_string(),
+    };
+    let p = Path::new(&path);
+    if !p.is_absolute() {
+        return Err("cwd must be an absolute path or start with ~/".into());
+    }
+    if !p.is_dir() {
+        return Err(format!("no such folder: {path}"));
+    }
+    Ok(path)
+}
+
 /// サーバーが保存しているタブの情報 (tabs.json、2 秒ごとに書かれる) から会話の id を読み、エージェントの記録を読む
 fn agent_transcript(ctx: &Ctx, tab: &str) -> Option<Vec<Value>> {
     let saved: Value = serde_json::from_str(
@@ -715,9 +737,120 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
                 &json!({"cmd": "press_keys", "tab": tab, "keys": "\u{1b}"}),
             ))
         }
-        (_, "/api/tabs" | "/api/chat" | "/api/send" | "/api/choose" | "/api/interrupt") => {
-            (405, err("invalid", "method not allowed"))
+        // 選択肢に自由記述で答える: 文字を打ってから Enter (agent-guide の「free text」と同じ手順)
+        ("POST", "/api/answer") => {
+            let v = match body_json(req) {
+                Ok(v) => v,
+                Err(e) => return (400, e),
+            };
+            let tab = match tab_arg(&v) {
+                Ok(t) => t,
+                Err(e) => return (400, e),
+            };
+            let text = v["text"].as_str().unwrap_or("").trim().to_string();
+            if text.is_empty() || text.contains(['\r', '\n', '\u{1b}']) {
+                return (400, err("invalid", "text must be one line"));
+            }
+            let t = now();
+            let typed = call(
+                sock,
+                &json!({"cmd": "press_keys", "tab": tab, "keys": text}),
+            );
+            if !matches!(&typed, Ok(v) if v["ok"] == true) {
+                return relay(typed);
+            }
+            let r = call(
+                sock,
+                &json!({"cmd": "press_keys", "tab": tab, "keys": "\r"}),
+            );
+            if matches!(&r, Ok(v) if v["ok"] == true) {
+                ctx.chats.append(
+                    &tab,
+                    &json!({"time": t, "role": "user", "kind": "choose", "text": text, "question": v["question"], "source": "app"}),
+                );
+            }
+            relay(r)
         }
+        ("GET", "/api/folders") => relay(call(sock, &json!({"cmd": "list_tabs"})).map(|v| {
+            let mut tabs: Vec<&Value> = v["tabs"].as_array().into_iter().flatten().collect();
+            tabs.sort_by_key(|t| std::cmp::Reverse(t["last_used"].as_u64().unwrap_or(0)));
+            let mut out: Vec<String> = Vec::new();
+            for c in tabs.iter().filter_map(|t| t["cwd"].as_str()) {
+                if !out.iter().any(|o| o == c) {
+                    out.push(c.to_string());
+                }
+            }
+            json!({"ok": true, "folders": out, "home": std::env::var("HOME").ok()})
+        })),
+        // 新しいタブ。アプリから開いたタブは owner を APP_OWNER にし、AutoYes は既定でオン
+        ("POST", "/api/open") => {
+            let v = match body_json(req) {
+                Ok(v) => v,
+                Err(e) => return (400, e),
+            };
+            let cwd = match open_cwd(v["cwd"].as_str().unwrap_or("")) {
+                Ok(c) => c,
+                Err(e) => return (400, err("invalid", &e)),
+            };
+            let mut open = json!({"cmd": "open_tab", "cwd": cwd, "owner": APP_OWNER, "wait": false,
+                "auto_yes": v["auto_yes"].as_bool().unwrap_or(true)});
+            match v["agent"].as_str().unwrap_or("claude") {
+                a @ ("claude" | "codex" | "copilot") => open["agent"] = json!(a),
+                "shell" => open["run"] = json!(""),
+                _ => {
+                    return (
+                        400,
+                        err("invalid", "agent is claude, codex, copilot or shell"),
+                    );
+                }
+            }
+            if let Some(n) = v["name"].as_str().map(str::trim).filter(|n| !n.is_empty()) {
+                open["name"] = json!(n);
+            }
+            relay(call(sock, &open))
+        }
+        // タブを閉じる。ほかの持ち主 (owner) のタブは、画面で名前を打って確かめたときだけ (confirm に名前か id)
+        ("POST", "/api/close") => {
+            let v = match body_json(req) {
+                Ok(v) => v,
+                Err(e) => return (400, e),
+            };
+            let tab = match tab_arg(&v) {
+                Ok(t) => t,
+                Err(e) => return (400, e),
+            };
+            let tabs = match call(sock, &json!({"cmd": "list_tabs"})) {
+                Ok(l) => l,
+                Err(e) => return (503, err("server_down", &e)),
+            };
+            let Some(t) = tabs["tabs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|t| t["id"] == tab.as_str())
+            else {
+                return (404, err("no_such_tab", "no such tab"));
+            };
+            let foreign = t["owner"].as_str().is_some_and(|o| o != APP_OWNER);
+            let confirmed = v["confirm"]
+                .as_str()
+                .is_some_and(|c| c == tab || Some(c) == t["name"].as_str());
+            if foreign && !confirmed {
+                return (
+                    409,
+                    err(
+                        "confirm",
+                        "this tab belongs to another owner; confirm with its name",
+                    ),
+                );
+            }
+            relay(call(sock, &json!({"cmd": "close_tab", "tab": tab})))
+        }
+        (
+            _,
+            "/api/tabs" | "/api/chat" | "/api/send" | "/api/choose" | "/api/interrupt"
+            | "/api/answer" | "/api/folders" | "/api/open" | "/api/close",
+        ) => (405, err("invalid", "method not allowed")),
         _ => (404, err("not_found", "no such endpoint")),
     }
 }
@@ -1128,6 +1261,178 @@ mod tests {
             handle_api(&ctx, &req("GET", "/api/nope", Value::Null)).0,
             404
         );
+    }
+
+    /// タブを開く・閉じる・自由記述で答える。ほかの持ち主のタブは名前で確かめないと閉じない
+    #[test]
+    fn open_close_and_free_text() {
+        let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tmp("open");
+        let (sock, seen) = fake_server(&d, |r| match r["cmd"].as_str().unwrap() {
+            "list_tabs" => json!({"ok": true, "tabs": [
+                {"id": "mine0001", "name": "a", "owner": APP_OWNER, "cwd": "/x", "last_used": 5},
+                {"id": "bot00001", "name": "bot-work", "owner": "otherbot", "cwd": "/y", "last_used": 9},
+                {"id": "user0001", "name": "u", "owner": null, "cwd": "/x", "last_used": 1}]}),
+            _ => json!({"ok": true}),
+        });
+        let ctx = Ctx {
+            sock,
+            token: "t".repeat(64),
+            chats: Arc::new(Chats::new(d.join("chats"))),
+            finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+        };
+        let last = || seen.lock().unwrap().last().unwrap().clone();
+        let dir = d.to_string_lossy().into_owned();
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req("POST", "/api/open", json!({"cwd": dir, "agent": "codex"}))
+            )
+            .0,
+            200
+        );
+        let o = last();
+        assert_eq!(
+            (
+                o["cmd"].as_str(),
+                o["agent"].as_str(),
+                o["owner"].as_str(),
+                o["auto_yes"].as_bool()
+            ),
+            (Some("open_tab"), Some("codex"), Some(APP_OWNER), Some(true))
+        );
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req(
+                    "POST",
+                    "/api/open",
+                    json!({"cwd": dir, "agent": "shell", "auto_yes": false, "name": " w "})
+                )
+            )
+            .0,
+            200
+        );
+        let o = last();
+        assert_eq!(
+            (
+                o["run"].as_str(),
+                o["auto_yes"].as_bool(),
+                o["name"].as_str(),
+                o.get("agent")
+            ),
+            (Some(""), Some(false), Some("w"), None)
+        );
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req("POST", "/api/open", json!({"cwd": "relative/dir"}))
+            )
+            .0,
+            400
+        );
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req(
+                    "POST",
+                    "/api/open",
+                    json!({"cwd": format!("{dir}/missing")})
+                )
+            )
+            .0,
+            400
+        );
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req("POST", "/api/open", json!({"cwd": dir, "agent": "vim"}))
+            )
+            .0,
+            400
+        );
+        // 閉じる: アプリと持ち主の無いタブはそのまま、ほかの bot のタブは名前で確かめたときだけ
+        let n = seen.lock().unwrap().len();
+        assert_eq!(
+            handle_api(&ctx, &req("POST", "/api/close", json!({"tab": "bot00001"}))).0,
+            409
+        );
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req(
+                    "POST",
+                    "/api/close",
+                    json!({"tab": "bot00001", "confirm": "wrong"})
+                )
+            )
+            .0,
+            409
+        );
+        assert!(
+            seen.lock().unwrap()[n..]
+                .iter()
+                .all(|r| r["cmd"] != "close_tab")
+        );
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req(
+                    "POST",
+                    "/api/close",
+                    json!({"tab": "bot00001", "confirm": "bot-work"})
+                )
+            )
+            .0,
+            200
+        );
+        assert_eq!(last()["cmd"], "close_tab");
+        assert_eq!(
+            handle_api(&ctx, &req("POST", "/api/close", json!({"tab": "user0001"}))).0,
+            200
+        );
+        assert_eq!(
+            handle_api(&ctx, &req("POST", "/api/close", json!({"tab": "mine0001"}))).0,
+            200
+        );
+        assert_eq!(
+            handle_api(&ctx, &req("POST", "/api/close", json!({"tab": "gone0001"}))).0,
+            404
+        );
+        // 自由記述: 文字、Enter の順に送り、選んだ答えとして残す
+        let n = seen.lock().unwrap().len();
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req(
+                    "POST",
+                    "/api/answer",
+                    json!({"tab": "user0001", "text": "赤にして", "question": "色は？"})
+                )
+            )
+            .0,
+            200
+        );
+        let keys: Vec<Value> = seen.lock().unwrap()[n..]
+            .iter()
+            .map(|r| r["keys"].clone())
+            .collect();
+        assert_eq!(keys, [json!("赤にして"), json!("\r")]);
+        assert_eq!(ctx.chats.read("user0001")[0]["text"], "赤にして");
+        assert_eq!(
+            handle_api(
+                &ctx,
+                &req(
+                    "POST",
+                    "/api/answer",
+                    json!({"tab": "user0001", "text": "a\nb"})
+                )
+            )
+            .0,
+            400
+        );
+        let (_, f) = handle_api(&ctx, &req("GET", "/api/folders", Value::Null));
+        assert_eq!(f["folders"], json!(["/y", "/x"]));
     }
 
     /// サーバーの tabs.json に会話の id があれば、発言と返事はエージェントの記録から全文を出す。選択肢への答えはアプリの記録から足す

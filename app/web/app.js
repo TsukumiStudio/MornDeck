@@ -50,6 +50,22 @@ const STRINGS = {
     badToken: "The token was not accepted.",
     badTokenAgain: "The token was not accepted. Paste it again.",
     unreachable: "Cannot reach MornDeckApp.",
+    newTab: "New tab",
+    folder: "Folder",
+    agent: "Agent",
+    shell: "Shell",
+    nameOptional: "Name (optional)",
+    autoYes: "Answer Yes to permission prompts (AutoYes)",
+    autoYesHint: "Also says Yes to deleting files and pushing. Turn it off for tabs you do not trust with that.",
+    cancel: "Cancel",
+    open: "Open",
+    closeTab: "Close tab",
+    closeTitle: "Close {name}?",
+    closeBody: "The agent in this tab stops. This cannot be undone.",
+    closeForeign: "This tab belongs to {owner}. Another bot may be using it.",
+    closeConfirm: "Type {name} to confirm",
+    otherAnswer: "Or type an answer",
+    answer: "Answer",
   },
   ja: {
     tabs: "タブ",
@@ -95,6 +111,22 @@ const STRINGS = {
     badToken: "トークンが違います。",
     badTokenAgain: "トークンが違います。貼り付け直してください。",
     unreachable: "MornDeckApp につながりません。",
+    newTab: "新しいタブ",
+    folder: "フォルダ",
+    agent: "エージェント",
+    shell: "シェル",
+    nameOptional: "名前 (省略可)",
+    autoYes: "許可の確認に Yes と答える (AutoYes)",
+    autoYesHint: "ファイルの削除や push の確認にも Yes と答えます。任せられないタブではオフにしてください。",
+    cancel: "やめる",
+    open: "開く",
+    closeTab: "タブを閉じる",
+    closeTitle: "{name} を閉じますか？",
+    closeBody: "このタブのエージェントは止まります。元に戻せません。",
+    closeForeign: "このタブは {owner} のものです。ほかの bot が使っているかもしれません。",
+    closeConfirm: "確かめるため {name} と入力してください",
+    otherAnswer: "または答えを入力",
+    answer: "答える",
   },
 };
 function tr(key, vars) {
@@ -466,6 +498,32 @@ function askCard() {
     list.append(b);
   }
   card.append(list);
+  // 選択肢に無い答えを打つ (claude の「Type something」など)
+  const form = document.createElement("form");
+  form.className = "ask-free";
+  const input = document.createElement("input");
+  input.placeholder = tr("otherAnswer");
+  input.setAttribute("aria-label", tr("otherAnswer"));
+  input.enterKeyHint = "send";
+  const go = document.createElement("button");
+  go.type = "submit";
+  go.className = "secondary";
+  go.textContent = tr("answer");
+  form.append(input, go);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    for (const b of card.querySelectorAll("button, input")) b.disabled = true;
+    try {
+      const v = await api("api/answer", { tab: current, text, question: title });
+      if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
+      await loadChat(true);
+    } catch (err) {
+      onError(err);
+    }
+  });
+  card.append(form);
   return card;
 }
 
@@ -675,6 +733,96 @@ $("composer").addEventListener("submit", async (e) => {
     sending = false;
     updateComposer();
     if (finePointer.matches) $("input").focus();
+  }
+});
+
+// ---------- タブを開く・閉じる ----------
+
+for (const b of document.querySelectorAll("dialog [data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+
+$("new-tab").addEventListener("click", async () => {
+  $("open-error").hidden = true;
+  $("open-name").value = "";
+  $("open-autoyes").checked = true;
+  $("open-dialog").showModal();
+  try {
+    const v = await api("api/folders");
+    const list = $("folders");
+    list.textContent = "";
+    for (const f of v.folders || []) {
+      const o = document.createElement("option");
+      o.value = f;
+      list.append(o);
+    }
+    const cwd = $("open-cwd");
+    if (!cwd.value) cwd.value = v.folders?.[0] || v.home || "";
+    // 長いパスは末尾 (フォルダ名) が見えるように
+    cwd.scrollLeft = cwd.scrollWidth;
+  } catch (e) {
+    onError(e);
+  }
+});
+
+$("open-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {
+    cwd: $("open-cwd").value,
+    agent: new FormData($("open-form")).get("agent"),
+    name: $("open-name").value,
+    auto_yes: $("open-autoyes").checked,
+  };
+  try {
+    const v = await api("api/open", body);
+    if (!v.ok) {
+      $("open-error").textContent = v.error?.message || "";
+      $("open-error").hidden = false;
+      return;
+    }
+    $("open-dialog").close();
+    await loadTabs();
+    if (v.tab?.id) openTab(v.tab.id, true);
+  } catch (err) {
+    onError(err);
+  }
+});
+
+// ほかの持ち主 (bot) のタブは、名前を打たないと閉じられない
+let closing = null;
+$("close-tab").addEventListener("click", () => {
+  const tab = tabs.find((x) => x.id === current);
+  if (!tab) return;
+  closing = tab;
+  const name = tabTitle(tab);
+  const foreign = tab.owner && tab.owner !== "morndeck-app";
+  $("close-title").textContent = tr("closeTitle", { name });
+  $("close-body").textContent = foreign ? tr("closeForeign", { owner: tab.owner }) + (LANG === "ja" ? "" : " ") + tr("closeBody") : tr("closeBody");
+  $("close-confirm-row").hidden = !foreign;
+  $("close-confirm-label").textContent = tr("closeConfirm", { name });
+  $("close-confirm").value = "";
+  $("close-confirm").required = !!foreign;
+  $("close-error").hidden = true;
+  $("close-dialog").showModal();
+});
+
+$("close-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!closing) return;
+  try {
+    const v = await api("api/close", { tab: closing.id, confirm: $("close-confirm").value.trim() });
+    if (!v.ok) {
+      $("close-error").textContent = v.error?.code === "confirm" ? tr("closeConfirm", { name: tabTitle(closing) }) : v.error?.message || "";
+      $("close-error").hidden = false;
+      return;
+    }
+    $("close-dialog").close();
+    closing = null;
+    const url = new URL(location.href);
+    url.searchParams.delete("tab");
+    history.replaceState(null, "", url);
+    closeChat();
+    await loadTabs();
+  } catch (err) {
+    onError(err);
   }
 });
 

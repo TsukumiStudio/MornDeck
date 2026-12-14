@@ -31,6 +31,9 @@
     <header class="list-head">
       <h1 data-i18n="tabs">Tabs</h1>
       <span id="conn" class="conn" role="status"></span>
+      <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
     </header>
     <ul id="tabs" class="tabs"></ul>
   </aside>
@@ -49,6 +52,9 @@
           <p id="chat-sub"></p>
         </div>
         <span id="chat-state" class="state"></span>
+        <button id="close-tab" class="icon-btn" type="button" data-i18n-label="closeTab">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>
+        </button>
       </header>
       <div id="messages" class="messages" aria-live="polite"></div>
       <form id="composer" class="composer">
@@ -60,5 +66,44 @@
     </section>
   </main>
 </div>
+<dialog id="open-dialog" class="sheet">
+  <form id="open-form" method="dialog">
+    <h2 data-i18n="newTab"></h2>
+    <label for="open-cwd" data-i18n="folder"></label>
+    <input id="open-cwd" list="folders" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <datalist id="folders"></datalist>
+    <fieldset class="segmented">
+      <legend data-i18n="agent"></legend>
+      <label><input type="radio" name="agent" value="claude" checked><span>claude</span></label>
+      <label><input type="radio" name="agent" value="codex"><span>codex</span></label>
+      <label><input type="radio" name="agent" value="copilot"><span>copilot</span></label>
+      <label><input type="radio" name="agent" value="shell"><span data-i18n="shell"></span></label>
+    </fieldset>
+    <label for="open-name" data-i18n="nameOptional"></label>
+    <input id="open-name" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32">
+    <label class="check"><input id="open-autoyes" type="checkbox" checked><span data-i18n="autoYes"></span></label>
+    <p class="hint" data-i18n="autoYesHint"></p>
+    <p id="open-error" class="form-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="secondary" data-close data-i18n="cancel"></button>
+      <button type="submit" class="primary" data-i18n="open"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="close-dialog" class="sheet">
+  <form id="close-form" method="dialog">
+    <h2 id="close-title"></h2>
+    <p id="close-body"></p>
+    <div id="close-confirm-row" hidden>
+      <label for="close-confirm" id="close-confirm-label"></label>
+      <input id="close-confirm" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <p id="close-error" class="form-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="secondary" data-close data-i18n="cancel"></button>
+      <button type="submit" class="danger" data-i18n="closeTab"></button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>
