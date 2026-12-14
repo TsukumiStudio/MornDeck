@@ -705,7 +705,7 @@ fn stream_events(sock: &str, w: &mut TcpStream) -> std::io::Result<()> {
     write!(
         w,
         "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson; charset=utf-8\r\nCache-Control: no-store\r\n\
-         X-Content-Type-Options: nosniff\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n"
+         X-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
     )?;
     w.write_all(b"{\"event\":\"hello\"}\n")?;
     w.flush()?;
