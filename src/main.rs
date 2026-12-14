@@ -1,3 +1,4 @@
+mod app;
 mod hooks;
 mod mcp;
 #[cfg(target_os = "macos")]
@@ -129,6 +130,7 @@ fn main() {
             Ok(())
         }
         Some("tabs") => tabs(&sock),
+        Some("app") => app::main(&sock, &args[1..]),
         Some("send") => {
             // --force は、作業中・質問で止まっているタブ・自分のタブにも送る
             let force = args.get(1).is_some_and(|a| a == "--force");
@@ -232,6 +234,7 @@ usage: mdeck [command]
   hooks settings      use settings.json for the claude hooks instead of the plugin
   mcp install   register the MCP server with claude, codex and copilot (mcp uninstall removes it)
   guide         print the guide for AI agents that control mdeck
+  app           serve the chat app for browsers and phones (tabs as chats; see mdeck app --help)
   kill          stop the server and every tab
   restart       restart the server on the installed version (tabs resume their agents).
                 If the server or the codex daemon was left in an ended login session (macOS, after logging in again), this moves them to the current one
