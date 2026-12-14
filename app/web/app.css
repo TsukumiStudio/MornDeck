@@ -167,7 +167,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tab-time { font-size: 0.75rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tab-time { justify-self: end; font-size: 0.75rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .tab-preview {
   min-width: 0;
   font-size: 0.85rem;
