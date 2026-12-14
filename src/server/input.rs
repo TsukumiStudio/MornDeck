@@ -774,6 +774,21 @@ pub(super) fn flush(s: &Shared, fwd: &mut Vec<u8>) {
     let a = st.active;
     if let Some(t) = st.tabs.get_mut(a) {
         let _ = t.writer.write_all(fwd);
+        let hidden = super::inputlog::no_echo(t);
+        let lines = t.line.feed(fwd, hidden);
+        for (text, hidden) in lines {
+            super::inputlog::record(
+                &st,
+                a,
+                "typed",
+                hidden,
+                json!({"text": super::inputlog::summary(&text)}),
+            );
+        }
+        let Some(t) = st.tabs.get_mut(a) else {
+            fwd.clear();
+            return;
+        };
         t.last_used = now_secs();
         t.typed = Some(std::time::Instant::now());
         let changed = t.term.selection.take().is_some() || t.term.grid().display_offset() != 0;

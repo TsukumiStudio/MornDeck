@@ -115,6 +115,8 @@ struct Tab {
     osc_cwd: Option<String>,
     /// 出力の切れ目で途切れた OSC 7 の頭 (次の出力とつなげて読む)
     osc_tail: Vec<u8>,
+    /// 画面から打っている途中の 1 行 (入力の記録用。Enter で確定する)
+    line: inputlog::LineBuf,
     /// フックではなく画面の確認 (screen_waits) で waiting にした
     screen_wait: bool,
     /// ログイン切れ (auth_required) をもう知らせた。次に回答が届く (done) まで、同じタブで何度も知らせない
@@ -1361,6 +1363,7 @@ pub fn run(sock: &str) -> std::io::Result<()> {
     start_reaper(sock);
     // hook.log はフックのシェルも直に足すので、起動時にも大きさを見る
     rotate_log(&std::path::Path::new(sock).with_file_name("hook.log"));
+    inputlog::prune(sock, now_secs() as i64);
     #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
@@ -1570,6 +1573,7 @@ fn new_tab(
         auto_ok: None,
         osc_cwd: None,
         osc_tail: Vec::new(),
+        line: Default::default(),
         screen_wait: false,
         auth_alerted: false,
         auth_lines: 0,
@@ -1889,6 +1893,7 @@ fn relayout(s: &Shared, st: &mut State) {
 mod api;
 mod groups;
 mod input;
+mod inputlog;
 mod persist;
 mod screen;
 #[cfg(test)]

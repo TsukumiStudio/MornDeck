@@ -5731,3 +5731,163 @@ fn auto_yes_notifications_are_not_sent_to_webhooks() {
     let got = next().expect("自動 Yes のタブの auth_required が届かない");
     assert!(got.contains("\"auth_required\""), "{got}");
 }
+
+/// 入力の記録: 画面からの手入力 (Enter で 1 件)・send・press_keys を logs/inputs-<日付>.jsonl に残し、list_inputs で読む。
+/// 秘密っぽい値は伏せ、端末が入力を表示しない間 (stty -echo) の手入力は中身を残さない
+#[cfg(unix)]
+#[test]
+fn inputs_are_logged_and_listed() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("inputs", &["work"]);
+    let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
+    api(json!({"cmd": "update_tab", "tab": "work", "owner": "botI"}));
+    api(json!({"cmd": "send", "tab": "work", "text": "echo one --token=abc123", "wait": false}));
+    api(json!({"cmd": "press_keys", "tab": "work", "keys": "\u{1b}"}));
+    super::input::flush(&s, &mut b"echo tx\x7fwo https://ex.com/p?key=1\r".to_vec());
+    // 打ちかけの行は記録しない
+    super::input::flush(&s, &mut b"echo half".to_vec());
+    super::input::flush(&s, &mut b"\x15".to_vec());
+    // 表示しない入力 (cat が stty -echo の端末で読む)
+    api(json!({"cmd": "send", "tab": "work", "text": "stty -echo; cat", "wait": false}));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !super::inputlog::no_echo(&super::lock(&s).tabs[0])
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        super::inputlog::no_echo(&super::lock(&s).tabs[0]),
+        "stty -echo が効かない"
+    );
+    super::input::flush(&s, &mut b"hunter2\r".to_vec());
+    let v = api(json!({"cmd": "list_inputs", "owner": "botI"}));
+    let got: Vec<(String, String)> = v["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            assert_eq!(e["name"], "work");
+            let text = if e["hidden"] == true {
+                "(hidden)".to_string()
+            } else {
+                e["text"].as_str().unwrap().to_string()
+            };
+            (e["kind"].as_str().unwrap().to_string(), text)
+        })
+        .collect();
+    let want = [
+        ("send", "echo one --token=***"),
+        ("press_keys", "Esc"),
+        ("typed", "echo two https://ex.com/p?***"),
+        ("send", "stty -echo; cat"),
+        ("typed", "(hidden)"),
+    ];
+    assert_eq!(
+        got,
+        want.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(v["more"], false);
+    // 日本時間の日付のファイルに、本人だけ読める権限で書く
+    let files: Vec<_> = std::fs::read_dir(dir.join("logs"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(files.len(), 1);
+    let name = files[0].file_name().to_string_lossy().into_owned();
+    assert!(
+        name.starts_with("inputs-20") && name.ends_with(".jsonl"),
+        "{name}"
+    );
+    let body = std::fs::read_to_string(files[0].path()).unwrap();
+    assert!(
+        !body.contains("abc123") && !body.contains("hunter2") && !body.contains("key=1"),
+        "{body}"
+    );
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(files[0].metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    // 件数の上限・since・ほかの owner
+    let first = api(json!({"cmd": "list_inputs", "limit": 2}));
+    assert_eq!(first["inputs"].as_array().unwrap().len(), 2);
+    assert_eq!(first["more"], true);
+    let next = api(json!({"cmd": "list_inputs", "since": first["inputs"][1]["time"]}));
+    assert_eq!(next["inputs"][0]["kind"], "typed");
+    assert_eq!(next["inputs"].as_array().unwrap().len(), 3, "{next}");
+    assert!(
+        api(json!({"cmd": "list_inputs", "owner": "other"}))["inputs"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        api(json!({"cmd": "list_inputs", "tab": "work"}))["inputs"]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    close_group_tabs(&s, &dir);
+}
+
+/// 残すのは 7 日分 (日本時間の日付で今日を含む)。古い日のファイルは消し、1 日のファイルが上限を超えたらその日はもう書かない
+#[cfg(unix)]
+#[test]
+fn old_input_logs_are_removed_and_size_is_capped() {
+    let dir = std::env::temp_dir().join(format!("mdeck-inputs-prune-{}", std::process::id()));
+    let logs = dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let sock = dir.join("t.sock").to_string_lossy().into_owned();
+    // 2026-12-15 12:00 (日本時間)
+    let now = 1_797_303_600;
+    for d in ["2026-12-08", "2026-12-09", "2026-12-15"] {
+        std::fs::write(logs.join(format!("inputs-{d}.jsonl")), "").unwrap();
+    }
+    std::fs::write(logs.join("other.txt"), "").unwrap();
+    super::inputlog::prune(&sock, now);
+    let mut names: Vec<String> = std::fs::read_dir(&logs)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "inputs-2026-12-09.jsonl",
+            "inputs-2026-12-15.jsonl",
+            "other.txt"
+        ]
+    );
+    // 上限に近いファイルには足さない
+    let today = logs.join("inputs-2026-12-15.jsonl");
+    std::fs::write(&today, vec![b'x'; super::inputlog::MAX_BYTES as usize - 10]).unwrap();
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, tabdir) = group_tabs("inputs-cap", &["a"]);
+    {
+        let mut st = super::lock(&s);
+        st.sock = sock.clone();
+        super::inputlog::record_at(&st, 0, "send", false, json!({"text": "hello"}), now * 1000);
+        assert_eq!(
+            std::fs::metadata(&today).unwrap().len(),
+            super::inputlog::MAX_BYTES - 10
+        );
+        super::inputlog::record_at(
+            &st,
+            0,
+            "send",
+            false,
+            json!({"text": "hello"}),
+            (now + 86_400) * 1000,
+        );
+    }
+    let next = std::fs::read_to_string(logs.join("inputs-2026-12-16.jsonl")).unwrap();
+    assert!(
+        next.contains("\"at\":\"2026-12-16T12:00:00+09:00\""),
+        "{next}"
+    );
+    close_group_tabs(&s, &tabdir);
+    let _ = std::fs::remove_dir_all(&dir);
+}

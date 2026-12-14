@@ -263,6 +263,10 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                       "silent_tabs": silent_tabs, "claude_policy": policy, "session_lost": session_lost, "stale_codex": stale_codex, "env": env}),
             )
         }
+        "list_inputs" => {
+            let sock = lock(s).sock.clone();
+            inputlog::list(&sock, req)
+        }
         "list_tabs" => {
             let st = lock(s);
             let tabs: Vec<Value> = (0..st.tabs.len())
@@ -456,7 +460,16 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     let extra = t.requests.len().saturating_sub(100);
                     t.requests.drain(..extra);
                 }
-                (t.id, t.answer_seq + 1)
+                let r = (t.id, t.answer_seq + 1);
+                let hidden = inputlog::no_echo(t);
+                inputlog::record(
+                    &st,
+                    i,
+                    "send",
+                    hidden,
+                    json!({"text": inputlog::summary(text)}),
+                );
+                r
             };
             // 本文と同じ書き込みで送ると TUI がペーストの一部として扱い送信しない
             std::thread::sleep(Duration::from_millis(150));
@@ -491,6 +504,14 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 .writer
                 .write_all(keys.as_bytes())
                 .map_err(|e| format!("failed: {e}"))?;
+            let hidden = inputlog::no_echo(&st.tabs[i]);
+            inputlog::record(
+                &st,
+                i,
+                "press_keys",
+                hidden,
+                json!({"text": inputlog::keys_summary(keys)}),
+            );
             Ok(json!({"ok": true, "tab": st.tab_json(i)}))
         }
         // 提示中の選択肢を番号で選ぶ。既定は次に止まるまで待つ
@@ -516,6 +537,13 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 };
                 let before = plain(&t.term);
                 press_choice(t, &options, target).map_err(|e| format!("failed: {e}"))?;
+                let logged = json!({
+                    "question": inputlog::question_text(&t.question),
+                    "choice": options[target]["label"].as_str().map(inputlog::summary),
+                });
+                let hidden = inputlog::no_echo(t);
+                inputlog::record(&st, i, "choose", hidden, logged);
+                let t = &mut st.tabs[i];
                 let (id, codex) = (
                     t.id,
                     options[target]["numbered"] == true && cached_fg_agent(t) == Some("codex"),
@@ -1194,6 +1222,10 @@ pub(super) fn set_state(s: &Shared, st: &mut State, id: u32, state: Option<&'sta
         return;
     };
     let changed = st.tabs[i].state != state;
+    // メニューに打った数字などを次の手入力の行に混ぜない (選択肢が出たときと閉じたときに打ちかけの行を捨てる)
+    if changed && (state == Some("waiting") || st.tabs[i].state == Some("waiting")) {
+        st.tabs[i].line.clear();
+    }
     st.tabs[i].state = state;
     if matches!(state, Some("done" | "idle")) {
         st.tabs[i].auth_alerted = false;
