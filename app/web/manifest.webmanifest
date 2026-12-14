@@ -1,6 +1,6 @@
 {
-  "name": "MornDeck",
-  "short_name": "MornDeck",
+  "name": "MornDeckApp",
+  "short_name": "MornDeckApp",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

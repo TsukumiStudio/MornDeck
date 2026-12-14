@@ -3,23 +3,107 @@
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "morndeck.token";
-const STATE_LABEL = {
-  starting: "Starting",
-  blocked: "Needs you",
-  idle: "Idle",
-  working: "Working",
-  waiting: "Needs you",
-  done: "Done",
-  auth_required: "Login expired",
+// 画面の言葉。端末の言語が日本語なら日本語、ほかは英語
+const LANG = (navigator.languages?.[0] || navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en";
+const STRINGS = {
+  en: {
+    tabs: "Tabs",
+    select: "Select a tab to chat with its agent.",
+    token: "Access token",
+    tokenHint: "Run mdeck app pair <url> on the Mac and open the link here, or paste the token from ~/.mdeck/app/token.",
+    connect: "Connect",
+    back: "Back to tabs",
+    message: "Message",
+    send: "Send",
+    unread: "Unread",
+    "state.starting": "Starting",
+    "state.blocked": "Needs you",
+    "state.idle": "Idle",
+    "state.working": "Working",
+    "state.waiting": "Needs you",
+    "state.done": "Done",
+    "state.auth_required": "Login expired",
+    "state.shell": "Shell",
+    "cannot.working": "Working…",
+    "cannot.waiting": "Choose an option above",
+    "cannot.starting": "Starting…",
+    "cannot.auth_required": "Log in again in the terminal",
+    previewWorking: "Working…",
+    previewWaiting: "Waiting for your choice",
+    you: "You: {text}",
+    noTabs: "No tabs yet.",
+    today: "Today",
+    noMessages: "No messages yet.",
+    viaTerminal: " · terminal",
+    viaApi: " · API",
+    authNotice: "The agent must log in again. Run /login (claude) or codex login in the terminal.",
+    startupPrompt: "Startup prompt",
+    needsAnswer: "Needs your answer",
+    allowTool: "Allow {tool}?",
+    working: "Working",
+    stop: "Stop",
+    stopTitle: "Press Esc in the tab",
+    cannotLoad: "Cannot load the chat.",
+    cannotChoose: "Could not choose.",
+    cannotSend: "Could not send.",
+    reconnecting: "Reconnecting…",
+    badToken: "The token was not accepted.",
+    badTokenAgain: "The token was not accepted. Paste it again.",
+    unreachable: "Cannot reach MornDeckApp.",
+  },
+  ja: {
+    tabs: "タブ",
+    select: "話す相手のタブを選んでください。",
+    token: "アクセストークン",
+    tokenHint: "Mac で mdeck app pair <URL> を実行してリンクをここで開くか、~/.mdeck/app/token のトークンを貼り付けてください。",
+    connect: "つなぐ",
+    back: "タブの一覧へ戻る",
+    message: "メッセージ",
+    send: "送る",
+    unread: "未読",
+    "state.starting": "起動中",
+    "state.blocked": "確認待ち",
+    "state.idle": "待機",
+    "state.working": "作業中",
+    "state.waiting": "確認待ち",
+    "state.done": "完了",
+    "state.auth_required": "ログイン切れ",
+    "state.shell": "シェル",
+    "cannot.working": "作業中…",
+    "cannot.waiting": "上の選択肢から選んでください",
+    "cannot.starting": "起動中…",
+    "cannot.auth_required": "端末でログインし直してください",
+    previewWorking: "作業中…",
+    previewWaiting: "選択を待っています",
+    you: "あなた: {text}",
+    noTabs: "タブがありません。",
+    today: "今日",
+    noMessages: "まだ会話がありません。",
+    viaTerminal: " · 端末",
+    viaApi: " · API",
+    authNotice: "エージェントのログインが切れています。端末で /login (claude) か codex login を実行してください。",
+    startupPrompt: "起動時の確認",
+    needsAnswer: "回答が必要です",
+    allowTool: "{tool} を許可しますか？",
+    working: "作業中",
+    stop: "止める",
+    stopTitle: "タブで Esc を押します",
+    cannotLoad: "会話を読み込めません。",
+    cannotChoose: "選べませんでした。",
+    cannotSend: "送れませんでした。",
+    reconnecting: "つなぎ直しています…",
+    badToken: "トークンが違います。",
+    badTokenAgain: "トークンが違います。貼り付け直してください。",
+    unreachable: "MornDeckApp につながりません。",
+  },
 };
-// 送れない状態と、そのときに入力欄へ出す理由
-const CANNOT_SEND = {
-  working: "Working…",
-  waiting: "Choose an option above",
-  blocked: "Choose an option above",
-  starting: "Starting…",
-  auth_required: "Log in again in the terminal",
-};
+function tr(key, vars) {
+  let s = STRINGS[LANG][key] ?? STRINGS.en[key] ?? key;
+  for (const [k, v] of Object.entries(vars || {})) s = s.replace(`{${k}}`, v);
+  return s;
+}
+// 送れない状態 (入力欄に理由を出す)
+const CANNOT_SEND = { working: "cannot.working", waiting: "cannot.waiting", blocked: "cannot.waiting", starting: "cannot.starting", auth_required: "cannot.auth_required" };
 
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let tabs = [];
@@ -48,7 +132,7 @@ function onError(e) {
   if (e instanceof AuthError) {
     localStorage.removeItem(TOKEN_KEY);
     token = "";
-    showSignin("The token was not accepted. Paste it again.");
+    showSignin(tr("badTokenAgain"));
     return;
   }
   setConn(false);
@@ -74,8 +158,8 @@ $("signin-form").addEventListener("submit", async (e) => {
     $("token").value = "";
     start();
   } catch (err) {
-    if (err instanceof AuthError) showSignin("The token was not accepted.");
-    else showSignin("Cannot reach mdeck app.");
+    if (err instanceof AuthError) showSignin(tr("badToken"));
+    else showSignin(tr("unreachable"));
   }
 });
 
@@ -103,7 +187,7 @@ function avatar(t) {
 function stateChip(state) {
   const el = document.createElement("span");
   el.className = `state ${state || "none"}`;
-  el.textContent = STATE_LABEL[state] || "Shell";
+  el.textContent = tr(STRINGS.en[`state.${state}`] ? `state.${state}` : "state.shell");
   return el;
 }
 
@@ -118,13 +202,13 @@ function shortTime(sec) {
 }
 
 function previewOf(t) {
-  if (t.state === "working") return "Working…";
-  if (t.state === "waiting" || t.state === "blocked") return "Waiting for your choice";
+  if (t.state === "working") return tr("previewWorking");
+  if (t.state === "waiting" || t.state === "blocked") return tr("previewWaiting");
   const m = t.last;
   if (!m) return folderOf(t);
   // 一覧では Markdown の記号を外す
   const text = String(m.text ?? "").replace(/```[^\n]*|[*`]|^#+\s*/gm, "").replace(/\s+/g, " ").trim();
-  return m.role === "user" ? `You: ${text}` : text;
+  return m.role === "user" ? tr("you", { text }) : text;
 }
 
 function folderOf(t) {
@@ -156,7 +240,7 @@ function renderTabs() {
     if (t.unread && t.id !== current) {
       const dot = document.createElement("span");
       dot.className = "unread";
-      dot.setAttribute("aria-label", "Unread");
+      dot.setAttribute("aria-label", tr("unread"));
       meta.append(dot);
     }
     b.append(avatar(t), name, time, preview, meta);
@@ -167,7 +251,7 @@ function renderTabs() {
   if (!tabs.length) {
     const li = document.createElement("li");
     li.className = "notice";
-    li.textContent = "No tabs. Open one in mdeck.";
+    li.textContent = tr("noTabs");
     ul.append(li);
   }
 }
@@ -249,7 +333,7 @@ async function loadChat(scroll) {
       closeChat();
       return;
     }
-    renderNotice(v.error?.message || "Cannot load the chat.", true);
+    renderNotice(v.error?.message || tr("cannotLoad"), true);
     return;
   }
   const box = $("messages");
@@ -283,7 +367,7 @@ function renderMessages() {
     if (day !== lastDay) {
       const el = document.createElement("div");
       el.className = "day";
-      el.textContent = day === new Date().toDateString() ? "Today" : dayFmt.format(d);
+      el.textContent = day === new Date().toDateString() ? tr("today") : dayFmt.format(d);
       box.append(el);
       lastDay = day;
       prev = null;
@@ -310,13 +394,13 @@ function renderMessages() {
     }
     const meta = document.createElement("div");
     meta.className = "meta";
-    const via = m.source === "terminal" ? " · terminal" : m.source === "api" ? " · API" : "";
+    const via = m.source === "terminal" ? tr("viaTerminal") : m.source === "api" ? tr("viaApi") : "";
     meta.textContent = timeFmt.format(d) + (m.role === "user" ? via : "");
     row.append(bubble, meta);
     box.append(row);
     prev = m;
   }
-  if (!chat.messages.length) renderNotice("No messages yet.");
+  if (!chat.messages.length) renderNotice(tr("noMessages"));
   const state = chat.state;
   const agentRow = (el) => {
     const row = document.createElement("div");
@@ -326,7 +410,7 @@ function renderMessages() {
   };
   if ((state === "waiting" || state === "blocked") && chat.options?.length) agentRow(askCard());
   else if (state === "working") agentRow(typing());
-  else if (state === "auth_required") renderNotice("The agent must log in again. Run /login (claude) or codex login in the terminal.", true);
+  else if (state === "auth_required") renderNotice(tr("authNotice"), true);
   updateComposer();
 }
 
@@ -340,7 +424,7 @@ function questionText(q) {
   if (q.tool) {
     const i = q.input || {};
     const detail = i.command || i.file_path || i.plan || i.url || i.description || "";
-    return { title: `Allow ${q.tool}?`, detail: String(detail) };
+    return { title: tr("allowTool", { tool: q.tool }), detail: String(detail) };
   }
   if (q.message) return { title: q.message, detail: "" };
   return { title: "", detail: "" };
@@ -351,7 +435,7 @@ function askCard() {
   card.className = "ask";
   const label = document.createElement("p");
   label.className = "ask-label";
-  label.textContent = chat.state === "blocked" ? "Startup prompt" : "Needs your answer";
+  label.textContent = chat.state === "blocked" ? tr("startupPrompt") : tr("needsAnswer");
   card.append(label);
   const { title, detail } = questionText(chat.question);
   if (title) {
@@ -389,7 +473,7 @@ async function choose(o, question, list) {
   for (const b of list.querySelectorAll("button")) b.disabled = true;
   try {
     const v = await api("api/choose", { tab: current, n: o.n, label: o.label, question });
-    if (!v.ok) renderNotice(v.error?.message || "Could not choose.", true);
+    if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
     await loadChat(true);
   } catch (e) {
     onError(e);
@@ -404,12 +488,12 @@ function typing() {
   dots.className = "dots";
   dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
   const text = document.createElement("span");
-  text.textContent = "Working";
+  text.textContent = tr("working");
   const stop = document.createElement("button");
   stop.type = "button";
   stop.className = "stop";
-  stop.textContent = "Stop";
-  stop.title = "Press Esc in the tab";
+  stop.textContent = tr("stop");
+  stop.title = tr("stopTitle");
   stop.addEventListener("click", async () => {
     stop.disabled = true;
     try {
@@ -549,9 +633,9 @@ function autoGrow() {
 
 function updateComposer() {
   const state = chat?.state;
-  const why = CANNOT_SEND[state];
+  const why = CANNOT_SEND[state] && tr(CANNOT_SEND[state]);
   $("input").disabled = !!why || sending;
-  $("input").placeholder = why || "Message";
+  $("input").placeholder = why || tr("message");
   $("send").disabled = !!why || sending || !$("input").value.trim();
 }
 
@@ -581,7 +665,7 @@ $("composer").addEventListener("submit", async (e) => {
       $("input").value = "";
       autoGrow();
     } else {
-      renderNotice(v.error?.message || "Could not send.", true);
+      renderNotice(v.error?.message || tr("cannotSend"), true);
     }
     sending = false;
     await loadChat(true);
@@ -598,7 +682,7 @@ $("composer").addEventListener("submit", async (e) => {
 
 function setConn(ok, msg) {
   const el = $("conn");
-  el.textContent = ok ? "" : msg || "Reconnecting…";
+  el.textContent = ok ? "" : msg || tr("reconnecting");
   el.classList.toggle("bad", !ok);
 }
 
@@ -677,7 +761,15 @@ async function start() {
   listen();
 }
 
+function applyStrings() {
+  document.documentElement.lang = LANG;
+  for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = tr(el.dataset.i18n);
+  for (const el of document.querySelectorAll("[data-i18n-label]")) el.setAttribute("aria-label", tr(el.dataset.i18nLabel));
+  for (const el of document.querySelectorAll("[data-i18n-placeholder]")) el.placeholder = tr(el.dataset.i18nPlaceholder);
+}
+
 (function boot() {
+  applyStrings();
   // mdeck app pair が出すリンクの #token=... を読んで、URL から消す
   const m = location.hash.match(/token=([0-9a-fA-F]+)/);
   if (m) {

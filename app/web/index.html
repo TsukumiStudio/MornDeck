@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="MornDeck">
-<title>MornDeck</title>
+<meta name="apple-mobile-web-app-title" content="MornDeckApp">
+<title>MornDeckApp</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
@@ -18,29 +18,29 @@
 <div id="signin" class="signin" hidden>
   <form id="signin-form" class="signin-card">
     <img src="icon.svg" alt="" width="56" height="56">
-    <h1>MornDeck</h1>
-    <label for="token">Access token</label>
+    <h1>MornDeckApp</h1>
+    <label for="token" data-i18n="token">Access token</label>
     <input id="token" name="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-    <p class="signin-hint">Run <code>mdeck app pair &lt;url&gt;</code> on the Mac and open the link here, or paste the token from <code>~/.mdeck/app/token</code>.</p>
+    <p class="signin-hint" data-i18n="tokenHint"></p>
     <p id="signin-error" class="signin-error" role="alert" hidden></p>
-    <button type="submit" class="primary">Connect</button>
+    <button type="submit" class="primary" data-i18n="connect">Connect</button>
   </form>
 </div>
 <div id="app" class="app" hidden>
-  <aside class="list-pane" aria-label="Tabs">
+  <aside class="list-pane" data-i18n-label="tabs">
     <header class="list-head">
-      <h1>Tabs</h1>
+      <h1 data-i18n="tabs">Tabs</h1>
       <span id="conn" class="conn" role="status"></span>
     </header>
     <ul id="tabs" class="tabs"></ul>
   </aside>
   <main class="chat-pane">
     <div id="empty" class="empty">
-      <p>Select a tab to chat with its agent.</p>
+      <p data-i18n="select"></p>
     </div>
     <section id="chat" class="chat" hidden>
       <header class="chat-head">
-        <button id="back" class="icon-btn back" type="button" aria-label="Back to tabs">
+        <button id="back" class="icon-btn back" type="button" data-i18n-label="back">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
         </button>
         <div id="chat-avatar" class="avatar"></div>
@@ -52,8 +52,8 @@
       </header>
       <div id="messages" class="messages" aria-live="polite"></div>
       <form id="composer" class="composer">
-        <textarea id="input" rows="1" placeholder="Message" aria-label="Message" enterkeyhint="send"></textarea>
-        <button id="send" type="submit" class="send" aria-label="Send">
+        <textarea id="input" rows="1" data-i18n-placeholder="message" data-i18n-label="message" enterkeyhint="send"></textarea>
+        <button id="send" type="submit" class="send" data-i18n-label="send">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
         </button>
       </form>
