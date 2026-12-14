@@ -1487,7 +1487,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
 }
 
 /// codex の「Field n/m」の確認 (Computer Use の許可など) は PermissionRequest のフックが来ないので、画面に出たら waiting にする
-/// (choices の webhook も出る)。自動 Yes で答えられるものは auto_yes_loop に任せる。確認が画面から消えたら working に戻す
+/// (choices の webhook も出る。自動 Yes のタブでは出ない)。自動 Yes で答えられるものは auto_yes_loop に任せる。確認が画面から消えたら working に戻す
 pub(super) fn screen_waits(s: &Shared, st: &mut State) {
     let mut to = Vec::new();
     for t in st.tabs.iter_mut() {

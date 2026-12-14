@@ -5641,3 +5641,93 @@ fn sidebar_warns_when_the_codex_daemon_is_stale() {
         .unwrap_or_else(|| panic!("{text:#?}"));
     assert!(text[at + 1].contains("run mdeck restart"), "{text:#?}");
 }
+
+#[test]
+fn auto_yes_notifications_are_not_sent_to_webhooks() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let s: super::Shared = Default::default();
+    let dir = std::env::temp_dir().join(format!("mdeck-quiet-ay-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    {
+        let mut st = super::lock(&s);
+        st.sock = dir.join("t.sock").to_string_lossy().into_owned();
+        st.cols = 100;
+        st.rows = 30;
+        st.sidebar = 24;
+    }
+    let api = |req: serde_json::Value| super::api(&s, &req);
+    let cwd = dir.to_str().unwrap();
+    let yes =
+        api(json!({"cmd": "open_tab", "cwd": cwd, "run": "", "owner": "botQ", "auto_yes": true}))
+            .unwrap()["tab"]["id"]
+            .clone();
+    let ask = api(json!({"cmd": "open_tab", "cwd": cwd, "run": "", "owner": "botQ"})).unwrap()["tab"]["id"].clone();
+    let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    srv.set_nonblocking(true).unwrap();
+    let url = format!("http://{}/h", srv.local_addr().unwrap());
+    api(json!({"cmd": "add_webhook", "owner": "botQ", "url": url})).unwrap();
+    // 届いた通知の中身 (来なければ None)
+    let next = || {
+        use std::io::Read;
+        for _ in 0..30 {
+            if let Ok((mut c, _)) = srv.accept() {
+                c.set_nonblocking(false).unwrap();
+                c.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+                    .unwrap();
+                let mut got = String::new();
+                let mut buf = [0u8; 4096];
+                while !got.contains("\"event\"") || !got.trim_end().ends_with('}') {
+                    let n = c.read(&mut buf).unwrap();
+                    assert!(n > 0, "{got}");
+                    got.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                return Some(got);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        None
+    };
+    let pos = |st: &super::State, id: &serde_json::Value| {
+        st.tabs
+            .iter()
+            .position(|t| t.uid == id.as_str().unwrap())
+            .unwrap()
+    };
+    {
+        let mut st = super::lock(&s);
+        let i = pos(&st, &yes);
+        let tab = st.tab_json(i);
+        st.notify(json!({"event": "auto_yes", "tab": tab, "label": "Yes", "options": []}));
+        st.notify(json!({"event": "choices", "tab": tab, "question": {}, "options": []}));
+    }
+    assert_eq!(next(), None, "自動 Yes の通知を送った");
+    {
+        let mut st = super::lock(&s);
+        let i = pos(&st, &ask);
+        let tab = st.tab_json(i);
+        st.notify(json!({"event": "choices", "tab": tab, "question": {}, "options": []}));
+    }
+    let got = next().expect("自動 Yes でないタブの選択肢が届かない");
+    assert!(
+        got.contains("\"choices\"") && got.contains(ask.as_str().unwrap()),
+        "{got}"
+    );
+    {
+        let mut st = super::lock(&s);
+        let id = st.tabs[pos(&st, &yes)].id;
+        super::set_state(&s, &mut st, id, Some("done"));
+    }
+    let got = next().expect("自動 Yes のタブの done が届かない");
+    assert!(
+        got.contains("\"done\"") && got.contains(yes.as_str().unwrap()),
+        "{got}"
+    );
+    {
+        let mut st = super::lock(&s);
+        let i = pos(&st, &yes);
+        let tab = st.tab_json(i);
+        st.notify(json!({"event": "state", "state": "auth_required", "tab": tab}));
+    }
+    let got = next().expect("自動 Yes のタブの auth_required が届かない");
+    assert!(got.contains("\"auth_required\""), "{got}");
+}

@@ -1239,14 +1239,10 @@ impl State {
                 .filter_map(|t| t.name.as_deref()),
         )
     }
-    /// subscribe に流し、完了 (state: done)・選択肢・自動 Yes は全体の webhook と、タブの owner の webhook にも送る
+    /// subscribe に流し、webhook に送るもの (hooked_event) は全体の webhook と、タブの owner の webhook にも送る
     fn notify(&mut self, v: Value) {
         let owner = v["tab"]["owner"].as_str().map(str::to_string);
-        if v["event"] == "choices"
-            || v["event"] == "auto_yes"
-            || v["state"] == "done"
-            || v["state"] == "auth_required"
-        {
+        if hooked_event(&v) {
             // 全員向けと owner 向けで同じ識別子にする (post_webhooks は無いときだけ付ける)
             let mut v = v.clone();
             v["event_id"] = json!(event_id());
@@ -1256,6 +1252,16 @@ impl State {
             }
         }
         self.emit(v);
+    }
+}
+
+/// webhook に送る通知: 完了 (state: done)・ログイン切れ (auth_required)・自動 Yes でないタブの選択肢。
+/// 自動 Yes が答えた件 (auto_yes) と、自動 Yes のタブの選択肢は送らない (受け取る側が毎回動いて使用量がかさむため)
+fn hooked_event(v: &Value) -> bool {
+    match v["event"].as_str() {
+        Some("choices") => v["tab"]["auto_yes"] != true,
+        Some("auto_yes") => false,
+        _ => v["state"] == "done" || v["state"] == "auth_required",
     }
 }
 
