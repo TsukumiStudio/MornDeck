@@ -266,6 +266,20 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 ]}
 ```
 
+## チャットの画面 (試作)
+
+`mdeck app` は、タブを 1 人ずつのチャットの相手として、ブラウザ (Mac・Windows・スマホ) から使うための画面を出します。左にタブの一覧、右に会話を吹き出しで出し、選択肢はボタンで選べます。まだ試作で、リリースには入っていません。設計は [app-design.ja.md](app-design.ja.md) にあります。
+
+```bash
+mdeck app                      # http://127.0.0.1:8765 で待ち受ける (Ctrl+C で止める。サーバーとタブは動いたまま)
+tailscale serve --bg 8765      # スマホや別の PC から、tailnet の中だけに HTTPS で出す
+mdeck app pair https://<マシン名>.<tailnet>.ts.net/   # 端末で一度開くリンクを出す
+```
+
+- 待ち受けるのはループバックと Tailscale のアドレスだけです (`--bind` に `0.0.0.0` や LAN のアドレスは渡せません)。
+- API にはトークンが要ります。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に読み、無ければ作ります。`pair` のリンクは `#` の後ろにトークンを付けます。人に見せないでください。
+- 会話は `~/.mdeck/app/chats/` に残します。エージェントの返事は `mdeck app` が動いている間のものだけです。端末で打った行は[入力の記録](#入力の記録)から出します。
+
 ## Webhook
 
 登録した URL へ、次のときに JSON を POST します。つながらないときや 5xx が返ったときは、5 秒・15 秒・45 秒後に最大 3 回送り直します。通知には送り直しても変わらない `event_id` と、何回目かを表す `attempt` が付きます。
@@ -291,7 +305,7 @@ mdeck api '{"cmd":"add_webhook","owner":"mytool","url":"https://example.com/hook
 
 ## セキュリティ
 
-- 待ち受けるのは `~/.mdeck/mdeck.sock` (本人だけが読み書きできる Unix ソケット) だけで、ネットワークのポートは開きません。
+- 待ち受けるのは `~/.mdeck/mdeck.sock` (本人だけが読み書きできる Unix ソケット) だけで、ネットワークのポートは開きません。例外は動かしている間の `mdeck app` で、ループバックか Tailscale のアドレスで待ち受けます。API にはトークンが要り、トークンを持つ人はその Mac であなたとして何でも実行できます ([チャットの画面](#チャットの画面-試作))。
 - このソケット・API・MCP を使える人は、その Mac であなたとして何でも実行できます (`open_tab` の `run`、`send`、`press_keys`)。ssh 越しに MCP を使わせる鍵は、シェルを渡すのと同じです。
 - Webhook は返事の本文を送り先へ送ります。`http://` の送り先には、本文もヘッダーの鍵も暗号化されずに流れます。
 - `~/.mdeck/events.log` に、API の呼び出し・返事・フックの内容が残ります (文字列の値はそれぞれ 300 文字で切ります)。`mcp.log` には MCP の接続ごとの `SSH_CONNECTION` (接続元のアドレス) が残ります。通知先のヘッダーの値はログに残さず、URL はホストまでしか残しません。

@@ -266,6 +266,20 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 ]}
 ```
 
+## Chat app (preview)
+
+`mdeck app` serves a page that shows each tab as a chat, for browsers on a Mac, Windows or a phone: tabs on the left, the conversation in bubbles on the right, options as buttons. It is a preview and is not in a release yet. The design is in [app-design.ja.md](app-design.ja.md) (Japanese).
+
+```bash
+mdeck app                      # serve on http://127.0.0.1:8765 (Ctrl+C stops it; the server and tabs keep running)
+tailscale serve --bg 8765      # HTTPS for phones and other computers, inside your tailnet only
+mdeck app pair https://<machine>.<tailnet>.ts.net/   # print a link to open once on a device
+```
+
+- It listens only on loopback or a Tailscale address (`--bind` refuses `0.0.0.0` and LAN addresses).
+- The API needs a token, read from `--token-file`, `MDECK_APP_TOKEN_FILE` or `~/.mdeck/app/token` (created if missing). The `pair` link carries it after `#`. Do not share it.
+- Conversations are kept in `~/.mdeck/app/chats/`. Agent replies are recorded only while `mdeck app` runs. Lines typed in the terminal come from the [input log](#input-log).
+
 ## Webhook
 
 MornDeck POSTs JSON to the registered URLs at these moments. When the URL cannot be reached or answers 5xx, it sends again up to 3 times (after 5, 15 and 45 seconds). Each notification has an `event_id` that stays the same when sent again, and `attempt` counts the tries.
@@ -291,7 +305,7 @@ With `owner`, the webhook receives only the events of tabs with the same `owner`
 
 ## Security
 
-- MornDeck listens only on `~/.mdeck/mdeck.sock`, a Unix socket that only you can read and write. It opens no network port.
+- MornDeck listens only on `~/.mdeck/mdeck.sock`, a Unix socket that only you can read and write. It opens no network port. Only `mdeck app`, while it runs, listens on loopback or a Tailscale address; its API needs the token, and whoever has the token can run anything on the Mac as you ([Chat app](#chat-app-preview)).
 - Anyone who can use this socket, the API or MCP can run anything on the Mac as you (`run` in `open_tab`, `send`, `press_keys`). An ssh key that may use MCP is as powerful as a shell.
 - Webhooks send the reply text to the receiver. To an `http://` URL, the text and the header secrets travel unencrypted.
 - `~/.mdeck/events.log` records API calls, replies and hook payloads; each string value is cut at 300 characters. `mcp.log` records the `SSH_CONNECTION` (client address) of each MCP session. Webhook header values are not logged, and webhook URLs are logged only up to the host.

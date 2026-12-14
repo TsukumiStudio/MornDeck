@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## Unreleased
+
+### Added
+
+- `mdeck app` (preview): a chat page for browsers on a Mac, Windows or a phone, with each tab as a chat. It relays the API of the running server, so the server need not restart. It listens only on loopback or a Tailscale address, and its API needs a token. See the manual.
+
 ## 0.5.37
 
 ### Added
