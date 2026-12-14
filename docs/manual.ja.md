@@ -152,6 +152,7 @@ MornDeck が自分から通信するのは、この 2 つと、新しい版の�
 - 答えるのは許可の確認だけです。選択肢がすべて英語の `Yes`・`No`・`Allow`・`Always allow`・`Cancel`・`Deny`・`Decline` のどれかで始まり、断る選択肢があるものです。最初の `Yes` を選び、無ければ今回だけ許可する `Allow` を選びます (codex の Computer Use の確認など)。`Allow for this session` と `Always allow` は選びません。
 - claude のフックを入れていれば、質問と計画の承認には答えません。フックが無いときと codex・copilot では見分けられないので、そうした確認のメニューには答えます。
 - 完了したタブ (見ているタブも) の入力欄に、単語の `OK` を含む候補 (薄い字。claude が「続けるには OK と入力」などに添えて出すもの) が出ていれば、その文を打って送ります。自分で打った文がちょうど `OK` のときは Enter だけ送ります。`BOOK`・`OKAY` のような語の一部の OK は数えません。
+- AutoYes のタブは、答えた件 (`auto_yes`) も、答えずに残した選択肢 (`choices`) も webhook に送りません (`subscribe` には流します)。完了 (`done`) とログイン切れ (`auth_required`) は送ります。
 
 ## API
 
@@ -243,10 +244,11 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 | とき | JSON |
 | --- | --- |
 | 返事を書き終えた | `{"event": "state", "state": "done", "tab": {...}, "answer": "...", "seq": 3}` |
-| 選択肢を出した | `{"event": "choices", "tab": {...}, "question": {...}, "options": [{"n": 1, "label": "Yes", "selected": true}]}` |
-| AutoYes が答えた | `{"event": "auto_yes", "tab": {...}, "label": "Yes", "options": [...]}` |
+| 選択肢を出した (AutoYes のタブを除く) | `{"event": "choices", "tab": {...}, "question": {...}, "options": [{"n": 1, "label": "Yes", "selected": true}]}` |
 | サーバーが起動した (初めての起動、`mdeck restart`、更新後の初めての起動) | `{"event": "server_started", "reason": "restart", "version": "0.5.3", "previous_version": "0.5.2", "owner": null, "resumed": 20, "tabs": [{...}]}` |
 | ログインし直す必要がある | `{"event": "state", "state": "auth_required", "tab": {...}, "error": "authentication_failed", "message": "Login expired · Please run /login"}` |
+
+AutoYes が答えた件 (`{"event": "auto_yes", ...}`) と、AutoYes のタブが出した選択肢は webhook に送らず、`subscribe` にだけ流します。受け取る側が毎回動かなくて済むようにするためです。
 
 `auth_required` は、そのタブがまた返事を書き終えるまで 1 回だけ送り、ポップアップの設定にかかわらず必ずポップアップを出します。claude のフック (ログインのエラーでの `StopFailure`) と、フックが無くても画面から見つけます。画面で見るのは、claude の `Login expired ·`・`Not logged in ·`・`Invalid API key ·` の行と、codex の `Your access token could not be refreshed` です。数えるのは画面の下のほうの行だけで、その後の返事より上に残った古いエラーは数えません。そこからエラーの行が消えると idle に戻します。claude のほかの API エラー (使用量の上限など) は、エラーの文を返事として `done` にします。
 

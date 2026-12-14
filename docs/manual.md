@@ -152,6 +152,7 @@ Turn on AutoYes in a tab's menu and MornDeck answers Yes to Yes / No permission 
 - It answers only permission prompts: every option starts with `Yes`, `No`, `Allow`, `Always allow`, `Cancel`, `Deny` or `Decline` (in English), and one of them declines. It picks the first `Yes`, or else `Allow` (this time only, as in codex's Computer Use prompt). It never picks `Allow for this session` or `Always allow`.
 - With the claude hooks installed, it leaves questions and plan approvals to you. Without hooks, or with codex and copilot, it cannot tell them apart and answers any such menu.
 - When a tab has finished (also one on screen) and its input box shows a suggestion (dim text, such as the one claude adds to "type OK to continue") containing the word `OK`, MornDeck types that suggestion and sends it. When the text you typed yourself is exactly `OK`, it only presses Enter. An OK inside a word (`BOOK`, `OKAY`) does not count.
+- An AutoYes tab sends neither its answers (`auto_yes`) nor the options it leaves to you (`choices`) to webhooks (`subscribe` still gets them). Its replies (`done`) and login expiry (`auth_required`) are sent.
 
 ## API
 
@@ -243,10 +244,11 @@ MornDeck POSTs JSON to the registered URLs at these moments. When the URL cannot
 | When | JSON |
 | --- | --- |
 | The agent finished a reply | `{"event": "state", "state": "done", "tab": {...}, "answer": "...", "seq": 3}` |
-| The agent showed options | `{"event": "choices", "tab": {...}, "question": {...}, "options": [{"n": 1, "label": "Yes", "selected": true}]}` |
-| AutoYes answered | `{"event": "auto_yes", "tab": {...}, "label": "Yes", "options": [...]}` |
+| The agent showed options (not in AutoYes tabs) | `{"event": "choices", "tab": {...}, "question": {...}, "options": [{"n": 1, "label": "Yes", "selected": true}]}` |
 | The server started (first start, `mdeck restart`, first start after an update) | `{"event": "server_started", "reason": "restart", "version": "0.5.3", "previous_version": "0.5.2", "owner": null, "resumed": 20, "tabs": [{...}]}` |
 | The agent needs to log in again | `{"event": "state", "state": "auth_required", "tab": {...}, "error": "authentication_failed", "message": "Login expired · Please run /login"}` |
+
+AutoYes answers (`{"event": "auto_yes", ...}`) and the options shown in AutoYes tabs go only to `subscribe`, not to webhooks, so the receiver does not have to wake up for each one.
 
 `auth_required` is sent once per tab until the agent finishes a reply again, and it always shows a popup (whatever the popup setting). MornDeck finds it from the claude hook (`StopFailure` with a login error) and, without a hook, from the screen: claude's `Login expired ·`, `Not logged in ·` and `Invalid API key ·` lines and codex's `Your access token could not be refreshed`. Only the lines near the bottom of the screen count, so an old error left above a later reply does not; when the error is gone from there, the tab goes back to idle. Other claude API errors (rate limits and so on) end the turn as `done` with the error as the answer.
 
