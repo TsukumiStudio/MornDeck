@@ -44,22 +44,28 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 
 ## 会話の記録
 
-画面のスクロールバックは見た目が崩れていて吹き出しに戻せないので使わない。会話は次から組み立てる。
+画面のスクロールバックは見た目が崩れていて吹き出しに戻せないので使わない。
+
+### エージェントの記録 (claude・codex)
+
+タブにエージェントの会話があれば、発言と返事は全文をエージェント自身の記録から読む。`mdeck app` が止まっていた間の会話も、アプリを入れる前の会話も出る。
+
+- 会話の id は、サーバーが 2 秒ごとに書く `~/.mdeck/tabs.json` の `session` から取る。サーバーの API は変えていないので、動いているサーバーのままで使える。
+- claude は `~/.claude/projects/*/<id>.jsonl` (`CLAUDE_CONFIG_DIR` に従う)、codex は `~/.codex/sessions/**/rollout-*-<id>.jsonl` (`CODEX_HOME` に従う)。読むだけで書き換えない。大きな記録は末尾の 16 MB だけ読み、新しい 400 件を出す。
+- 出さないもの: claude のサブエージェント (`isSidechain`)、道具の結果、`isMeta`、人以外が差し込んだ発言 (`origin.kind` が `human` 以外)、`<command-…>` などの仕組みの文、思考。codex は `developer` と `<environment_context>` など。
+- 秘密らしい値は入力の記録と同じ規則で `***` にする。改行と字下げは残す。
+- 選択肢への答えは記録に無いので、アプリと入力の記録 (`list_inputs`) の `choose` を足す。
+
+### 記録が無いタブ (copilot・シェル・会話の始まる前)
 
 | 発言 | 取り先 |
 | --- | --- |
-| エージェントの返事 | `subscribe` の `state: done` の `answer`。`mdeck app` が動いている間に書き終えたもの。止まっていた間の最後の返事は、会話を開いたときの `get_answer` で拾う |
+| エージェントの返事 | `subscribe` の `state: done` の `answer`。`mdeck app` が止まっていた間は、会話を開いたときの最後の返事だけ |
 | アプリから送った文・選んだ選択肢 | `mdeck app` が送れたときに記録 (全文) |
 | 端末で打った行・ほかの API からの send / choose | サーバーの入力の記録 (`list_inputs`、7 日分、200 文字で切り、秘密っぽい値は伏せてある) |
 
-- 記録は `~/.mdeck/app/chats/<タブの id>.jsonl` (本人だけが読める)。1 ファイル 2 MB を超えたら古い半分を捨てる。閉じたタブのファイルは、最後に書いてから 7 日で消す。
+- アプリの記録は `~/.mdeck/app/chats/<タブの id>.jsonl` (本人だけが読める)。1 ファイル 2 MB を超えたら古い半分を捨てる。閉じたタブのファイルは、最後に書いてから 7 日で消す。
 - 返事は `seq` ごとに 1 回だけ残す。アプリから送ったものは入力の記録にも残るので、5 秒以内の同じ種類のものは片方だけ出す。
-- `mdeck app` が止まっていた間の、最後以外の返事は残らない。
-
-### 次の段階
-
-- claude はフックが `transcript_path` を送ってくるので、エージェントの会話の記録 (`~/.claude/projects/…/*.jsonl`) から全文を読める。codex は `~/.codex/sessions`。これを使うと、アプリを入れる前の会話も、止まっていた間の返事も出せる。サーバーがタブごとの記録のパスを API で返す必要がある。
-- 記録をサーバー側へ移すと、`mdeck app` を常駐させなくても漏れなくなる。サーバーの入れ替えが要る。
 
 ## API (`mdeck app`)
 
@@ -70,6 +76,13 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 | `POST /api/send` `{tab, text}` | `send` (待たない) |
 | `POST /api/choose` `{tab, n, label?, question?}` | `choose` (待たない)。`label` と `question` は記録に使う |
 | `POST /api/interrupt` `{tab}` | Esc を送る。任意のキーを送る口は開けない |
+| `POST /api/answer` `{tab, text, question?}` | 選択肢に自由記述で答える。`press_keys` で文字、続けて Enter。1 行だけ |
+| `GET /api/folders` | 新しいタブのフォルダの候補 (開いているタブのフォルダを新しい順) と `home` |
+| `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `true` |
+| `POST /api/close` `{tab, confirm?}` | `close_tab`。`owner` が `morndeck-app` でも空でもないタブ (ほかの bot のもの) は、`confirm` にタブの名前か id が無いと 409 |
+| `GET /api/push` | 通知が使えるか (`enabled`)、公開鍵 (`key`)、登録した端末の数 |
+| `POST /api/push/subscribe`・`/unsubscribe` `{endpoint}` | 端末の push の窓口を登録・削除する。https だけ |
+| `GET /api/push/notices?since=<unix 秒>` | Service Worker が通知に出す中身 (タブ・名前・種類・伏せた要約 140 文字)。直近 50 件 |
 | `GET /api/events` | `subscribe` を 1 行 1 JSON で流す。20 秒おきに空行 |
 
 失敗はソケット API と同じ `{"ok": false, "error": {code, message}}`。HTTP の状態は `busy`・`tab_waiting` などが 409、タブが無いと 404、サーバーが止まっていると 503。
@@ -81,7 +94,20 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 - 状態は色だけでなく形でも分ける (作業中は塗った丸、確認待ちは塗った四角、待機は白抜き)。
 - 選択肢はボタンで出し、押すと `choose`。作業中は「Working」と Stop (Esc) を出し、入力欄は理由を出して止める。
 - エージェントの返事は Markdown の一部 (段落・見出し・箇条書き・コード・表・太字・http(s) のリンク) を描く。HTML は通さない。
-- 文言は英語 (MornDeck の画面とそろえる)。明るい・暗いはシステムの設定に従う。
+- 確認待ちのカードには、選択肢のほかに自由記述の欄を出す (claude の「Type something」など)。
+- 一覧の「+」で新しいタブ (フォルダ・エージェント・名前・AutoYes)。AutoYes は既定でオンで、ファイルの削除や push にも Yes と答えることを欄の下に書く。
+- 会話の右上のごみ箱でタブを閉じる。確認のダイアログを出し、ほかの持ち主 (bot) のタブは名前を打たないと閉じられない (サーバー側でも確かめる)。
+- 文言は日本語と英語。端末の言語 (`navigator.languages` の先頭) が日本語なら日本語。表示名は MornDeckApp。明るい・暗いはシステムの設定に従う。
+
+## 通知 (Web Push)
+
+返事が来たとき (`state: done`) と選択肢が出たとき (`choices`、AutoYes のタブを除く) に、登録した端末へ知らせる。有料のサービスも新しいアカウントも使わない。
+
+- VAPID の鍵 (P-256) は `mdeck app` が初回に `openssl` で作る (`MDECK_APP_VAPID_KEY_FILE`、無ければ `~/.mdeck/app/vapid.pem`。本人だけが読める)。送り先はブラウザが返す push の窓口 (Apple・Google・Mozilla。無料) で、JWT の `sub` はリポジトリの URL。利用者のメールは送らない。
+- push に本文を載せない (RFC 8291 の暗号化を省き、依存を増やさない)。受けた Service Worker が `/api/push/notices` を読んで、タブごとに 1 件の通知を出す。トークンと言語は画面が Cache Storage に置き、Service Worker はそこから読む。
+- 署名は `openssl dgst`、送信は `curl`。Authorization は標準入力で渡し、プロセスの一覧に出さない。窓口が 404・410 を返した登録は消す。`openssl` が無い環境 (標準の Windows など) では通知のボタンを出さない。
+- iPhone・iPad は、ホーム画面に追加した PWA だけが通知を受け取れる (iOS 16.4 以降)。Safari のタブのままではボタンが出ない。
+- 通知を押すと、そのタブの会話を開く。
 
 ## 試し方
 
@@ -93,13 +119,14 @@ HOME=$H MDECK_SOCK=$H/.mdeck/mdeck.sock target/debug/mdeck server &
 HOME=$H MDECK_SOCK=$H/.mdeck/mdeck.sock target/debug/mdeck app --port 18765 &
 ```
 
-- 単体テスト: `cargo test app::` (待ち受け先の制限、トークン、リクエストの上限、記録の重なり、偽のソケットを相手にした中継、HTTP での 401)。
-- 画面: claude と同じフックを送る偽のエージェントをタブで動かし、Playwright で Mac 幅 (1280×800) とスマホ幅 (390×844) を撮って確かめた。本物の claude・codex を相手にした確認と、実機のスマホ・Windows での確認はまだ。
+- 単体テスト: `cargo test app::` (待ち受け先の制限、トークン、リクエストの上限、記録の重なり、偽のソケットを相手にした中継、HTTP での 401、エージェントの記録の読み方と伏せ方、開く・閉じる・自由記述、VAPID の署名を公開鍵で確かめる、push の送信内容)。
+- 画面: claude と同じフックと会話の記録を書く偽のエージェントをタブで動かし、Playwright で日本語と英語、Mac 幅 (1280×800) とスマホ幅 (390×844) を撮って確かめた。`mdeck app` を止めている間の会話が記録から出ることも確かめた。
+- 本物の claude は確かめていない。仮の HOME で動かすと新しいログインを求め、ブラウザでログインのページを開こうとするため (本物の HOME を使うと本番のフックの設定とプラグインに触れる)。
+- 通知は、ヘッドレスのブラウザでは push の窓口につなげないため、実際に届くところは確かめていない。署名・送信内容・通知の中身の組み立てはテストで確かめた。
 
 ## まだのこと
 
-- 本物のエージェントと実機 (iPhone・Android・Windows) での確認
-- 新しいタブを開く・閉じる、AskUserQuestion の複数の質問、選択肢への自由記述
-- 通知 (Web Push)。iOS はホーム画面に追加した PWA だけが受け取れる
+- 本物のエージェントと実機 (iPhone・Android・Windows) での確認。特に claude の許可の確認と AskUserQuestion での自由記述の欄の動き
+- 実機での通知の受け取り
+- AskUserQuestion の複数の質問を 1 枚のカードで答える
 - `mdeck app` の常駐 (LaunchAgent・Windows のタスク)
-- 会話の全文をエージェントの記録から読む (上の「次の段階」)

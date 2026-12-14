@@ -268,7 +268,7 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 
 ## チャットの画面 (試作)
 
-`mdeck app` は、タブを 1 人ずつのチャットの相手として、ブラウザ (Mac・Windows・スマホ) から使うための画面を出します。左にタブの一覧、右に会話を吹き出しで出し、選択肢はボタンで選べます。まだ試作で、リリースには入っていません。設計は [app-design.ja.md](app-design.ja.md) にあります。
+`mdeck app` (MornDeckApp) は、タブを 1 人ずつのチャットの相手として、ブラウザ (Mac・Windows・スマホ) から使うための画面を出します。左にタブの一覧、右に会話を吹き出しで出し、選択肢はボタンで選べます。まだ試作で、リリースには入っていません。設計は [app-design.ja.md](app-design.ja.md) にあります。
 
 ```bash
 mdeck app                      # http://127.0.0.1:8765 で待ち受ける (Ctrl+C で止める。サーバーとタブは動いたまま)
@@ -278,7 +278,10 @@ mdeck app pair https://<マシン名>.<tailnet>.ts.net/   # 端末で一度開�
 
 - 待ち受けるのはループバックと Tailscale のアドレスだけです (`--bind` に `0.0.0.0` や LAN のアドレスは渡せません)。
 - API にはトークンが要ります。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に読み、無ければ作ります。`pair` のリンクは `#` の後ろにトークンを付けます。人に見せないでください。
-- 会話は `~/.mdeck/app/chats/` に残します。エージェントの返事は `mdeck app` が動いている間のものだけです。端末で打った行は[入力の記録](#入力の記録)から出します。
+- claude と codex のタブの会話は、エージェント自身の会話の記録 (`~/.claude/projects/`・`~/.codex/sessions/`) から全文を読みます (読むだけで書き換えません。秘密らしい値は[入力の記録](#入力の記録)と同じ規則で伏せます)。ほかのタブは `~/.mdeck/app/chats/` に残した分と入力の記録から出します。
+- 「+」で新しいタブを開けます (AutoYes は既定でオン)。ほかの持ち主 (`owner`) のタブは、名前を打たないと閉じられません。
+- 通知 (Web Push) は、返事が来たときと選択肢が出たときに届きます。`openssl` が要り、鍵は `~/.mdeck/app/vapid.pem` (`MDECK_APP_VAPID_KEY_FILE` で変えられます) に作ります。iPhone・iPad ではホーム画面に追加してから使います。
+- 画面の言葉は、端末の言語が日本語なら日本語、ほかは英語です。
 
 ## Webhook
 

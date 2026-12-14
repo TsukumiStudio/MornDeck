@@ -268,7 +268,7 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 
 ## Chat app (preview)
 
-`mdeck app` serves a page that shows each tab as a chat, for browsers on a Mac, Windows or a phone: tabs on the left, the conversation in bubbles on the right, options as buttons. It is a preview and is not in a release yet. The design is in [app-design.ja.md](app-design.ja.md) (Japanese).
+`mdeck app` (MornDeckApp) serves a page that shows each tab as a chat, for browsers on a Mac, Windows or a phone: tabs on the left, the conversation in bubbles on the right, options as buttons. It is a preview and is not in a release yet. The design is in [app-design.ja.md](app-design.ja.md) (Japanese).
 
 ```bash
 mdeck app                      # serve on http://127.0.0.1:8765 (Ctrl+C stops it; the server and tabs keep running)
@@ -278,7 +278,10 @@ mdeck app pair https://<machine>.<tailnet>.ts.net/   # print a link to open once
 
 - It listens only on loopback or a Tailscale address (`--bind` refuses `0.0.0.0` and LAN addresses).
 - The API needs a token, read from `--token-file`, `MDECK_APP_TOKEN_FILE` or `~/.mdeck/app/token` (created if missing). The `pair` link carries it after `#`. Do not share it.
-- Conversations are kept in `~/.mdeck/app/chats/`. Agent replies are recorded only while `mdeck app` runs. Lines typed in the terminal come from the [input log](#input-log).
+- For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
+- "+" opens a new tab (AutoYes is on by default). A tab with another `owner` closes only after you type its name.
+- Notifications (Web Push) arrive when an agent replies or shows options. They need `openssl`; the key is created at `~/.mdeck/app/vapid.pem` (`MDECK_APP_VAPID_KEY_FILE` changes it). On an iPhone or iPad, add the page to the Home Screen first.
+- The page is in Japanese when the device language is Japanese, otherwise in English.
 
 ## Webhook
 
