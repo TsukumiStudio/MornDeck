@@ -2,6 +2,13 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.37
+
+### Added
+
+- Every input to every tab is recorded in `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl` (one file per day in Japan time, kept for 7 days, at most 4 MB a day): lines typed on the screen (one per Enter), `send`, `choose` (with the question and the option picked) and `press_keys` (as key names). Secret-looking values are masked, and input typed while the terminal hides it (such as a password) is kept without its text.
+- `list_inputs` (API and MCP) returns the inputs after a time, narrowed by owner or tab.
+
 ## 0.5.36
 
 ### Changed
