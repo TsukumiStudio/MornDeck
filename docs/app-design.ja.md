@@ -31,7 +31,7 @@ MornDeckApp ──HTTPS──▶ tailscale serve ──HTTP──▶ mdeck app g
 
 ### 今の iPhone 版 (トークン)
 
-`mdeck app pair` の出すリンクのトークンと、`backend/ios-web/` の画面を使う。iPhone 版が画面を同梱し URL だけでつなぐようになったら、どちらも消す。トークンは `~/.mdeck/app/token` (256 bit) にあり、無ければトークンでは通さない。
+`mdeck app pair` の出すリンクのトークンと、`app/ios/web/` の画面を使う。iPhone 版が画面を同梱し URL だけでつなぐようになったら、どちらも消す。トークンは `~/.mdeck/app/token` (256 bit) にあり、無ければトークンでは通さない。
 
 ## 会話の記録
 
@@ -85,7 +85,7 @@ Electron・Vue 3 (Composition API)・Vue Router・SCSS・electron-vite。
 
 ## iOS 版 (app/ios/)
 
-TestFlight で配る。まだ前の作りで、`backend/ios-web/` の画面を読む殻。デスクトップ版と同じく画面を同梱し URL だけでつなぐ形に変えたら、トークン・`mdeck app pair`・QR・`backend/ios-web/` を消す。この画面は、トークンを作ってあるときだけ出す。
+TestFlight で配る。まだ前の作りで、`app/ios/web/` の画面を読む殻。デスクトップ版と同じく画面を同梱し URL だけでつなぐ形に変えたら、トークン・`mdeck app pair`・QR・`app/ios/web/` を消す。この画面は、トークンを作ってあるときだけ出す。
 
 - SwiftUI と WKWebView。`app/ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
 - 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/mdeck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。

@@ -33,10 +33,10 @@ const KEEP_CLOSED_DAYS: u64 = 7;
 /// 入力の記録 (list_inputs) のうち、アプリから送ったものと同じとみなす時刻の差 (秒)
 const SAME_INPUT_SECS: f64 = 5.0;
 
-const INDEX_HTML: &str = include_str!("../ios-web/index.html");
-const APP_JS: &str = include_str!("../ios-web/app.js");
-const APP_CSS: &str = include_str!("../ios-web/app.css");
-const ICON_SVG: &str = include_str!("../ios-web/icon.svg");
+const INDEX_HTML: &str = include_str!("../../app/ios/web/index.html");
+const APP_JS: &str = include_str!("../../app/ios/web/app.js");
+const APP_CSS: &str = include_str!("../../app/ios/web/app.css");
+const ICON_SVG: &str = include_str!("../../app/ios/web/icon.svg");
 
 pub const HELP: &str = "\
 usage: mdeck app [on | off]
