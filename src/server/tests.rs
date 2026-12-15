@@ -5527,6 +5527,44 @@ fn usage_gauge_marker_contrasts_with_its_cell() {
     }
 }
 
+/// 使用量のゲージは 1/8 文字刻みで伸びる (22 セルの幅で、1% の差が見える)
+#[test]
+fn usage_gauge_fills_in_eighths_of_a_cell() {
+    use ratatui::style::Color;
+    let now = 1_000_000_000;
+    let bar = |used: f64| {
+        let mut st = super::State::default();
+        (st.cols, st.rows) = (80, 24);
+        st.usage[0] = Some(crate::usage::Week {
+            used,
+            resets_at: now + crate::usage::WEEK / 2,
+            window: crate::usage::WEEK,
+        });
+        let side = ratatui::layout::Rect::new(0, 0, 24, 24);
+        let mut buf = ratatui::buffer::Buffer::empty(side);
+        super::draw_usage(&mut buf, side, &st, now);
+        let y = (0..side.height)
+            .find(|&y| buf[(1, y)].symbol() == "C")
+            .expect("Claude の行")
+            + 1;
+        (1..23)
+            .map(|x| buf[(x, y)].clone())
+            .collect::<Vec<ratatui::buffer::Cell>>()
+    };
+    // 20% = 4.4 セル: 4 セルは全部、5 つ目は 3/8 (塗りの色の文字と、灰色の地)
+    let b = bar(20.0);
+    assert!(b[..4].iter().all(|c| c.bg == Color::LightGreen));
+    assert_eq!(
+        (b[4].symbol(), b[4].fg, b[4].bg),
+        ("▍", Color::LightGreen, Color::Indexed(238))
+    );
+    assert_eq!((b[5].symbol(), b[5].bg), (" ", Color::Indexed(238)));
+    // 1% 増えるたびに見た目が変わる
+    for u in 0..40 {
+        assert_ne!(bar(u as f64), bar(u as f64 + 1.0), "{u}%");
+    }
+}
+
 /// mdeck recover が待つ「作業中」: エージェントが working のとき、シェルの前面でエージェント以外 (ビルドなど) が動いているとき。
 /// 何も動かしていないシェルと、終わって待っているエージェントは作業中ではない
 #[cfg(unix)]

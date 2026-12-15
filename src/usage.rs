@@ -346,17 +346,18 @@ pub fn fmt_left(w: Week, now: u64) -> String {
     }
 }
 
-/// 週の経過位置 (0..width) と使用量のセル数。
-/// 塗りが今の位置の線を越えるのは使いすぎ (ずれが +) のときだけ (セルへの丸めで、-1h でも越えて見えるため)
+/// 週の経過位置 (0..width) と使用量の長さ (1/8 セル単位)。
+/// 塗りが今の位置の線を越えるのは使いすぎ (ずれが +) のときだけ (セルへの丸めで、-1h でも越えて見えるため)。
+/// 線のセルは線の文字で埋まり途中までは塗れないので、その中で止まる量は手前か奥の端に寄せる
 pub fn gauge(w: Week, now: u64, width: usize) -> (usize, usize) {
     let at = ((elapsed(w, now) * width as f64) as usize).min(width.saturating_sub(1));
-    let used = ((w.used / 100.0).clamp(0.0, 1.0) * width as f64).round() as usize;
+    let used = ((w.used / 100.0).clamp(0.0, 1.0) * (width * 8) as f64).round() as usize;
     (
         at,
         if ahead(w, now) > 0 {
-            used.max(at + 1).min(width)
+            used.max((at + 1) * 8).min(width * 8)
         } else {
-            used.min(at)
+            used.min(at * 8)
         },
     )
 }
@@ -433,7 +434,16 @@ mod tests {
         assert_eq!(fmt_ahead(ahead(half(25.0), now)), "-1d18h");
         assert_eq!(fmt_ahead(-3600), "-1h");
         assert_eq!(fmt_ahead(2 * 86400), "+2d");
-        assert_eq!(gauge(half(25.0), now, 20), (10, 5));
+        assert_eq!(gauge(half(25.0), now, 20), (10, 5 * 8));
+        // 1% ごとに伸びる (22 セルで 1% = 1.76/8 セル)。線を越えた先も同じ
+        assert_eq!(
+            [0.0, 1.0, 2.0, 3.0, 4.0, 5.0].map(|u| gauge(half(u), now, 22).1),
+            [0, 2, 4, 5, 7, 9]
+        );
+        assert_eq!(
+            [60.0, 61.0, 62.0, 100.0].map(|u| gauge(half(u), now, 22).1),
+            [106, 107, 109, 22 * 8]
+        );
         // 経過 53.5% (10.7 セル)。53% は丸めると 11 セルだが、遅れている (-0h) ので線を越えない。54% は越える
         let w = |used| Week {
             used,
@@ -442,11 +452,11 @@ mod tests {
         };
         assert_eq!(
             (gauge(w(53.0), now, 20), ahead(w(53.0), now) < 0),
-            ((10, 10), true)
+            ((10, 10 * 8), true)
         );
-        assert_eq!(gauge(w(54.0), now, 20), (10, 11));
+        assert_eq!(gauge(w(54.0), now, 20), (10, 11 * 8));
         // 丸めると線に届かないが使いすぎ (+) なら線を越える
-        assert_eq!(gauge(half(50.5), now, 20), (10, 11));
+        assert_eq!(gauge(half(50.5), now, 20), (10, 11 * 8));
         assert_eq!(
             fresh(
                 Week {

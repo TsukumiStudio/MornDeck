@@ -573,7 +573,7 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
 }
 
 /// サイドバー下部に claude / codex の週次・claude の 5 時間・copilot の月次の使用量。名前と枠の経過に対するずれ (使いすぎが +)、
-/// claude の 5 時間は使用量とリセットまでの残り。下の行にゲージ。ゲージは塗りが使用量、│ が枠の中の今の位置。
+/// claude の 5 時間は使用量とリセットまでの残り。下の行にゲージ。ゲージは塗りが使用量 (1/8 文字刻み)、│ が枠の中の今の位置。
 /// claude の 5 時間はプランに無いときは行ごと出さない
 pub(super) fn draw_usage(buf: &mut ratatui::buffer::Buffer, side: Rect, st: &State, now: u64) {
     use crate::usage::{ahead, fmt_ahead, fmt_left, fresh, gauge};
@@ -612,17 +612,29 @@ pub(super) fn draw_usage(buf: &mut ratatui::buffer::Buffer, side: Rect, st: &Sta
         buf.set_stringn(1, y, label, width, bg.fg(color));
         let (at, used) = gauge(w, now, width);
         for x in 0..width {
-            let cell = if x < used {
+            let fill = used.saturating_sub(x * 8).min(8);
+            let cell = if fill == 8 {
                 bg.bg(color)
             } else {
                 bg.bg(Color::Indexed(238))
             };
             // 今の位置の印は、塗りの上 (黄・緑・赤) では黒、塗りの無い灰色の上では白にする (黄の上の白は見えないため)
-            let mark = if x < used { Color::Black } else { Color::White };
+            let mark = if fill == 8 {
+                Color::Black
+            } else {
+                Color::White
+            };
             let (sym, style) = if x == at {
                 ("│", cell.fg(mark).add_modifier(Modifier::BOLD))
             } else {
-                (" ", cell)
+                // 塗りの端のセルは、左から fill/8 だけ塗る
+                match fill {
+                    1..=7 => (
+                        ["▏", "▎", "▍", "▌", "▋", "▊", "▉"][fill - 1],
+                        cell.fg(color),
+                    ),
+                    _ => (" ", cell),
+                }
             };
             buf.set_string(1 + x as u16, y + 1, sym, style);
         }
