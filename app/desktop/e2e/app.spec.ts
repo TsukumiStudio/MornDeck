@@ -12,7 +12,12 @@ let page: Page
 let data: string
 const shots = process.env['SHOTS']
 const shot = async (name: string) => {
-  if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+  if (!shots) return
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await page.screenshot({ path: join(shots, `${name}-${colorScheme}.png`) })
+  }
+  await page.emulateMedia({ colorScheme: null })
 }
 
 async function launch(): Promise<void> {

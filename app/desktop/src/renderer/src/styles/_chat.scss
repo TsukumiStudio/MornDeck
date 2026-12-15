@@ -290,7 +290,7 @@
 .composer {
   width: min(820px, 100%);
   margin: 0 auto;
-  padding: 0 var(--edge) var(--panel);
+  padding: 4px var(--edge) var(--panel);
   display: flex;
   align-items: flex-end;
   gap: var(--gap);
