@@ -894,8 +894,8 @@ fn f12_sidebar_opens_config_and_session_settings() {
     assert!(auto(&s));
     inp.feed(&s, b"\x1b[D");
     assert!(!auto(&s));
-    // 「タブを削除」は確認になり、既定の「削除しない」で Enter を重ねても閉じない (AutoYes の下に Move up / Move down)
-    inp.feed(&s, b"jjj\r");
+    // 「タブを削除」(AutoYes のすぐ下) は確認になり、既定の「削除しない」で Enter を重ねても閉じない
+    inp.feed(&s, b"j\r");
     assert!(super::lock(&s).session.as_ref().unwrap().confirm_close);
     inp.feed(&s, b"\r");
     assert!(
@@ -3576,9 +3576,9 @@ printf '\033[2J\033[Hsubmitted\r\n'; sleep 30
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// タブはサイドバーでドラッグするか、タブのメニューの Move up / Move down で並べ替えられる。表示中のタブはそのまま
+/// タブは手で並べ替えられない。サイドバーで引きずっても動かず (押したタブを開くだけ)、タブのメニューに上へ・下へは無い
 #[test]
-fn tabs_move_by_drag_and_by_the_tab_menu() {
+fn tabs_do_not_move_by_drag_or_the_tab_menu() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-movetab-{}", std::process::id()));
@@ -3588,18 +3588,20 @@ fn tabs_move_by_drag_and_by_the_tab_menu() {
         st.sock = dir.join("t.sock").to_string_lossy().into_owned();
         (st.cols, st.rows, st.sidebar) = (80, 20, 24);
     }
-    for name in ["a", "b", "c"] {
+    for name in ["c", "a", "b"] {
         super::api(
             &s,
             &json!({"cmd": "open_tab", "cwd": dir.to_str().unwrap(), "run": "", "name": name}),
         )
         .unwrap();
     }
+    super::lock(&s).refresh_groups();
     let order = || {
         let st = super::lock(&s);
         let names: String = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
         (names, st.tabs[st.active].name.clone().unwrap())
     };
+    assert_eq!(order().0, "abc", "開いた順でなく abc 順");
     // 当たり判定は描いたときに決まる
     let draw = || {
         let st = super::lock(&s);
@@ -3616,29 +3618,17 @@ fn tabs_move_by_drag_and_by_the_tab_menu() {
     draw();
     inp.feed(&s, format!("\x1b[<32;6;{}M", top + 2).as_bytes());
     inp.feed(&s, format!("\x1b[<0;6;{}m", top + 2).as_bytes());
-    assert_eq!(order(), ("bca".into(), "a".into()));
-    // 離した後の移動では動かない
-    draw();
-    inp.feed(&s, format!("\x1b[<35;6;{top}M").as_bytes());
-    assert_eq!(order().0, "bca");
-    // メニュー: 表示中の a (一番下) を Move up で 2 回上へ。一番上で Move up しても動かない
+    assert_eq!(order(), ("abc".into(), "a".into()));
     {
         let mut st = super::lock(&s);
         let i = st.active;
         super::open_session(&mut st, i);
-        let k = super::session_items(&st, st.session.as_ref().unwrap())
-            .iter()
-            .position(|x| x.0 == super::SessionItem::MoveUp)
-            .unwrap();
-        st.session.as_mut().unwrap().sel = k;
+        let items: Vec<_> = super::session_items(&st, st.session.as_ref().unwrap())
+            .into_iter()
+            .map(|x| x.1)
+            .collect();
+        assert!(!items.iter().any(|x| x.starts_with("Move")), "{items:?}");
     }
-    for _ in 0..3 {
-        super::session_input(&s, b"\r");
-    }
-    assert_eq!(order(), ("abc".into(), "a".into()));
-    super::session_input(&s, b"j");
-    super::session_input(&s, b"\r");
-    assert_eq!(order(), ("bac".into(), "a".into()));
     for t in super::lock(&s).tabs.iter() {
         let _ = std::process::Command::new("kill")
             .arg(t.child.process_id().unwrap().to_string())
@@ -3744,9 +3734,9 @@ fn finds_the_codex_rollout_by_session_id() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-/// Config の Sort tabs で名前の abc 順 (大文字小文字は区別しない) に並べる。表示中のタブと、サイドバーの下端の案内
+/// タブはいつも名前の abc 順 (大文字小文字は区別しない)。表示中のタブは同じまま。Config に並べ替えの項目は無い。サイドバーの下端の案内
 #[test]
-fn config_sorts_tabs_by_name_and_the_sidebar_tells_how_to_hide() {
+fn tabs_are_always_sorted_by_name_and_the_sidebar_tells_how_to_hide() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-sort-{}", std::process::id()));
@@ -3764,17 +3754,23 @@ fn config_sorts_tabs_by_name_and_the_sidebar_tells_how_to_hide() {
         .unwrap();
     }
     super::lock(&s).active = 1;
-    {
-        let mut st = super::lock(&s);
-        let sel = super::menu_sel(&st, |r| *r == super::Row::SortTabs);
-        st.menu = Some(super::Menu::new(sel));
-    }
-    super::menu_input(&s, b"\r");
     let mut st = super::lock(&s);
-    st.menu = None;
+    st.refresh_groups();
     let names: Vec<_> = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
     assert_eq!(names, ["alpha", "Bravo", "charlie", "delta"]);
     assert_eq!(st.tabs[st.active].name.as_deref(), Some("Bravo"));
+    // 名前を変えると並び直す
+    let i = st
+        .tabs
+        .iter()
+        .position(|t| t.name.as_deref() == Some("alpha"))
+        .unwrap();
+    st.tabs[i].name = Some("echo".into());
+    assert!(st.refresh_groups());
+    let names: Vec<_> = st.tabs.iter().map(|t| t.name.clone().unwrap()).collect();
+    assert_eq!(names, ["Bravo", "charlie", "delta", "echo"]);
+    assert_eq!(st.tabs[st.active].name.as_deref(), Some("Bravo"));
+    assert!(!st.refresh_groups(), "並びが同じなら何もしない");
     let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 20)).unwrap();
     t.draw(|f| super::draw(f, &st)).unwrap();
     let last: String = (0..24)
@@ -4525,78 +4521,18 @@ fn tab_names(s: &super::Shared) -> String {
         .collect()
 }
 
+/// 並びはタブが 1 つだけのフォルダ (見出し無し) を名前の abc 順で先に、そのあとグループをフォルダの階層の順 (親のすぐ後に子)、中は名前の abc 順
 #[cfg(unix)]
 #[test]
-fn move_tab_stays_in_group() {
+fn tabs_sort_by_folder_hierarchy_then_name() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("mv1", &["a", "b", "c", "d"]);
-    set_groups(&s, &["A", "A", "B", "B"]);
-    super::lock(&s).move_tab(0, 2);
-    assert_eq!(tab_names(&s), "bacd", "B の前で止まる");
-    super::lock(&s).move_tab(2, 0);
-    assert_eq!(tab_names(&s), "bacd", "B のタブは A へ入らない");
-    close_group_tabs(&s, &dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn drag_stops_at_group_edge() {
-    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("mv2", &["a", "b", "c", "d"]);
-    set_groups(&s, &["/x/A", "/x/A", "/x/B", "/x/B"]);
-    // 行: 見出し A, a, b, 見出し B, c, d
-    let top = super::rows(24).2 as i32 + 1;
-    let mut inp = super::Input::default();
-    side_text(&s);
-    inp.feed(&s, format!("\x1b[<0;6;{}M", top + 1).as_bytes());
-    for dy in 2..=4 {
-        side_text(&s);
-        inp.feed(&s, format!("\x1b[<32;6;{}M", top + dy).as_bytes());
-    }
-    assert_eq!(tab_names(&s), "bacd");
-    // 端で止まったあとも、引きずっているのは a のまま。上の行 (b) へ戻すと a が上へ
-    side_text(&s);
-    inp.feed(&s, format!("\x1b[<32;6;{}M", top + 1).as_bytes());
-    inp.feed(&s, format!("\x1b[<0;6;{}m", top + 1).as_bytes());
-    assert_eq!(tab_names(&s), "abcd");
-    close_group_tabs(&s, &dir);
-}
-
-/// ドラッグ中にほかの並べ替えが起きても、つかんだタブを引きずり続ける。つかんだタブが閉じられたらドラッグをやめる
-#[cfg(unix)]
-#[test]
-fn drag_keeps_the_grabbed_tab_when_tabs_move_or_close() {
-    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("mv4", &["a", "b", "c"]);
-    set_groups(&s, &["/x/A", "/x/A", "/x/A"]);
-    // 見出しは無い。行: a, b, c
-    let top = super::rows(24).2 as i32 + 1;
-    let mut inp = super::Input::default();
-    side_text(&s);
-    inp.feed(&s, format!("\x1b[<0;6;{}M", top + 2).as_bytes()); // c をつかむ
-    super::lock(&s).move_tab(2, 0); // ほかの所で c が先頭へ: c a b
-    side_text(&s);
-    inp.feed(&s, format!("\x1b[<32;6;{}M", top + 2).as_bytes()); // b の行へ
-    assert_eq!(tab_names(&s), "abc", "引きずっているのは c のまま");
-    // つかんだタブが閉じられたら、それ以上動かさない
-    let id = super::lock(&s).tabs[2].id;
-    let _ = super::lock(&s).tabs[2].child.kill();
-    super::remove_tab(&s, id);
-    side_text(&s);
-    inp.feed(&s, format!("\x1b[<32;6;{}M", top).as_bytes());
-    assert_eq!(tab_names(&s), "ab");
-    inp.feed(&s, format!("\x1b[<0;6;{}m", top).as_bytes());
-    close_group_tabs(&s, &dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn sort_tabs_sorts_within_group() {
-    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let (s, dir) = group_tabs("mv3", &["z", "b", "a"]);
-    set_groups(&s, &["B", "A", "A"]);
-    super::lock(&s).sort_tabs();
-    assert_eq!(tab_names(&s), "zab");
+    let (s, dir) = group_tabs("order", &["f", "e", "d", "c", "b", "a", "z"]);
+    set_groups(
+        &s,
+        &["/x/a-b", "/x/a/c", "/x/a", "/x/a-b", "/x/a/c", "/x/a", "/y"],
+    );
+    // 1 つだけ: z。/x/a: a d、/x/a/c: b e、/x/a-b: c f ("-" は "/" より前の文字だが、階層の順で /x/a の子が先)
+    assert_eq!(tab_names(&s), "zadbecf");
     close_group_tabs(&s, &dir);
 }
 

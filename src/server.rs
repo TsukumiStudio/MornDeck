@@ -579,8 +579,6 @@ enum SessionItem {
     Name,
     Dest,
     AutoYes,
-    MoveUp,
-    MoveDown,
     Close,
     Done,
     KeepOpen,
@@ -780,8 +778,6 @@ enum Row {
     AddDest,
     /// 通知音とポップアップを試す
     TestAlert,
-    /// タブを名前の abc 順に並べる
-    SortTabs,
     Close,
 }
 
@@ -795,7 +791,6 @@ fn menu_rows(st: &State) -> Vec<Row> {
         Row::Links,
         Row::Preview,
         Row::PreviewWidth,
-        Row::SortTabs,
         Row::Head("Notifications"),
         Row::Sound,
         Row::Popup,
@@ -969,7 +964,6 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
             _ => (sub("+ Add webhook"), String::new()),
         },
         Row::TestAlert => (sub("Test sound and popup"), String::new()),
-        Row::SortTabs => (sub("Sort tabs (A→Z)"), String::new()),
         Row::Close => ("Close (F12)".into(), String::new()),
     }
 }
@@ -1140,48 +1134,11 @@ impl State {
         let line = v.to_string();
         self.subs.retain(|s| s.send(line.clone()).is_ok());
     }
-    /// タブを名前 (無ければタイトル) の abc 順に並べる。大文字と小文字は区別しない。グループの中だけで並べ、グループの順は変えない。表示中のタブはそのまま
-    fn sort_tabs(&mut self) {
-        let keep = self.keep_place();
-        let order: Vec<String> = self.groups().into_iter().map(|g| g.0).collect();
-        self.tabs.sort_by_cached_key(|t| {
-            (
-                order.iter().position(|g| *g == t.group),
-                t.name.as_ref().unwrap_or(&t.title).to_lowercase(),
-            )
-        });
-        self.restore_place(keep);
-        log_event(&self.sock, "ui", &json!({"sort_tabs": true}));
-    }
-    /// タブを from の位置から to の位置へ動かす。表示中のタブと F12 のカーソルは同じタブのまま
-    fn move_tab(&mut self, from: usize, to: usize) {
-        let n = self.tabs.len();
-        if from >= n || to >= n {
-            return;
-        }
-        // 動かせるのは同じグループの中だけ。外へ引っ張ったらグループの端で止める
-        let Some((_, range)) = self.groups().into_iter().find(|g| g.1.contains(&from)) else {
-            return;
-        };
-        let to = to.clamp(range.start, range.end - 1);
-        if from == to {
-            return;
-        }
-        let keep = self.keep_place();
-        let t = self.tabs.remove(from);
-        self.tabs.insert(to, t);
-        self.restore_place(keep);
-        log_event(
-            &self.sock,
-            "ui",
-            &json!({"move_tab": self.tabs[to].id, "to": to}),
-        );
-    }
     fn tab_json(&self, i: usize) -> Value {
         let t = &self.tabs[i];
         json!({
             "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "busy": busy(t), "active": i == self.active,
-            "owner": t.owner, "cwd": tab_cwd(t), "last_used": t.last_used,
+            "owner": t.owner, "cwd": tab_cwd(t), "group": t.group, "last_used": t.last_used,
             "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
         })
     }

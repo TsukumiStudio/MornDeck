@@ -67,7 +67,6 @@ The menu has:
 | Name | `Enter`, type, `Enter` (empty clears it) |
 | Webhook (`owner`) | `←` `→` |
 | AutoYes | `←` `→` (the sidebar marks AutoYes tabs with `»` before the name) |
-| Move up / Move down | `Enter`, or drag the tab |
 | Delete tab… | `Enter`, then choose "Delete" |
 
 ### Folder groups
@@ -77,9 +76,9 @@ The sidebar groups tabs by the folder they are in. Inside a git repository, the 
 - A heading reads `▾ folder-name`. When two folders share a name, the parent is added, as in `work/app`; if the parents match too, more of the path is added until the headings differ (`x/a/app` and `y/a/app`).
 - Click a heading, or select it with `F12` and press `Enter` or `→`, to collapse or expand the group. A collapsed heading reads `▸ folder-name (number of tabs)`.
 - A collapsed heading shows `●` when a tab inside is Unread, and the tab's mark when one is asking for approval or needs a login. The tab on screen stays visible under its heading even when the group is collapsed.
-- Dragging a tab and Move up / Move down work only within its group.
+- The order is fixed and cannot be changed by hand: tabs alone in their folder first, by name (A to Z, ignoring case), then the groups in folder order (a folder's subfolders right after it), each sorted by name. A tab without a name sorts by its title. Renaming a tab moves it to its new place.
 - Groups start expanded. Collapsing is not saved, so all groups are expanded again after `mdeck restart`.
-- Groups are made automatically; you cannot create, remove or rename them. The commands, the API and MCP have no group operations either (the `cwd` of each tab in `list_tabs` tells which folder it is in).
+- Groups are made automatically; you cannot create, remove or rename them. The commands, the API and MCP have no group operations either (in `list_tabs`, each tab's `cwd` is the folder it is in and `group` is its group's folder; tabs are listed in the sidebar's order).
 
 When the shell in a tab ends (`exit` and so on), the tab closes.
 

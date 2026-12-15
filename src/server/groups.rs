@@ -91,7 +91,8 @@ pub(super) fn group_loop(s: Shared) {
 }
 
 impl State {
-    /// 古くなったタブのグループを調べ直し、変わっていれば並べ直す。並べ直したら true
+    /// 古くなったタブのグループを調べ直し、決まった順 (sort_groups) に並べ直す。グループか並びが変わったら true。
+    /// 名前やタイトルが変わっても並びが変わるので、描くたびと 1 秒ごとに呼ぶ
     pub(super) fn refresh_groups(&mut self) -> bool {
         let now = std::time::Instant::now();
         // 見出しが出たり消えたりするので、変える前のカーソルの指すものを覚える
@@ -108,14 +109,14 @@ impl State {
                 changed = true;
             }
         }
-        if changed {
-            self.sort_groups();
+        if self.sort_groups() || changed {
             self.restore_place(keep);
+            return true;
         }
-        changed
+        false
     }
 
-    /// 同じグループのタブが続けて並ぶように並べ直す。グループは最初に出てくる順、中は今の順。表示中のタブと F12 のカーソルは同じものを指したまま
+    /// 決まった順に並べ直す。表示中のタブと F12 のカーソルは同じものを指したまま
     #[cfg(all(test, unix))]
     pub(super) fn regroup(&mut self) {
         let keep = self.keep_place();
@@ -123,30 +124,33 @@ impl State {
         self.restore_place(keep);
     }
 
-    /// タブが 1 つだけのフォルダ (見出しを付けない) を先に、2 つ以上のグループをあとに並べる。それぞれの中は最初に出てくる順
-    pub(super) fn sort_groups(&mut self) {
+    /// タブの並びは手で変えられず、いつも次の順。タブが 1 つだけのフォルダ (見出しを付けない) を先に、名前の abc 順。
+    /// そのあとタブが 2 つ以上のグループを、フォルダの階層の順 (親のすぐ後に子) に。グループの中は名前の abc 順。
+    /// 名前は付けた名前、無ければタイトルで、大文字と小文字は区別しない。並びが変わったら true
+    pub(super) fn sort_groups(&mut self) -> bool {
         let active = self.tabs.get(self.active).map(|t| t.id);
-        let mut order: Vec<String> = Vec::new();
+        let before: Vec<u32> = self.tabs.iter().map(|t| t.id).collect();
+        let mut count: HashMap<String, usize> = HashMap::new();
         for t in &self.tabs {
-            if !order.contains(&t.group) {
-                order.push(t.group.clone());
-            }
+            *count.entry(t.group.clone()).or_default() += 1;
         }
-        let count = |g: &str| self.tabs.iter().filter(|t| t.group == g).count();
-        let rank: Vec<(bool, String)> = order.iter().map(|g| (count(g) > 1, g.clone())).collect();
-        let pos = |g: &str| {
-            let (multi, i) = rank
-                .iter()
-                .enumerate()
-                .find(|(_, (_, k))| k == g)
-                .map(|(i, (m, _))| (*m, i))
-                .unwrap_or((true, usize::MAX));
-            (multi, i)
-        };
-        self.tabs.sort_by_key(|t| pos(&t.group));
+        self.tabs.sort_by_cached_key(|t| {
+            let multi = count[&t.group] > 1;
+            let folder: Vec<String> = if multi {
+                Path::new(&t.group)
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let name = t.name.as_ref().unwrap_or(&t.title).to_lowercase();
+            (multi, folder, name, t.id)
+        });
         if let Some(i) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
             self.active = i;
         }
+        self.tabs.iter().map(|t| t.id).ne(before)
     }
 
     /// 表示中のタブと、F12 のカーソルが指すものを覚える。サイドバーの行が変わる前 (並べ替え・グループの開け閉め・タブの追加と削除) に呼ぶ

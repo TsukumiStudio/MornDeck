@@ -187,9 +187,6 @@ pub(super) struct Input {
     resizing: bool,
     /// 右の Unread の列の境界をドラッグしている
     resizing_preview: bool,
-    /// サイドバーのタブをドラッグして並べ替えている。値はそのタブの id
-    /// (位置で持つと、ドラッグ中にほかの並べ替えやタブの削除が起きたとき別のタブを引きずる)
-    moving: Option<u32>,
 }
 
 impl Input {
@@ -309,28 +306,6 @@ impl Input {
             mark(s, &mut st);
             return false;
         }
-        // タブのドラッグ。乗った行のタブの位置へ動かす
-        if let Some(id) = self.moving {
-            if motion && button == 0 {
-                // つかんだタブが閉じられていたら、ドラッグをやめる
-                let Some(from) = st.tabs.iter().position(|t| t.id == id) else {
-                    self.moving = None;
-                    return false;
-                };
-                if let Some(Hit::Side(row)) = hit
-                    && let Some(SideRow::Tab(to)) = st.row_at(row)
-                    && to != from
-                {
-                    st.move_tab(from, to);
-                    mark(s, &mut st);
-                }
-                return false;
-            }
-            if !press {
-                self.moving = None;
-                return false;
-            }
-        }
         // ボタンを押していない移動 (ホバー)。サイドバーの行を明るくし、ポップアップの項目は選ぶ
         if motion && button == 3 {
             let hover = match hit {
@@ -402,7 +377,6 @@ impl Input {
                     if let Some(SideRow::Tab(i)) = st.row_at(row) {
                         st.active = i;
                         st.prefix = false;
-                        self.moving = Some(st.tabs[i].id);
                         mark(s, &mut st);
                         return false;
                     }
