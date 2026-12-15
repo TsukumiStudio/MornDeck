@@ -9,7 +9,7 @@ struct MornDeckApp: App {
     }
 }
 
-/// つないだ後は Mac の mdeck app の画面 (/deck) をそのまま出す。つなぐ前とトークンが合わないときはペアリングの画面
+/// つないだ後は Mac の mdeck app の画面 (/mdeck) をそのまま出す。つなぐ前とトークンが合わないときはペアリングの画面
 struct RootView: View {
     @State private var pairing = Pairing.load()
     @State private var notice: String?

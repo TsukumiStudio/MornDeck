@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// `mdeck app pair` が出すリンク (`https://<host>/deck/#token=<16 進 64 文字>`) の中身。
+/// `mdeck app pair` が出すリンク (`https://<host>/mdeck/#token=<16 進 64 文字>`) の中身。
 /// `morndeckapp://pair?link=<そのリンク>` (QR をカメラで読んだときにアプリで開く形) も受ける
 struct Pairing: Equatable, Codable {
     let url: URL
@@ -13,7 +13,8 @@ struct Pairing: Equatable, Codable {
     }
 
     init?(link raw: String) {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 端末の幅で折り返したリンクをコピーすると、途中に改行や空白が入る
+        var s = raw.components(separatedBy: .whitespacesAndNewlines).joined()
         if let c = URLComponents(string: s), c.scheme == "morndeckapp" {
             guard let inner = c.queryItems?.first(where: { $0.name == "link" })?.value else { return nil }
             s = inner

@@ -1,7 +1,7 @@
 import SwiftUI
 import WebKit
 
-/// Mac の mdeck app の画面 (tailscale serve の /deck) を出す殻。画面と API は Web 版と同じものを使う
+/// Mac の mdeck app の画面 (tailscale serve の /mdeck) を出す殻。画面と API は Web 版と同じものを使う
 struct DeckView: View {
     let pairing: Pairing
     /// 開くタブの id (画面の ?tab=)
@@ -9,7 +9,8 @@ struct DeckView: View {
     /// トークンが合わない (画面がログインの欄を出した) ときに呼ぶ
     let onUnpair: (String?) -> Void
 
-    @State private var failed = false
+    /// つながらない理由。nil なら画面を出す
+    @State private var failure: String?
     @State private var reloads = 0
 
     private var start: URL {
@@ -25,19 +26,19 @@ struct DeckView: View {
                 pairing: pairing,
                 start: start,
                 reloads: reloads,
-                onLoad: { ok in failed = !ok },
+                onLoad: { failure = $0 },
                 onSignin: { onUnpair(L.tokenRejected) }
             )
             .ignoresSafeArea()
-            .opacity(failed ? 0 : 1)
-            if failed {
+            .opacity(failure == nil ? 1 : 0)
+            if let failure {
                 VStack(spacing: 16) {
                     Image(systemName: "wifi.exclamationmark")
                         .font(.system(size: 40))
                         .foregroundStyle(.secondary)
                     Text(L.cannotReach)
                         .font(.title3.bold())
-                    Text(L.cannotReachHint)
+                    Text(failure)
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -61,7 +62,8 @@ private struct DeckWebView: UIViewRepresentable {
     let pairing: Pairing
     let start: URL
     let reloads: Int
-    let onLoad: (Bool) -> Void
+    /// 読み込めたら nil、だめなら理由
+    let onLoad: (String?) -> Void
     let onSignin: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -122,7 +124,7 @@ private struct DeckWebView: UIViewRepresentable {
                 && url.path.hasPrefix(parent.pairing.url.path)
         }
 
-        // /deck の外 (返事の中のリンクなど) は Safari で開く
+        // /mdeck の外 (返事の中のリンクなど) は Safari で開く
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { return decisionHandler(.cancel) }
@@ -135,6 +137,16 @@ private struct DeckWebView: UIViewRepresentable {
             decisionHandler(.cancel)
         }
 
+        // tailscale serve は、mdeck app が止まっていても 502 のページを返す。空の画面を出さずに理由を知らせる
+        func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            guard response.isForMainFrame, let status = (response.response as? HTTPURLResponse)?.statusCode, status >= 400 else {
+                return decisionHandler(.allow)
+            }
+            decisionHandler(.cancel)
+            parent.onLoad(L.httpFailure(status))
+        }
+
         // target="_blank" のリンク
         func webView(_ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -145,7 +157,7 @@ private struct DeckWebView: UIViewRepresentable {
         }
 
         func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-            parent.onLoad(true)
+            parent.onLoad(nil)
         }
 
         func webView(_ web: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -157,8 +169,10 @@ private struct DeckWebView: UIViewRepresentable {
         }
 
         private func failed(_ error: Error) {
-            if (error as NSError).code == NSURLErrorCancelled { return }
-            parent.onLoad(false)
+            let e = error as NSError
+            // 102 は上の応答の判定で自分が止めたもの (理由はもう出ている)
+            if e.code == NSURLErrorCancelled || (e.domain == "WebKitErrorDomain" && e.code == 102) { return }
+            parent.onLoad(L.networkFailure(e.code))
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
