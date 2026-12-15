@@ -300,7 +300,7 @@ fn set_entry(port: u16, secret: &str) -> std::io::Result<()> {
 }
 
 /// 定期の見回り: 持ち主と Funnel を読み直し、古い /mdeck の設定 (秘密のパスの無いもの) を直す。
-/// 設定が無いときは足さない (tailnet に出すのは `mdeck app on` をしたときだけ)
+/// 設定が無いときは足さない。on または pair で設定する。
 pub(super) fn watch(gate: &Gate, port: u16) {
     loop {
         gate.refresh();
@@ -315,8 +315,25 @@ pub(super) fn watch(gate: &Gate, port: u16) {
 
 /// `mdeck app on`: tailnet に出す
 pub(super) fn on(sock: &str) -> std::io::Result<()> {
-    let (port, secret) = (port(), secret(sock)?);
-    match entry(&serve_status()?, port, &secret) {
+    ensure_private_route(sock, port())?;
+    status(sock)
+}
+
+fn check_route(serve: &Value, port: u16, secret: &str) -> std::io::Result<Entry> {
+    if serve["AllowFunnel"].as_object().is_some_and(|m| {
+        m.iter()
+            .any(|(host, on)| host.ends_with(":443") && on == true)
+    }) {
+        return Err(std::io::Error::other(
+            "Tailscale Funnel is enabled on port 443",
+        ));
+    }
+    Ok(entry(serve, port, secret))
+}
+
+pub(super) fn ensure_private_route(sock: &str, port: u16) -> std::io::Result<()> {
+    let secret = secret(sock)?;
+    match check_route(&serve_status()?, port, &secret)? {
         Entry::Ready => {}
         Entry::Missing | Entry::Stale => set_entry(port, &secret)?,
         Entry::Other => {
@@ -325,7 +342,7 @@ pub(super) fn on(sock: &str) -> std::io::Result<()> {
             )));
         }
     }
-    status(sock)
+    Ok(())
 }
 
 /// `mdeck app off`: tailnet から下げる。ほかのものが使っていれば触らない
@@ -418,6 +435,14 @@ mod tests {
             json!({"Self": {"UserID": 7, "DNSName": "Mac.t.ts.net."}, "User": {"7": {"LoginName": "me@example.com"}, "8": {"LoginName": "x@example.com"}}}),
             json!({"Web": {"mac.t.ts.net:443": {"Handlers": {"/mdeck": {"Proxy": "http://127.0.0.1:8765/s3"}}}}}),
         )
+    }
+
+    #[test]
+    fn pairing_never_adds_routes_on_a_public_port() {
+        let mut serve = json!({"AllowFunnel":{"host:443":true}});
+        assert!(check_route(&serve, 8765, "s").is_err());
+        serve["AllowFunnel"] = json!({"host:8443":true});
+        assert_eq!(check_route(&serve, 8765, "s").unwrap(), Entry::Missing);
     }
 
     #[test]

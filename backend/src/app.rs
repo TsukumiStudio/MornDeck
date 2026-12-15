@@ -49,7 +49,7 @@ usage: mdeck app [on | off]
 The mdeck server starts and stops the listener by itself (127.0.0.1:8765).
 
 For the current iPhone app, which still uses a token:
-  mdeck app pair [--token-file PATH] [url]   print a link and a QR code to open once on the phone. Do not share it
+  mdeck app pair [--token-file PATH] [url]   set up Tailscale Serve and print the iPhone QR code. Do not share it
 ";
 
 pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
@@ -159,7 +159,7 @@ fn probe(addr: SocketAddr, token: &str) -> Probe {
     };
     match ask() {
         Ok(l) if l.split(' ').nth(1) == Some("401") => Probe::Rejected,
-        Ok(l) if l.starts_with("HTTP/") => Probe::Accepted,
+        Ok(l) if l.split_whitespace().nth(1) == Some("200") => Probe::Accepted,
         _ => Probe::Down,
     }
 }
@@ -182,10 +182,7 @@ fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
     let token = load_or_create_token(&file)?;
     match probe(run.addr, &token) {
         Probe::Accepted => {}
-        Probe::Down => eprintln!(
-            "MornDeck is not listening on {}; open mdeck before opening the link",
-            run.addr
-        ),
+        Probe::Down => return Err(std::io::Error::other("Open mdeck before pairing the phone")),
         Probe::Rejected => {
             return Err(std::io::Error::other(format!(
                 "MornDeck on {} uses another token than {}. Run `mdeck restart`, then try again",
@@ -197,12 +194,15 @@ fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
     let url = match url {
         Some(u) => u,
         None => {
+            gateway::ensure_private_route(sock, run.addr.port())?;
             let status = gateway::serve_status()?;
-            serve_url(&status, run.addr.port()).ok_or_else(|| {
-                std::io::Error::other(
-                    "MornDeck is not on your tailnet. Run `mdeck app on`, then try again",
-                )
-            })?
+            serve_url(&status, run.addr.port())
+                .filter(|u| u.starts_with("https://"))
+                .ok_or_else(|| {
+                    std::io::Error::other(
+                        "Tailscale HTTPS is not ready. Check Tailscale and try again",
+                    )
+                })?
         }
     };
     let link = pair_link(&url, &token);
@@ -1204,11 +1204,8 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
 
 fn serve(sock: &str, listener: TcpListener, gate: Arc<gateway::Gate>) -> std::io::Result<()> {
     let token_file = token_file(sock, None);
-    let token = if token_file.exists() {
-        load_or_create_token(&token_file).ok()
-    } else {
-        None
-    };
+    // 初回の pair が gateway の起動後でも、再起動せず同じトークンを使う。
+    let token = load_or_create_token(&token_file).ok();
     // 0.5.43 までのブラウザの通知が使っていたもの
     for f in ["push.json", "vapid.pem"] {
         let _ = std::fs::remove_file(app_dir(sock).join(f));
