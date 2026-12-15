@@ -11,6 +11,7 @@ struct PairView: View {
     private let canScan = DataScannerViewController.isSupported
 
     var body: some View {
+        GeometryReader { geo in
         ScrollView {
             VStack(spacing: 28) {
                 VStack(spacing: 12) {
@@ -25,7 +26,6 @@ struct PairView: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.top, 48)
 
                 VStack(alignment: .leading, spacing: 14) {
                     Text(L.stepsTitle)
@@ -93,9 +93,11 @@ struct PairView: View {
                 }
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            .padding(.vertical, 32)
             .frame(maxWidth: 480)
-            .frame(maxWidth: .infinity)
+            // 背の高い画面では上下の真ん中に置く
+            .frame(maxWidth: .infinity, minHeight: geo.size.height)
+        }
         }
         .background(Color(.systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
