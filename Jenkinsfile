@@ -1,4 +1,4 @@
-// macOS の検査と mac 版のリリースは Mac mini の Jenkins (TsukumiStudio/MornJenkins) で動かす。Linux・Windows は Actions
+// macOS の検査と mac 版のリリースは Jenkins (TsukumiStudio/MornJenkins) で動かす。Linux・Windows は Actions
 // main・同じリポジトリの PR は検査と組み立て。v1.2.3 形式のタグでは、MornNotary の署名・GitHub Release・Homebrew tap 更新まで進む。
 // Jenkins 全体の MORN_RELEASE_DRY_RUN が false でないときは、外に出る処理をせずやることを表示するだけ
 @Library('MornJenkins') _

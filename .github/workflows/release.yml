@@ -7,7 +7,7 @@ on:
 permissions: {}
 
 jobs:
-  # mac 版のリリース (署名・Release 作成・tap 更新) は Mac mini の Jenkins (Jenkinsfile) が行う。
+  # mac 版のリリース (署名・Release 作成・tap 更新) は Jenkins (Jenkinsfile) が行う。
   # このジョブは変数 MORN_RELEASE_AUTOMATION を true にしたときだけ動く (Jenkins から戻すとき。Jenkins 側は MORN_RELEASE_DRY_RUN を true に)
   release:
     if: vars.MORN_RELEASE_AUTOMATION == 'true'

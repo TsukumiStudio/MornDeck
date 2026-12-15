@@ -1038,7 +1038,7 @@ pub fn request(sock: &str, req: &Value) -> std::io::Result<Value> {
 #[test]
 fn user_lookup_failure_means_the_session_is_lost() {
     assert!(sys::name_is_uid(b"501\n"));
-    assert!(!sys::name_is_uid(b"matsufriends\n"));
+    assert!(!sys::name_is_uid(b"user\n"));
     assert!(!sys::name_is_uid(b"user1\n"));
     assert!(!sys::name_is_uid(b""));
 }
