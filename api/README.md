@@ -18,13 +18,16 @@ MornDeck (`backend/`) が出し、MornDeckApp (`app/`) が使う HTTP の API �
 | `GET /api/info` | `name`・`version`・`api` |
 | `GET /api/tabs` | `list_tabs` に、各タブの最後の発言 `last` を足したもの |
 | `GET /api/chat?tab=<id>` | 今の状態・質問・選択肢と `messages`。`get_answer` を呼ぶのでタブは既読になる |
-| `POST /api/send` `{tab, text}` | `send` (待たない) |
+| `POST /api/send` `{tab, text, follow_up?}` | `send` (待たない)。作業中の追加入力は `follow_up: true`。選択肢が出ていれば断る |
 | `POST /api/choose` `{tab, n, label?, question?}` | `choose` (待たない)。`label` と `question` は記録に使う |
 | `POST /api/interrupt` `{tab}` | Esc を送る。任意のキーを送る口は開けない |
 | `POST /api/answer` `{tab, text, question?}` | 選択肢に自由記述で答える。`press_keys` で文字、続けて Enter。1 行だけ |
 | `GET /api/folders` | 新しいタブのフォルダの候補 (開いているタブのフォルダを新しい順) と `home` |
 | `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `true` |
 | `POST /api/close` `{tab, confirm?}` | `close_tab`。`owner` が `morndeck-app` でも空でもないタブ (ほかの bot のもの) は、`confirm` にタブの名前か id が無いと 409 |
+| `POST /api/console` `{active?, keys?}` | 共有画面を取得。入力時は直前の応答の `active` が必要。ほかの端末と同じ画面を操作する |
 | `GET /api/events` | `subscribe` を 1 行 1 JSON で流す。20 秒おきに空行 |
 
 失敗はソケット API と同じ `{"ok": false, "error": {code, message}}`。HTTP の状態は `busy`・`tab_waiting` などが 409、タブが無いと 404、サーバーが止まっていると 503。
+
+端末に出力があったときは `{"event":"output","tabs":["…"]}` が届きます。開いているタブが含まれていればチャットを読み直します。シェルの出力は `kind: "shell"` のメッセージとしてプレーンテキストで表示します。

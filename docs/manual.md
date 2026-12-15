@@ -302,7 +302,10 @@ Enter the url that `mdeck app on` shows (`https://….ts.net/mdeck`) in the app.
 - It notifies you when an answer is needed. Notifications for replies can be turned on in the Notifications menu.
 - The app checks for new versions by itself and installs them when you quit.
 - A tab with another `owner` closes only after you type its name.
-- The iPhone app still uses a token for now. `mdeck app pair` prints a QR code and a link to open once on the phone. Do not share the link.
+- Use + to open a tab. Shell output appears in chat. Each tab holds up to 20 results of about 32 KiB each in memory until restart.
+- You can send follow-ups while an agent works. Answer any visible choices first.
+- Shared terminal controls the same screen as the Mac. Press F12 for the menu. This view shows unmasked terminal contents and your actions affect other connected screens.
+- Sign in to Tailscale on both devices. On the Mac, pairing configures Serve automatically. Tailscale may ask you to enable HTTPS the first time. `mdeck app pair` prints a QR code and a link to open once on the phone. Do not share the link.
 
 The HTTP API is described in [api/README.md](../api/README.md) (Japanese).
 
