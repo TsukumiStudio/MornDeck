@@ -396,6 +396,9 @@ async function loadChat(scroll) {
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   chat = v;
   chat.state = shownState(id, v.state);
+  // 確認で No を選んだ後など。claude はフックを送らず、サーバーは確認待ちのままにする。選択肢が画面に無ければ送れるようにする
+  chat.force = stopped.has(id) || (chat.state === "waiting" && !chat.options?.length);
+  if (chat.force && chat.state === "waiting") chat.state = "idle";
   const t = tabs.find((x) => x.id === id);
   if (t) {
     Object.assign(t, v.tab, { unread: false });
@@ -748,7 +751,7 @@ $("composer").addEventListener("submit", async (e) => {
   sending = true;
   updateComposer();
   try {
-    const v = await api("api/send", { tab: current, text, force: stopped.has(current) });
+    const v = await api("api/send", { tab: current, text, force: !!chat?.force });
     if (v.ok) {
       $("input").value = "";
       autoGrow();
