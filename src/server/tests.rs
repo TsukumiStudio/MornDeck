@@ -1704,6 +1704,7 @@ fn saved_options_belong_to_the_agent_they_started() {
 }
 
 /// codex を権限フラグ付きで開いたタブで claude に替えたら、一覧の yolo は消え、保存にも codex 向けと残る
+#[cfg(unix)]
 #[test]
 fn switching_agents_drops_the_options_of_the_old_one() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
