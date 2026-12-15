@@ -132,8 +132,8 @@ URLs in a tab (plain `http://` / `https://` text, also across wrapped lines, and
 
 In zsh tabs, the candidates `Tab` would offer are shown in a dim color while you type: the rest of the word after the cursor and, when there are several, a list on the line below (`+12` counts the ones that do not fit).
 
-- `→` accepts the candidate shown after the cursor. In the middle of a line it moves the cursor as before.
-- `Tab` is still zsh's own completion.
+- `→` or `Tab` accepts the text shown after the cursor. In the middle of a line `→` moves the cursor as before.
+- When no text is shown after the cursor (nothing to offer, or only the list below), `Tab` is zsh's own completion, or whatever you bound to it. After that the preview stays away until you type the next character, so pressing `Tab` again goes through zsh's candidates.
 - A candidate that is only shown is not part of the line: `Enter` runs just what you typed.
 - Nothing is shown for arguments of commands without a completion definition, or inside quotes.
 

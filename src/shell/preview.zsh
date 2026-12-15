@@ -1,4 +1,4 @@
-# 補完のプレビュー: 打っている途中に、Tab で出るのと同じ候補をカーソルの後ろと下の行に薄く出す。→ で確定する。
+# 補完のプレビュー: 打っている途中に、Tab で出るのと同じ候補をカーソルの後ろと下の行に薄く出す。→ か Tab で確定する。
 # 候補は zsh の補完を裏のプロセスで動かして集めるので、打つ手は止まらない
 () {
   emulate -L zsh
@@ -184,15 +184,28 @@ _mdeck_pv_finish() {
   zle -R
 }
 
-# →: 行の終わりで候補が出ていれば確定する。それ以外は元の動き
-_mdeck_pv_accept() {
+# カーソルの後ろに続きの文字が出ていれば確定する。下の行の一覧だけなら何もしない (偽を返す)
+_mdeck_pv_take() {
   local word="${LBUFFER#$_mdeck_pv_head}"
-  if [[ $CURSOR -eq $#BUFFER && -n $_mdeck_pv_best && ${(L)_mdeck_pv_best[1,$#word]} == ${(L)word} ]]; then
-    LBUFFER="$_mdeck_pv_head$_mdeck_pv_best"
-    _mdeck_pv_clear
-  else
-    zle ${_mdeck_pv_right:-forward-char}
-  fi
+  [[ $CURSOR -eq $#BUFFER && $LBUFFER == "$_mdeck_pv_head"* ]] || return 1
+  (( $#_mdeck_pv_best > $#word )) && [[ ${(L)_mdeck_pv_best[1,$#word]} == ${(L)word} ]] || return 1
+  LBUFFER="$_mdeck_pv_head$_mdeck_pv_best"
+  _mdeck_pv_clear
+}
+
+# →: 確定するものが無ければ元の動き
+_mdeck_pv_accept() {
+  _mdeck_pv_take || zle $_mdeck_pv_right
+}
+
+# Tab: 確定するものが無ければ元の動き (zsh の補完や、利用者が割り当てたもの)
+_mdeck_pv_tab() {
+  _mdeck_pv_take && return
+  zle $_mdeck_pv_tab_orig
+  # 次の字を打つまで出さない。出すと、Tab の連打で候補を順に入れている途中の Tab が確定になる
+  _mdeck_pv_cancel
+  _mdeck_pv_clear
+  _mdeck_pv_for=$BUFFER$'\0'$CURSOR
 }
 
 zle -N _mdeck_pv_receive
@@ -203,3 +216,6 @@ typeset -g _mdeck_pv_right=${"$(bindkey '^[[C')"##* }
 [[ $_mdeck_pv_right == undefined-key ]] && _mdeck_pv_right=forward-char
 bindkey '^[[C' _mdeck_pv_accept
 bindkey '^[OC' _mdeck_pv_accept
+# 文字列を割り当てている人 (bindkey -s) の Tab はそのままにする
+typeset -g _mdeck_pv_tab_orig=${"$(bindkey '^I')"##* }
+[[ $_mdeck_pv_tab_orig == *\" ]] || { zle -N _mdeck_pv_tab; bindkey '^I' _mdeck_pv_tab }

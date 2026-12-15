@@ -99,7 +99,7 @@ api '{"cmd":"send","tab":"agent","text":"again","wait":false}' >/dev/null
 [ "$(answer)" = "echo: again" ] || fail "answer after restart: $(answer)"
 echo "ok: restart kept the session ($after)"
 
-# 5. 補完のプレビュー: zsh のタブで途中まで打つと候補が出て、→ で確定し、.zshrc は今までどおり読まれる。出ているだけの候補は実行しない
+# 5. 補完のプレビュー: zsh のタブで途中まで打つと候補が出て、→ か Tab で確定し、.zshrc は今までどおり読まれる。出ているだけの候補は実行しない
 if ! command -v zsh >/dev/null; then echo "skip: completion preview (no zsh)"; exit 0; fi
 "$M" kill >/dev/null
 rm -f "$T/.mdeck/tabs.json"
@@ -124,6 +124,42 @@ keys '\u001b[C'
 see '^> echo Alpha_one\.txt'
 keys '\r'
 see '^Alpha_one\.txt *$'
+# Tab でも確定する。続きの文字が無く一覧だけのときの Tab は zsh の補完のまま (連打で候補を順に入れる)
+keys 'clear\r'
+sleep 1
+see '^> *$'
+keys 'echo al'
+see '^> echo alpha_one\.txt'
+keys '\t'
+see '^> echo Alpha_one\.txt'
+keys '\r'
+see '^Alpha_one\.txt *$'
+touch "$T/work/Beta.txt"
+keys 'clear\r'
+see '^> *$'
+keys 'ls '
+see '^Alpha_one\.txt  Alpha_two\.txt  Beta\.txt'
+keys '\t'
+sleep 1
+keys '\t'
+see '^> ls Alpha_one\.txt'
+sleep 1
+keys '\t'
+see '^> ls Alpha_two\.txt'
+keys '\u0003'
 keys 'echo $FROM_ZSHRC-${ZDOTDIR-unset}\r'
 see '^yes-unset'
+# 設定でオフにしたタブでは、Tab も zsh のまま (共通の頭までしか入らない)
+"$M" kill >/dev/null
+rm -f "$T/.mdeck/tabs.json"
+echo '{"usage": false, "completion": false}' > "$T/.mdeck/config.json"
+printf 'PS1="> "\nautoload -Uz compinit && compinit -i\n' > "$T/.zshrc"
+"$M" tabs >/dev/null
+api "{\"cmd\":\"open_tab\",\"name\":\"zsh\",\"run\":\"\",\"cwd\":\"$T/work\"}" >/dev/null
+see '^> *$'
+keys 'echo Al'
+sleep 2
+see '^> echo Al *$'
+keys '\t'
+see '^> echo Alpha_ *$'
 echo "ok: completion preview"
