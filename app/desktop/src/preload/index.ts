@@ -1,0 +1,17 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Bridge } from '../shared'
+
+const env = ipcRenderer.sendSync('env') as { platform: string; language: string }
+
+const bridge: Bridge = {
+  ...env,
+  savedUrl: () => ipcRenderer.invoke('saved-url'),
+  connect: (url) => ipcRenderer.invoke('connect', url),
+  disconnect: () => ipcRenderer.invoke('disconnect'),
+  call: (path, body) => ipcRenderer.invoke('call', path, body),
+  onEvent: (f) => void ipcRenderer.on('event', (_e, v) => f(v)),
+  onOnline: (f) => void ipcRenderer.on('online', (_e, v) => f(v)),
+  onCommand: (f) => void ipcRenderer.on('command', (_e, v) => f(v)),
+}
+
+contextBridge.exposeInMainWorld('morndeck', bridge)

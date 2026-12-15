@@ -1,0 +1,4 @@
+# 更新の配布口。GitHub の Latest は MornDeck 本体 (mdeck の更新の確認) のものなので、専用のタグに置く
+provider: generic
+url: https://github.com/TsukumiStudio/MornDeck/releases/download/app-feed
+updaterCacheDirName: morndeckapp-updater

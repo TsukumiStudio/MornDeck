@@ -1,0 +1,35 @@
+appId: studio.tsukumi.MornDeckApp
+productName: MornDeckApp
+copyright: TsukumiStudio
+directories:
+  output: release
+files:
+  - out/**
+  - package.json
+electronLanguages: [en, ja]
+extraResources:
+  - from: build/app-update.yml
+    to: app-update.yml
+  - from: node_modules/vue/LICENSE
+    to: licenses/vue.txt
+  - from: node_modules/vue-router/LICENSE
+    to: licenses/vue-router.txt
+# 署名した実行ファイルを、ほかのコードを動かす道具に使わせない
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+publish: null
+mac:
+  category: public.app-category.developer-tools
+  # Developer ID の署名と公証は release.sh が MornNotary でやり直す。ここでは権限 (entitlements) だけを決める
+  identity: '-'
+  hardenedRuntime: true
+  # JIT のほかは何も緩めない。このため、署名し直す前のものは起動しない (手元で試すのは npm run dev か e2e)
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  target:
+    - target: dir
+      arch: universal

@@ -1,0 +1,150 @@
+import { _electron, chromium, expect, type Page, test } from '@playwright/test'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fakeDeck } from './fake'
+
+let deck: Awaited<ReturnType<typeof fakeDeck>>
+let app: { close(): Promise<void> }
+let page: Page
+let data: string
+const shots = process.env['SHOTS']
+const shot = async (name: string) => {
+  if (shots) await page.screenshot({ path: join(shots, `${name}.png`) })
+}
+
+async function launch(): Promise<void> {
+  const lang = `(${process.env['APP_LANG'] ?? 'en'})`
+  const args = [`--user-data-dir=${data}`, '-AppleLanguages', lang]
+  const packed = process.env['MORNDECKAPP']
+  if (!packed) {
+    const electron = await _electron.launch({ args: ['.', ...args] })
+    app = electron
+    page = await electron.firstWindow()
+    return
+  }
+  // 配るものは Node の調査口を閉じてあるので、画面の側の口からつなぐ
+  const child = spawn(packed, ['--remote-debugging-port=0', ...args], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  const url = await new Promise<string>((done, fail) => {
+    let err = ''
+    child.stderr.on('data', (d) => {
+      err += d
+      const m = err.match(/DevTools listening on (ws:\S+)/)
+      if (m) done(m[1]!)
+    })
+    child.once('exit', (code) => fail(new Error(`exit ${code}: ${err}`)))
+  })
+  const browser = await chromium.connectOverCDP(url)
+  const context = browser.contexts()[0]!
+  page = context.pages()[0] ?? (await context.waitForEvent('page'))
+  app = {
+    close: async () => {
+      const exited = once(child, 'exit')
+      child.kill()
+      await exited
+    },
+  }
+}
+test.beforeAll(async () => {
+  deck = await fakeDeck()
+  data = mkdtempSync(join(tmpdir(), 'morndeckapp-'))
+  await launch()
+})
+test.afterAll(async () => {
+  await app?.close()
+  deck?.stop()
+  rmSync(data, { recursive: true, force: true })
+})
+
+test('URL を入れるだけでつながり、次からは覚えている', async () => {
+  const url = page.locator('#url')
+  await url.fill('http://mac.tail.ts.net/mdeck')
+  await page.locator('button[type=submit]').click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await shot('connect-error')
+  await url.fill(deck.url)
+  await page.locator('button[type=submit]').click()
+  await expect(page.locator('.tab')).toHaveCount(6)
+  await app.close()
+  await launch()
+  await expect(page.locator('.tab')).toHaveCount(6)
+  await expect(page.locator('.side h2')).toHaveText(['infra', 'shop'])
+})
+
+test('許可の確認に答える', async () => {
+  await page.locator('.tab', { hasText: 'payments' }).click()
+  await expect(page.locator('.ask')).toContainText('git push origin main')
+  await expect(page.locator('.bubble td').first()).toHaveText('40.00')
+  await shot('ask')
+  await page.locator('.option').first().click()
+  await expect(page.locator('.busy')).toBeVisible()
+  expect(deck.calls.at(-1)).toMatchObject({ path: '/api/choose', body: { tab: 't2', n: 1 } })
+})
+
+test('文を送ると返事が届き、書きかけはタブを替えても残る', async () => {
+  await page.locator('.tab', { hasText: 'storefront' }).click()
+  const box = page.locator('.composer textarea')
+  await expect(page.locator('.bubble')).toHaveCount(40)
+  // 開いたら最新が見えている
+  await expect(page.locator('.bubble').last()).toBeInViewport()
+  await box.fill('half written')
+  await page.locator('.tab', { hasText: 'deploy' }).click()
+  await expect(box).toHaveValue('')
+  await page.locator('.tab', { hasText: 'storefront' }).click()
+  await expect(box).toHaveValue('half written')
+  await box.fill('line 1')
+  await box.press('Shift+Enter')
+  await box.pressSequentially('line 2')
+  await box.press('Enter')
+  await expect(page.locator('.bubble').last()).toContainText('echo: line 1')
+  expect(deck.calls.at(-1)!.body).toMatchObject({ tab: 't4', text: 'line 1\nline 2' })
+  await expect(box).toHaveValue('')
+  await expect(page.locator('.bubble').last()).toBeInViewport()
+})
+
+test('タブを絞り込み、開き、閉じる', async () => {
+  const filter = page.locator('input[type=search]')
+  await filter.fill('pay')
+  await expect(page.locator('.tab')).toHaveCount(1)
+  await filter.press('Enter')
+  await expect(page.locator('.chat-title h1')).toHaveText('payments')
+  // ほかの持ち主のタブは名前を打つまで閉じられない
+  await page.locator('.chat-head .icon').click()
+  const close = page.locator('.dialog .danger')
+  await expect(close).toBeDisabled()
+  await shot('close')
+  await page.locator('#confirm').fill('payments')
+  await close.click()
+  await expect(page.locator('.tab')).toHaveCount(5)
+  await page.locator('.side-head .icon').click()
+  await expect(page.locator('#cwd')).toHaveValue('/Users/me/git/shop')
+  await page.locator('#name').fill('fresh')
+  await shot('new-tab')
+  await page.locator('.dialog .primary').click()
+  await expect(page.locator('.chat-title h1')).toHaveText('fresh')
+})
+
+test('切れたら知らせ、つながったら戻る', async () => {
+  deck.drop()
+  await expect(page.locator('.offline')).toBeVisible()
+  await expect(page.locator('.offline')).toBeHidden({ timeout: 10_000 })
+})
+
+test('画面は外へ出られず、Node も使えない', async () => {
+  const r = await page.evaluate(async () => ({
+    node: typeof (globalThis as Record<string, unknown>)['require'],
+    fetched: await fetch('https://example.com').then(
+      () => true,
+      () => false,
+    ),
+  }))
+  expect(r).toEqual({ node: 'undefined', fetched: false })
+  const before = page.url()
+  await page.evaluate(() => void (location.href = 'https://example.com'))
+  await page.waitForTimeout(300)
+  expect(page.url()).toBe(before)
+})
