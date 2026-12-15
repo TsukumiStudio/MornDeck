@@ -278,24 +278,25 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 ]}
 ```
 
-## Chat app (preview)
+## MornDeckApp
 
-`mdeck app` (MornDeckApp) serves a page that shows each tab as a chat, for browsers on a Mac, Windows or a phone: tabs on the left, the conversation in bubbles on the right, options as buttons. It is a preview. The design is in [app-design.ja.md](app-design.ja.md) (Japanese).
+MornDeckApp shows each tab as a chat: tabs on the left, the conversation on the right, options as buttons. It is a separate app, and connects to MornDeck by its url alone.
 
 ```bash
-mdeck app                      # serve on http://127.0.0.1:8765/mdeck/ (Ctrl+C stops it; the server and tabs keep running)
-tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765   # once: HTTPS for phones and other computers, inside your tailnet only
-mdeck app pair                 # print a QR code and a link to open once on a device
+mdeck app on     # once: let your other devices reach MornDeck over Tailscale, and show the url
+mdeck app        # show the url, and the reason when it cannot be reached
+mdeck app off    # take it off the tailnet
 ```
 
-`pair` finds the address from `tailscale serve` and uses the token of the `mdeck app` that is running. If there is no such address, or the token does not match, it says what to run. To use another address, pass it: `mdeck app pair https://…`. To serve under another path, give the same one to both: `mdeck app --base /path` and `tailscale serve --set-path /path` (`--base /` for none).
+Enter the url (`https://….ts.net/mdeck`) in the app. There is no token or pairing.
 
-- It listens only on loopback or a Tailscale address (`--bind` refuses `0.0.0.0` and LAN addresses).
-- The API needs a token, read from `--token-file`, `MDECK_APP_TOKEN_FILE` or `~/.mdeck/app/token` (created if missing). `~/.mdeck/app/running.json` records which file the running app uses, not the token itself, so `pair` reads the same one. The `pair` link carries the token after `#`. Do not share it.
+- The mdeck server starts and stops the listener by itself. It listens on `127.0.0.1:8765` only; `mdeck app on` has `tailscale serve` forward `/mdeck` to it inside your tailnet, over HTTPS. It is never open to the internet: if Tailscale Funnel is on for the address, every request is refused.
+- Only devices signed in to the same Tailscale account as this computer get in. Other accounts and tagged devices are refused, and so are requests sent by web pages. **Any device signed in to your account can run anything on this computer as you**, so remove a lost device in the Tailscale admin console.
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
-- "+" opens a new tab (AutoYes is on by default). A tab with another `owner` closes only after you type its name.
-- Notifications (Web Push) arrive when an agent replies or shows options. They need `openssl`; the key is created at `~/.mdeck/app/vapid.pem` (`MDECK_APP_VAPID_KEY_FILE` changes it). On an iPhone or iPad, add the page to the Home Screen first.
-- The page is in Japanese when the device language is Japanese, otherwise in English.
+- A tab with another `owner` closes only after you type its name.
+- The iPhone app still uses a token for now. `mdeck app pair` prints a QR code and a link to open once on the phone. Do not share the link.
+
+The HTTP API is described in [api/README.md](../api/README.md) (Japanese).
 
 ## Webhook
 
@@ -322,7 +323,7 @@ With `owner`, the webhook receives only the events of tabs with the same `owner`
 
 ## Security
 
-- MornDeck listens only on `~/.mdeck/mdeck.sock`, a Unix socket that only you can read and write. It opens no network port. Only `mdeck app`, while it runs, listens on loopback or a Tailscale address; its API needs the token, and whoever has the token can run anything on the Mac as you ([Chat app](#chat-app-preview)).
+- MornDeck listens on `~/.mdeck/mdeck.sock`, a Unix socket that only you can read and write, and on `127.0.0.1:8765` for [MornDeckApp](#morndeckapp). The latter refuses everyone except your own Tailscale account (after `mdeck app on`) and the token of the iPhone app. Whoever gets in can run anything on the computer as you.
 - Anyone who can use this socket, the API or MCP can run anything on the Mac as you (`run` in `open_tab`, `send`, `press_keys`). An ssh key that may use MCP is as powerful as a shell.
 - Webhooks send the reply text to the receiver. To an `http://` URL, the text and the header secrets travel unencrypted.
 - `~/.mdeck/events.log` records API calls, replies and hook payloads; each string value is cut at 300 characters. `mcp.log` records the `SSH_CONNECTION` (client address) of each MCP session. Webhook header values are not logged, and webhook URLs are logged only up to the host.

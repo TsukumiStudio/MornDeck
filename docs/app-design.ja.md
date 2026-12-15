@@ -26,22 +26,25 @@ mdeck のタブを 1 人ずつのチャットの相手として、Mac・Windows�
 
 PWA にしたので、スマホでは「ホーム画面に追加」で全画面のアプリとして開ける。Service Worker は画面の部品だけを持ち、`/api` は毎回取りに行く。
 
-## つなぎ方
+## つなぎ方と認証
 
-- `mdeck app` が待ち受けるのはループバックと Tailscale のアドレス (100.64.0.0/10、fd7a:115c:a1e0::/48) だけ。`0.0.0.0` や LAN のアドレスは起動時に断る。
-- スマホや別の PC からは `tailscale serve` で、tailnet の中だけに HTTPS で出す (`https://<マシン名>.<tailnet>.ts.net/mdeck/`)。Service Worker と PWA には HTTPS が要るので、これを基本にする。Funnel (インターネットへの公開) は使わない。
-- 既定では下の階層 (`/mdeck`) に出す。`tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765` と `mdeck app` (変えるなら `--base`)。tailscale はパスの頭を外して渡し、`/mdeck` (末尾の `/` 無し) も `/` として渡す (1.102 で確かめた)。サーバーからは区別できないので、画面の参照 (`app.js` など) は `--base` から作った絶対パスにし、API・Service Worker・通知の場所は `app.js` の場所から解く。`/mdeck` で開かれた画面は `/mdeck/` へ移る (Service Worker の範囲に入れるため)。直に `/mdeck/...` で来たものも頭を外して扱う。`pair` は `/mdeck` を `/mdeck/` にしてリンクを作る。
+利用者は URL を入れるだけにする。トークンとペアリングは使わない (今の iPhone 版を除く)。実装は `backend/src/app/gateway.rs`。
 
-## 認証
+- mdeck サーバーが `mdeck app gateway` を子として起動し、落ちたら 5 秒後に起動し直す。子は標準入力のパイプが閉じると終わるので、サーバーより長生きしない。別プロセスなので、HTTP の側が落ちてもタブは止まらない。
+- 待ち受けは `127.0.0.1:8765` だけ。ほかの端末へは `tailscale serve` が `/mdeck` を tailnet の中だけに HTTPS で出す。出すのは `mdeck app on` をしたときだけで、更新しただけで勝手に公開しない。
+- 通す条件 (全部要る):
+  1. 秘密のパスを通った。`tailscale serve` の転送先は `http://127.0.0.1:8765/<秘密>` で、秘密は `~/.mdeck/app/serve-path` (本人だけが読める) と tailscale の設定にだけある。`tailscale serve` は外から来た身元のヘッダーを消して付け直すが、マシンの中から直に来るものは偽れるため。
+  2. `Tailscale-User-Login` が、`tailscale status` の言うこのマシンの持ち主と同じ。このマシン自身から `.ts.net` を開いたときにも付くことを確かめた (1.102)。
+  3. `X-MornDeck-App` があり、`Origin` が無い。身元は、持ち主のブラウザで開いた別のサイトからの送信にも付くため (確かめた)。
+  4. `Host` がこのマシンの名前。
+  5. Funnel でない。60 秒おきに設定も見て、有効ならすべて断る。
+- 秘密のパスの無い前の設定 (`http://127.0.0.1:8765`) は、見回りが書き直す。ほかのものに使われている `/mdeck` には触らない。
+- 試すとき (HOME や MDECK_SOCK を変えたサーバー) は起動しない。`MDECK_APP_PORT` でポートを決めたときだけ起動する。ふだんのポートと tailscale の設定を取り合わないため。
+- 通った人は、このマシンで持ち主として何でも実行できる (`send` がそのまま打ち込むため)。ソケットや MCP と同じ重さとして扱う。
 
-- API (`/api/*`) はすべて `Authorization: Bearer <トークン>` が要る。画面のファイルは秘密を含まないので、トークン無しで返す。
-- トークンは 256 bit (16 進 64 文字)。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に探し、無ければ本人だけが読めるファイルとして作る。秘密をまとめて置く場所があれば、そこのファイルを `MDECK_APP_TOKEN_FILE` で指す。
-- 端末へ渡すには `mdeck app pair` が `<URL>#token=…` のリンクと QR を出す。URL は `tailscale serve status --json` から、トークンのファイルとパスは動いている `mdeck app` が書く `~/.mdeck/app/running.json` から取る (トークン自体は書かない)。前は `pair` が環境変数の無いシェルで既定のファイルに別のトークンを作り、端末で「トークンが合いません」になった。出す前に `mdeck app` へ話しかけ、止まっている・トークンが違うことを知らせる。`#` の後ろはサーバーへ送られない。画面は読んだら `localStorage` に移し、URL から消す。
-- 比べ方は長さ以外の時間が中身によらない。間違ったトークンには 0.3 秒待ってから 401 を返す。
-- イベントの流れも `fetch` でヘッダーにトークンを載せる (EventSource はヘッダーを付けられず、URL に載せることになるため使わない)。
-- CSP は `default-src 'self'`、インラインのスクリプト無し、`frame-ancestors 'none'`。CORS のヘッダーは返さないので、ほかのサイトから API は呼べない。
+### 今の iPhone 版 (トークン)
 
-トークンを持つ人は、この Mac であなたとして何でも実行できる (`send` がそのまま打ち込むため)。ソケットや MCP と同じ重さとして扱う。
+`mdeck app pair` の出すリンクのトークンと、`backend/ios-web/` の画面を使う。iPhone 版が画面を同梱し URL だけでつなぐようになったら、どちらも消す。トークンは `~/.mdeck/app/token` (256 bit) にあり、無ければトークンでは通さない。
 
 ## 会話の記録
 

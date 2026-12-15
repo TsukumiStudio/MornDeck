@@ -278,24 +278,25 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 ]}
 ```
 
-## チャットの画面 (試作)
+## MornDeckApp
 
-`mdeck app` (MornDeckApp) は、タブを 1 人ずつのチャットの相手として、ブラウザ (Mac・Windows・スマホ) から使うための画面を出します。左にタブの一覧、右に会話を吹き出しで出し、選択肢はボタンで選べます。まだ試作です。設計は [app-design.ja.md](app-design.ja.md) にあります。
+MornDeckApp は、タブを 1 人ずつのチャットの相手として見せる別のアプリです。左にタブの一覧、右に会話を出し、選択肢はボタンで選べます。MornDeck へは URL だけでつなぎます。
 
 ```bash
-mdeck app                      # http://127.0.0.1:8765/mdeck/ で待ち受ける (Ctrl+C で止める。サーバーとタブは動いたまま)
-tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765   # 1 回だけ。スマホや別の PC から、tailnet の中だけに HTTPS で出す
-mdeck app pair                 # 端末で一度開く QR コードとリンクを出す
+mdeck app on     # 1 回だけ。自分のほかの端末から Tailscale で届くようにし、URL を出す
+mdeck app        # URL と、つながらないときの理由を出す
+mdeck app off    # tailnet から下げる
 ```
 
-`pair` は `tailscale serve` の設定から URL を見つけ、動いている `mdeck app` のトークンを使います。URL が無いときやトークンが合わないときは、打つコマンドを出します。別の URL を使うなら `mdeck app pair https://…` と渡します。別のパスに出すなら、`mdeck app --base /パス` と `tailscale serve --set-path /パス` に同じものを渡します (`--base /` で階層なし)。
+出た URL (`https://….ts.net/mdeck`) をアプリに入れます。トークンやペアリングはありません。
 
-- 待ち受けるのはループバックと Tailscale のアドレスだけです (`--bind` に `0.0.0.0` や LAN のアドレスは渡せません)。
-- API にはトークンが要ります。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に読み、無ければ作ります。動いている `mdeck app` がどのファイルを使っているかを `~/.mdeck/app/running.json` に書くので (トークンは書きません)、`pair` も同じものを読みます。`pair` のリンクは `#` の後ろにトークンを付けます。人に見せないでください。
+- 待ち受けは mdeck サーバーが自分と一緒に起動し、止めます。待ち受けるのは `127.0.0.1:8765` だけで、`mdeck app on` が `tailscale serve` に `/mdeck` を任せ、tailnet の中だけに HTTPS で出します。インターネットには出しません。Tailscale Funnel が有効なら、すべて断ります。
+- 通すのは、このマシンと同じ Tailscale アカウントの端末だけです。別のアカウント、タグ付きの端末、Web ページからの送信は断ります。**自分のアカウントでログインした端末は、どれもこのマシンであなたとして何でも実行できます**。なくした端末は Tailscale の管理画面から外してください。
 - claude と codex のタブの会話は、エージェント自身の会話の記録 (`~/.claude/projects/`・`~/.codex/sessions/`) から全文を読みます (読むだけで書き換えません。秘密らしい値は[入力の記録](#入力の記録)と同じ規則で伏せます)。ほかのタブは `~/.mdeck/app/chats/` に残した分と入力の記録から出します。
-- 「+」で新しいタブを開けます (AutoYes は既定でオン)。ほかの持ち主 (`owner`) のタブは、名前を打たないと閉じられません。
-- 通知 (Web Push) は、返事が来たときと選択肢が出たときに届きます。`openssl` が要り、鍵は `~/.mdeck/app/vapid.pem` (`MDECK_APP_VAPID_KEY_FILE` で変えられます) に作ります。iPhone・iPad ではホーム画面に追加してから使います。
-- 画面の言葉は、端末の言語が日本語なら日本語、ほかは英語です。
+- ほかの持ち主 (`owner`) のタブは、名前を打たないと閉じられません。
+- iPhone 版は、今のところトークンを使います。`mdeck app pair` が、iPhone で一度開く QR コードとリンクを出します。リンクは人に見せないでください。
+
+HTTP の API は [api/README.md](../api/README.md) にあります。
 
 ## Webhook
 
@@ -322,7 +323,7 @@ mdeck api '{"cmd":"add_webhook","owner":"mytool","url":"https://example.com/hook
 
 ## セキュリティ
 
-- 待ち受けるのは `~/.mdeck/mdeck.sock` (本人だけが読み書きできる Unix ソケット) だけで、ネットワークのポートは開きません。例外は動かしている間の `mdeck app` で、ループバックか Tailscale のアドレスで待ち受けます。API にはトークンが要り、トークンを持つ人はその Mac であなたとして何でも実行できます ([チャットの画面](#チャットの画面-試作))。
+- 待ち受けるのは、`~/.mdeck/mdeck.sock` (本人だけが読み書きできる Unix ソケット) と `127.0.0.1:8765` ([MornDeckApp](#morndeckapp) 向け) です。後者は、`mdeck app on` をした Tailscale 経由の自分のアカウントか、iPhone 版のトークンが無ければ断ります。どちらも、通った人はそのマシンであなたとして何でも実行できます。
 - このソケット・API・MCP を使える人は、その Mac であなたとして何でも実行できます (`open_tab` の `run`、`send`、`press_keys`)。ssh 越しに MCP を使わせる鍵は、シェルを渡すのと同じです。
 - Webhook は返事の本文を送り先へ送ります。`http://` の送り先には、本文もヘッダーの鍵も暗号化されずに流れます。
 - `~/.mdeck/events.log` に、API の呼び出し・返事・フックの内容が残ります (文字列の値はそれぞれ 300 文字で切ります)。`mcp.log` には MCP の接続ごとの `SSH_CONNECTION` (接続元のアドレス) が残ります。通知先のヘッダーの値はログに残さず、URL はホストまでしか残しません。
