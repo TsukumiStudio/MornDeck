@@ -305,13 +305,20 @@ function renderTabs() {
   }
 }
 
+// 止めた (Esc) タブ。claude は中断でフックを送らず、サーバーは作業中のままにするので、次の状態の知らせまで待機として扱う。
+// サーバーは作業中のタブへの send を断るので、その間は force を付けて送る (端末で打つのと同じ)
+const stopped = new Set();
+function shownState(id, state) {
+  return stopped.has(id) && state === "working" ? "idle" : state;
+}
+
 async function loadTabs() {
   const v = await api("api/tabs");
   if (!v.ok) {
     setConn(false, v.error?.message);
     return;
   }
-  tabs = v.tabs || [];
+  tabs = (v.tabs || []).map((t) => ({ ...t, state: shownState(t.id, t.state) }));
   renderTabs();
 }
 
@@ -388,6 +395,7 @@ async function loadChat(scroll) {
   const box = $("messages");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   chat = v;
+  chat.state = shownState(id, v.state);
   const t = tabs.find((x) => x.id === id);
   if (t) {
     Object.assign(t, v.tab, { unread: false });
@@ -572,7 +580,12 @@ function typing() {
   stop.addEventListener("click", async () => {
     stop.disabled = true;
     try {
-      await api("api/interrupt", { tab: current });
+      const id = current;
+      const v = await api("api/interrupt", { tab: id });
+      if (v.ok) {
+        stopped.add(id);
+        scheduleRefresh(true);
+      }
     } catch (e) {
       onError(e);
     }
@@ -735,7 +748,7 @@ $("composer").addEventListener("submit", async (e) => {
   sending = true;
   updateComposer();
   try {
-    const v = await api("api/send", { tab: current, text });
+    const v = await api("api/send", { tab: current, text, force: stopped.has(current) });
     if (v.ok) {
       $("input").value = "";
       autoGrow();
@@ -951,6 +964,7 @@ async function listen() {
             scheduleRefresh(true);
             continue;
           }
+          if (ev.event === "state" && ev.tab?.id) stopped.delete(ev.tab.id);
           scheduleRefresh(ev.tab?.id === current);
         }
       }

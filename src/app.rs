@@ -747,7 +747,8 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             let t = now();
             let r = call(
                 sock,
-                &json!({"cmd": "send", "tab": tab, "text": text, "wait": false}),
+                // force: 画面で止めた (Esc) 後。サーバーは中断に気づかず作業中のままにしている
+                &json!({"cmd": "send", "tab": tab, "text": text, "wait": false, "force": v["force"] == true}),
             );
             if matches!(&r, Ok(v) if v["ok"] == true) {
                 ctx.chats.append(
@@ -1338,6 +1339,17 @@ mod tests {
         assert_eq!((s, v["ok"].as_bool()), (200, Some(true)));
         // 返事を待たない (画面は subscribe で更新を知る)
         assert_eq!(seen.lock().unwrap().last().unwrap()["wait"], false);
+        assert_eq!(seen.lock().unwrap().last().unwrap()["force"], false);
+        // 画面で止めた後は force を付けて送る (サーバーは claude の中断に気づかず作業中のまま)
+        handle_api(
+            &ctx,
+            &req(
+                "POST",
+                "/api/send",
+                json!({"tab": "k3x9q2ab", "text": "do this instead", "force": true}),
+            ),
+        );
+        assert_eq!(seen.lock().unwrap().last().unwrap()["force"], true);
         let (s, _) = handle_api(
             &ctx,
             &req(
@@ -1385,7 +1397,16 @@ mod tests {
             .map(|m| m["text"].as_str().unwrap())
             .collect();
         // 端末で打った行 (time 1) が先頭、失敗した送信は残さない
-        assert_eq!(texts, ["hello", "run the tests", "No", "all green"]);
+        assert_eq!(
+            texts,
+            [
+                "hello",
+                "run the tests",
+                "do this instead",
+                "No",
+                "all green"
+            ]
+        );
         let (_, v) = handle_api(&ctx, &req("GET", "/api/tabs", Value::Null));
         assert_eq!(v["tabs"][0]["last"]["text"], "all green");
         assert_eq!(
