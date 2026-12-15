@@ -110,6 +110,19 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 - iPhone・iPad は、ホーム画面に追加した PWA だけが通知を受け取れる (iOS 16.4 以降)。Safari のタブのままではボタンが出ない。
 - 通知を押すと、そのタブの会話を開く。
 
+## iOS 版 (ios/)
+
+スマホは TestFlight で配る。中身は Web 版と同じ画面で、アプリは殻だけ持つ。
+
+- SwiftUI と WKWebView。`ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
+- 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/deck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
+- 画面の読み込みの前に、つないだ先の場所でだけ `localStorage` にトークンを入れる (WKUserScript)。画面がログインの欄を出す (トークンが合わない) と `webkit.messageHandlers.morndeck` で知らせ、アプリはつなぎ直しの画面に戻る。
+- /deck の外へのリンクは Safari で開く。つながらないときは、Tailscale と `mdeck app` を確かめるよう出し、もう一度・つなぎ直しを選べる。
+- 通知 (Web Push) は WKWebView では使えない (ベルのボタンは出ない)。iOS 版で通知を出すには APNs が要る: Apple Developer で APNs の鍵 (.p8) を作り、`mdeck app` が端末のトークンを受けて APNs へ送る口を足す。鍵の作成はブラウザでのログインが要るので、まだしていない。
+- TestFlight へは MornTestFlight の `upload.sh ios/MornDeckApp.xcodeproj MornDeckApp` で送る (Mac mini の Jenkins が未署名で Archive し、App Store Connect の API キーでクラウド署名する)。その前に App Store Connect でアプリを作る必要がある (API では作れない)。
+- シミュレーター (iOS 26.3) で、本物の `mdeck app` に `/deck` を通してつなぎ、会話・作業中・選択肢のカード・返事が出て、知らせで画面が更新されることを確かめた。シミュレーターでは画面を押せなかった (UI テストのランナーがつながらなかった) ので、つなぐのは Debug ビルドだけの環境変数 `MORNDECK_PAIR_LINK`・`MORNDECK_TAB` で行い、選択肢はソケットから答えた。カードを押す・自由記述・QR を読むは実機で確かめる。
+- iOS の WebKit は `-apple-system` と `ui-monospace` から日本語へ字体を切り替えず、豆腐 (□) になった (Safari でも同じ)。`app.css` で日本語の範囲だけをヒラギノに受け持たせる字体 `Deck JP` を先頭に置いて直した。
+
 ## 試し方
 
 検証は稼働中のサーバーと別の置き場で行う。
@@ -131,6 +144,7 @@ HOME=$H MDECK_SOCK=$H/.mdeck/mdeck.sock target/debug/mdeck app --port 18765 &
 ## まだのこと
 
 - 実機 (iPhone・Android・Windows・Fire タブレット) と codex での確認
+- iOS 版: App Store Connect でのアプリ作成、TestFlight へのアップロードと内部テスター、APNs での通知
 - サーバーが claude の中断と No を画面から見つけて、状態を戻す (サーバーの入れ替えが要る)
 - 実機での通知の受け取り
 - AskUserQuestion の複数の質問を 1 枚のカードで答える
