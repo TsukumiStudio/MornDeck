@@ -149,7 +149,7 @@ zsh のタブでは、コマンドを打っている間、Tab で出るのと同
 | --- | --- | --- |
 | claude | キーチェーンの `Claude Code-credentials` にある OAuth トークン (Linux は `~/.claude/.credentials.json`) | 5 分おきに `api.anthropic.com/api/oauth/usage` |
 | copilot | 環境変数 `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN`、キーチェーンの `copilot-cli`、`~/.copilot/config.json` のいずれかのトークン | 5 分おきに `api.github.com/copilot_internal/user` |
-| codex | `~/.codex/sessions` の記録 (`CODEX_HOME` があれば `$CODEX_HOME/sessions`) | 送らない |
+| codex | 5 分おきに `~/.codex/sessions` の記録 (`CODEX_HOME` があれば `$CODEX_HOME/sessions`) | 送らない |
 
 - トークンは上の送り先にだけ送り、保存も記録もしません。
 - 設定の「Usage gauge」をオフにすると、トークンも記録も読まず、API も呼びません。

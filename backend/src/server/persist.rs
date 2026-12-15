@@ -71,38 +71,35 @@ pub(super) fn snapshot(st: &State) -> Value {
     json!({"active": st.active, "sidebar": st.sidebar, "sidebar_hidden": st.hidden, "tabs": tabs})
 }
 
-/// 使用量を読み直す。codex は手元の記録なので毎分、claude は API なので 5 分おき
+/// 全エージェントの使用量を5分おきに読み直す。
 pub(super) fn usage_loop(s: Shared) {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let (mut claude, mut claude5h, mut copilot) = (None, None, None);
-    let mut i = 0u64;
     loop {
         // オフの間は何も読まない。オンに戻したら次の回ですぐ読む
         if !lock(&s).alerts.usage {
-            (claude, claude5h, copilot, i) = (None, None, None, 0);
+            (claude, claude5h, copilot) = (None, None, None);
             std::thread::sleep(Duration::from_secs(5));
             continue;
         }
-        if i.is_multiple_of(5) {
-            // 取れないときは前の値を出したままにし、理由を events.log に残す
-            // 入れていないエージェントのものは読まない (キーチェーンの許可ダイアログを出さない)
-            if crate::hooks::agent_dir("claude").is_dir() {
-                match crate::usage::claude() {
-                    Ok((w, h)) => (claude, claude5h) = (Some(w), h),
-                    Err(e) => log_event(
-                        &lock(&s).sock.clone(),
-                        "usage",
-                        &json!({"agent": "claude", "error": e}),
-                    ),
-                }
+        // 取れないときは前の値を出したままにし、理由を events.log に残す
+        // 入れていないエージェントのものは読まない (キーチェーンの許可ダイアログを出さない)
+        if crate::hooks::agent_dir("claude").is_dir() {
+            match crate::usage::claude() {
+                Ok((w, h)) => (claude, claude5h) = (Some(w), h),
+                Err(e) => log_event(
+                    &lock(&s).sock.clone(),
+                    "usage",
+                    &json!({"agent": "claude", "error": e}),
+                ),
             }
-            if home.join(".copilot").is_dir() {
-                copilot = crate::usage::copilot(&home).or(copilot);
-            }
+        }
+        if home.join(".copilot").is_dir() {
+            copilot = crate::usage::copilot(&home).or(copilot);
         }
         let codex_dir = crate::hooks::agent_dir("codex");
         let codex = crate::usage::codex(&codex_dir);
-        if codex.is_none() && i.is_multiple_of(5) && codex_dir.is_dir() {
+        if codex.is_none() && codex_dir.is_dir() {
             log_event(
                 &lock(&s).sock.clone(),
                 "usage",
@@ -116,11 +113,11 @@ pub(super) fn usage_loop(s: Shared) {
             }
             mark(&s, &mut st);
         }
-        i += 1;
-        // 途中でオフにされたらすぐ気づけるよう、1 分を小刻みに待つ
-        for _ in 0..12 {
-            if lock(&s).alerts.usage {
-                std::thread::sleep(Duration::from_secs(5));
+        // 表示をオフにしたら次の取得を待たずにキャッシュを消す。
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_secs(5));
+            if !lock(&s).alerts.usage {
+                break;
             }
         }
     }

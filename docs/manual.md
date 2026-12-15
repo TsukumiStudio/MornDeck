@@ -149,7 +149,7 @@ The bottom of the sidebar shows how much of the weekly limit (claude, codex) and
 | --- | --- | --- |
 | claude | The OAuth token in the keychain item `Claude Code-credentials` (Linux: `~/.claude/.credentials.json`) | `api.anthropic.com/api/oauth/usage`, every 5 minutes |
 | copilot | A token from `COPILOT_GITHUB_TOKEN` / `GH_TOKEN` / `GITHUB_TOKEN`, the keychain item `copilot-cli`, or `~/.copilot/config.json` | `api.github.com/copilot_internal/user`, every 5 minutes |
-| codex | The session logs in `~/.codex/sessions` (`$CODEX_HOME/sessions` if set) | Nowhere |
+| codex | Every 5 minutes, the session logs in `~/.codex/sessions` (`$CODEX_HOME/sessions` if set) | Nowhere |
 
 - Tokens go only to the hosts above. They are not stored or logged.
 - Turn off "Usage gauge" in the settings and MornDeck reads no token or log and calls neither API.
