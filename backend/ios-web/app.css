@@ -88,30 +88,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   place-items: center;
   padding: var(--edge);
 }
-.signin-card {
-  width: min(400px, 100%);
-  display: grid;
-  gap: var(--gap);
-  padding: var(--section);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-}
-.signin-card img { border-radius: 12px; }
-.signin-card h1 { margin: 0 0 var(--gap); font-size: 1.35rem; }
-.signin-card label { font-weight: 600; font-size: 0.9rem; }
-.signin-card input {
-  font: 16px var(--mono);
-  padding: 10px var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--text);
-  min-height: 44px;
-}
 .signin-hint { margin: 0; color: var(--text-2); font-size: 0.85rem; }
-.signin-error { margin: 0; color: var(--danger); font-size: 0.9rem; }
 .primary {
   min-height: 44px;
   border: 0;
@@ -507,9 +484,6 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 
 /* ---------- ボタンとダイアログ ---------- */
 
-.list-head .bell { margin: 0 -4px 0 0; color: var(--text-2); }
-.list-head .bell[aria-pressed="true"] { color: var(--accent); }
-.list-head .bell[aria-pressed="true"] svg { fill: currentColor; }
 .list-head .add, .chat-head #close-tab { margin: 0 -10px 0 0; color: var(--text-2); }
 @media (hover: hover) and (pointer: fine) {
   .icon-btn:hover { background: var(--surface-2); color: var(--text); }

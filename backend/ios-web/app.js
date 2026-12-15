@@ -9,9 +9,7 @@ const STRINGS = {
   en: {
     tabs: "Tabs",
     select: "Select a tab to chat with its agent.",
-    token: "Access token",
-    tokenHint: "Run mdeck app pair on the Mac and open the link it prints on this device.",
-    connect: "Connect",
+    tokenHint: "This page is for the MornDeckApp on iPhone. On a computer, use the MornDeckApp app.",
     back: "Back to tabs",
     message: "Message",
     send: "Send",
@@ -47,9 +45,6 @@ const STRINGS = {
     cannotChoose: "Could not choose.",
     cannotSend: "Could not send.",
     reconnecting: "Reconnecting…",
-    badToken: "The token was not accepted.",
-    badTokenAgain: "The token was not accepted. Paste it again.",
-    unreachable: "Cannot reach MornDeckApp.",
     newTab: "New tab",
     folder: "Folder",
     agent: "Agent",
@@ -67,17 +62,11 @@ const STRINGS = {
     otherAnswer: "Or type an answer",
     declineWith: "Or decline with new instructions",
     answer: "Answer",
-    notifyOn: "Turn on notifications",
-    notifyOff: "Turn off notifications",
-    notifyDenied: "Notifications are blocked in the browser settings.",
-    notifyFailed: "Could not turn on notifications.",
   },
   ja: {
     tabs: "タブ",
     select: "話す相手のタブを選んでください。",
-    token: "アクセストークン",
-    tokenHint: "Mac で mdeck app pair を実行し、出たリンクをこの端末で開いてください。",
-    connect: "つなぐ",
+    tokenHint: "この画面は iPhone の MornDeckApp 用です。パソコンでは MornDeckApp のアプリを使ってください。",
     back: "タブの一覧へ戻る",
     message: "メッセージ",
     send: "送る",
@@ -113,9 +102,6 @@ const STRINGS = {
     cannotChoose: "選べませんでした。",
     cannotSend: "送れませんでした。",
     reconnecting: "つなぎ直しています…",
-    badToken: "トークンが違います。",
-    badTokenAgain: "トークンが違います。貼り付け直してください。",
-    unreachable: "MornDeckApp につながりません。",
     newTab: "新しいタブ",
     folder: "フォルダ",
     agent: "エージェント",
@@ -133,10 +119,6 @@ const STRINGS = {
     otherAnswer: "または答えを入力",
     declineWith: "断って別の指示を入力",
     answer: "答える",
-    notifyOn: "通知をオンにする",
-    notifyOff: "通知をオフにする",
-    notifyDenied: "ブラウザの設定で通知が止められています。",
-    notifyFailed: "通知をオンにできませんでした。",
   },
 };
 function tr(key, vars) {
@@ -157,8 +139,7 @@ let sending = false;
 
 class AuthError extends Error {}
 
-// mdeck app --base /mdeck で tailscale serve の下に出すと、/mdeck (末尾の / 無し) でも同じ画面が来る。
-// API・Service Worker などの場所は、ページの URL でなくこのファイルの場所から解く
+// /mdeck (末尾の / 無し) でも同じ画面が来る。API の場所は、ページの URL でなくこのファイルの場所から解く
 const BASE = new URL(".", document.currentScript.src);
 
 async function api(path, body) {
@@ -178,8 +159,7 @@ function onError(e) {
   if (e instanceof AuthError) {
     localStorage.removeItem(TOKEN_KEY);
     token = "";
-    shareWithWorker().catch(() => {});
-    showSignin(tr("badTokenAgain"));
+    showSignin();
     return;
   }
   setConn(false);
@@ -187,30 +167,12 @@ function onError(e) {
 
 // ---------- sign in ----------
 
-function showSignin(msg) {
-  // iOS 版 (ios/) は自分でトークンを持つので、ここで聞かずにペアリングの画面へ戻す
+function showSignin() {
+  // iOS 版 (app/ios/) は自分でトークンを持つので、ペアリングの画面へ戻す
   window.webkit?.messageHandlers?.morndeck?.postMessage("signin");
   $("app").hidden = true;
   $("signin").hidden = false;
-  $("signin-error").hidden = !msg;
-  $("signin-error").textContent = msg || "";
-  $("token").focus();
 }
-
-$("signin-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  token = $("token").value.trim();
-  try {
-    const v = await api("api/tabs");
-    if (!v.ok) throw new Error(v.error?.message || "failed");
-    localStorage.setItem(TOKEN_KEY, token);
-    $("token").value = "";
-    start();
-  } catch (err) {
-    if (err instanceof AuthError) showSignin(tr("badToken"));
-    else showSignin(tr("unreachable"));
-  }
-});
 
 // ---------- tab list ----------
 
@@ -943,66 +905,6 @@ $("close-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ---------- 通知 (Web Push) ----------
-// Service Worker は localStorage を読めないので、トークンと言語を Cache Storage に渡す
-
-async function shareWithWorker() {
-  if (!("caches" in window)) return;
-  const c = await caches.open("morndeck-auth");
-  const key = (k) => new URL(k, BASE).href; // Service Worker は自分の場所から読む
-  if (token) await c.put(key("token"), new Response(token));
-  else await c.delete(key("token"));
-  await c.put(key("lang"), new Response(LANG));
-}
-
-function keyBytes(b64) {
-  const s = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (b64.length % 4)) % 4));
-  return Uint8Array.from(s, (ch) => ch.charCodeAt(0));
-}
-
-let pushKey = null;
-async function setupPush() {
-  const btn = $("notify");
-  if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
-  const v = await api("api/push").catch(() => null);
-  if (!v?.enabled) return;
-  pushKey = v.key;
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
-  btn.hidden = false;
-  setBell(!!sub && Notification.permission === "granted");
-}
-
-function setBell(on) {
-  const btn = $("notify");
-  btn.setAttribute("aria-pressed", on ? "true" : "false");
-  btn.setAttribute("aria-label", tr(on ? "notifyOff" : "notifyOn"));
-  btn.title = tr(on ? "notifyOff" : "notifyOn");
-}
-
-$("notify").addEventListener("click", async () => {
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
-  try {
-    if (sub && $("notify").getAttribute("aria-pressed") === "true") {
-      await api("api/push/unsubscribe", { endpoint: sub.endpoint });
-      await sub.unsubscribe();
-      setBell(false);
-      return;
-    }
-    if ((await Notification.requestPermission()) !== "granted") {
-      setConn(false, tr("notifyDenied"));
-      return;
-    }
-    const s = sub || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pushKey) }));
-    const v = await api("api/push/subscribe", { endpoint: s.endpoint });
-    setBell(!!v.ok);
-  } catch (e) {
-    if (e instanceof AuthError) onError(e);
-    else setConn(false, tr("notifyFailed"));
-  }
-});
-
 // ---------- events ----------
 
 function setConn(ok, msg) {
@@ -1084,8 +986,6 @@ async function start() {
     if (!token) return;
   }
   if (current) openTab(current, false);
-  shareWithWorker().catch(() => {});
-  setupPush().catch(() => {});
   listen();
 }
 
@@ -1097,20 +997,12 @@ function applyStrings() {
 }
 
 (function boot() {
-  // /mdeck で開かれたら /mdeck/ へ。Service Worker の範囲 (/mdeck/) に入れ、通知を使えるようにする
+  // /mdeck で開かれたら /mdeck/ へ
   if (location.pathname !== BASE.pathname && `${location.pathname}/` === BASE.pathname) {
     location.replace(BASE.pathname + location.search + location.hash);
     return;
   }
   applyStrings();
-  // mdeck app pair が出すリンクの #token=... を読んで、URL から消す
-  const m = location.hash.match(/token=([0-9a-fA-F]+)/);
-  if (m) {
-    token = m[1];
-    localStorage.setItem(TOKEN_KEY, token);
-    history.replaceState(null, "", location.pathname + location.search);
-  }
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register(new URL("sw.js", BASE)).catch(() => {});
   if (token) start();
   else showSignin();
 })();

@@ -1,13 +1,12 @@
-//! `mdeck app`: ブラウザ (Mac・Windows・スマホ) から、タブを 1 人ずつのチャットの相手として使うための HTTP の窓口。
+//! `mdeck app`: 別のアプリ (MornDeckApp) から、タブを 1 人ずつのチャットの相手として使うための HTTP の窓口。
 //!
 //! 動いている mdeck サーバーにソケットでつなぎ、API (list_tabs・send・choose・get_answer・list_inputs・subscribe) を中継する。
-//! サーバーとは別のプロセスなので、サーバーを起動し直さずに足したり止めたりできる。
-//! 待ち受けるのはループバックか Tailscale のアドレスだけ。HTTPS とスマホからの接続は `tailscale serve` に任せる。
-//! API はすべて `Authorization: Bearer <トークン>` が要る。トークンはファイル (既定 `~/.mdeck/app/token`、本人だけが読める) に置く。
+//! サーバーが別のプロセスとして起動し、サーバーと一緒に終わる (gateway.rs)。待ち受けるのはループバックだけで、ほかの端末からは `tailscale serve` を通る。
+//! 通すのは Tailscale の身元が持ち主のものか、今の iPhone 版が使うトークン (`mdeck app pair` をしたときだけある) を持つもの。
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,12 +17,11 @@ use serde_json::{Value, json};
 use crate::sys::{self, UnixStream};
 
 pub(crate) mod gateway;
-mod push;
 mod transcript;
 
 const DEFAULT_PORT: u16 = 8765;
-/// 画面を出すパス。tailscale serve の --set-path と同じにする
-const DEFAULT_BASE: &str = "/mdeck";
+/// tailscale serve に出すパス
+const BASE: &str = "/mdeck";
 /// 同時に扱う接続の数。イベントの流れ (1 画面に 1 本) を含む
 const MAX_CONNS: usize = 64;
 const MAX_HEAD: usize = 16 << 10;
@@ -38,8 +36,6 @@ const SAME_INPUT_SECS: f64 = 5.0;
 const INDEX_HTML: &str = include_str!("../ios-web/index.html");
 const APP_JS: &str = include_str!("../ios-web/app.js");
 const APP_CSS: &str = include_str!("../ios-web/app.css");
-const SW_JS: &str = include_str!("../ios-web/sw.js");
-const MANIFEST: &str = include_str!("../ios-web/manifest.webmanifest");
 const ICON_SVG: &str = include_str!("../ios-web/icon.svg");
 
 pub const HELP: &str = "\
@@ -56,12 +52,6 @@ For the current iPhone app, which still uses a token:
   mdeck app pair [--token-file PATH] [url]   print a link and a QR code to open once on the phone. Do not share it
 ";
 
-struct Opts {
-    addr: SocketAddr,
-    token_file: PathBuf,
-    base: String,
-}
-
 pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
         print!("{HELP}");
@@ -76,10 +66,8 @@ pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
         Some("gateway") => return run_gateway(sock),
         _ => {}
     }
-    let opts = parse_opts(sock, args).map_err(std::io::Error::other)?;
-    load_or_create_token(&opts.token_file)?;
-    let listener = TcpListener::bind(opts.addr)?;
-    serve(sock, &opts, listener, None)
+    eprint!("{HELP}");
+    std::process::exit(2);
 }
 
 /// 待ち受けが空くまで待って (入れ替えの直後は前のものが残っている)、サーバーが終わるまで動く
@@ -88,78 +76,20 @@ fn run_gateway(sock: &str) -> std::io::Result<()> {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         std::process::exit(0);
     });
-    let opts = Opts {
-        addr: SocketAddr::from(([127, 0, 0, 1], gateway::port())),
-        token_file: token_file(sock, None),
-        base: DEFAULT_BASE.into(),
-    };
+    let addr = SocketAddr::from(([127, 0, 0, 1], gateway::port()));
     let gate = Arc::new(gateway::Gate::new(
         gateway::secret(sock)?,
         gateway::read_who,
     ));
     let listener = loop {
-        match TcpListener::bind(opts.addr) {
+        match TcpListener::bind(addr) {
             Ok(l) => break l,
             Err(_) => std::thread::sleep(Duration::from_secs(1)),
         }
     };
-    let (g, port) = (gate.clone(), opts.addr.port());
-    std::thread::spawn(move || gateway::watch(&g, port));
-    serve(sock, &opts, listener, Some(gate))
-}
-
-fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
-    let mut port = DEFAULT_PORT;
-    let mut bind: IpAddr = [127, 0, 0, 1].into();
-    let mut file = None;
-    let mut base = DEFAULT_BASE.to_string();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let mut val = || {
-            it.next()
-                .cloned()
-                .ok_or_else(|| format!("{a} needs a value"))
-        };
-        match a.as_str() {
-            "--port" => port = val()?.parse().map_err(|_| "--port takes 1-65535")?,
-            "--bind" => bind = val()?.parse().map_err(|_| "--bind takes an IP address")?,
-            "--token-file" => file = Some(PathBuf::from(val()?)),
-            "--base" => base = parse_base(&val()?)?,
-            _ => return Err(format!("unknown argument: {a}\n{HELP}")),
-        }
-    }
-    if !allowed_bind(bind) {
-        return Err(format!(
-            "refusing to listen on {bind}: only loopback or a Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48). \
-             Use `tailscale serve --bg --set-path {DEFAULT_BASE} http://127.0.0.1:{port}` to reach it from other devices"
-        ));
-    }
-    Ok(Opts {
-        addr: SocketAddr::new(bind, port),
-        token_file: token_file(sock, file),
-        base,
-    })
-}
-
-/// `--base /mdeck` を `/mdeck` に (`/` だけなら空)。パスの区切りごとに英数字と `-_.~` だけ
-fn parse_base(raw: &str) -> Result<String, String> {
-    let b = raw.trim_end_matches('/');
-    let ok = b.is_empty()
-        || b.strip_prefix('/').is_some_and(|rest| {
-            rest.split('/').all(|seg| {
-                !seg.is_empty()
-                    && seg != "."
-                    && seg != ".."
-                    && seg
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"-_.~".contains(&c))
-            })
-        });
-    if ok {
-        Ok(b.to_string())
-    } else {
-        Err(format!("--base takes a path such as /mdeck, not {raw}"))
-    }
+    let g = gate.clone();
+    std::thread::spawn(move || gateway::watch(&g, addr.port()));
+    serve(sock, listener, gate)
 }
 
 /// 端末で一度開くリンク。画面は相対の場所を `/` で終わる URL から解くので、`/mdeck` は `/mdeck/` にする
@@ -181,7 +111,6 @@ fn pair_link(url: &str, token: &str) -> String {
 #[derive(Debug, PartialEq, Clone)]
 struct Running {
     addr: SocketAddr,
-    base: String,
     token_file: PathBuf,
 }
 
@@ -195,14 +124,14 @@ impl Running {
         sys::private_dir(&app_dir(sock));
         std::fs::write(
             Self::path(sock),
-            json!({"addr": self.addr.to_string(), "base": self.base, "token_file": file.to_string_lossy()}).to_string(),
+            json!({"addr": self.addr.to_string(), "token_file": file.to_string_lossy()})
+                .to_string(),
         )
     }
     fn load(sock: &str) -> Option<Self> {
         let v: Value = serde_json::from_slice(&std::fs::read(Self::path(sock)).ok()?).ok()?;
         Some(Running {
             addr: v["addr"].as_str()?.parse().ok()?,
-            base: v["base"].as_str()?.to_string(),
             token_file: v["token_file"].as_str()?.into(),
         })
     }
@@ -216,13 +145,13 @@ enum Probe {
     Accepted,
 }
 
-fn probe(addr: SocketAddr, base: &str, token: &str) -> Probe {
+fn probe(addr: SocketAddr, token: &str) -> Probe {
     let ask = || -> std::io::Result<String> {
         let mut c = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
         c.set_read_timeout(Some(Duration::from_secs(10)))?;
         write!(
             c,
-            "GET {base}/api/tabs HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+            "GET {BASE}/api/tabs HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
         )?;
         let mut line = String::new();
         BufReader::new(c).read_line(&mut line)?;
@@ -251,16 +180,15 @@ fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
     }
     let (run, file) = pair_source(Running::load(sock), given, &token_file(sock, None));
     let token = load_or_create_token(&file)?;
-    let start = "start it with `mdeck app`";
-    match probe(run.addr, &run.base, &token) {
+    match probe(run.addr, &token) {
         Probe::Accepted => {}
         Probe::Down => eprintln!(
-            "mdeck app is not running on {}; {start} before opening the link",
+            "MornDeck is not listening on {}; open mdeck before opening the link",
             run.addr
         ),
         Probe::Rejected => {
             return Err(std::io::Error::other(format!(
-                "the mdeck app running on {} uses another token than {}. Stop it and {start} again",
+                "MornDeck on {} uses another token than {}. Run `mdeck restart`, then try again",
                 run.addr,
                 file.display()
             )));
@@ -270,12 +198,10 @@ fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
         Some(u) => u,
         None => {
             let status = gateway::serve_status()?;
-            serve_url(&status, run.addr.port(), &run.base).ok_or_else(|| {
-                std::io::Error::other(format!(
-                    "tailscale serve does not forward {path} to mdeck app. Run this once, then try again:\n  tailscale serve --bg --set-path {path} http://127.0.0.1:{port}",
-                    path = if run.base.is_empty() { "/" } else { &run.base },
-                    port = run.addr.port()
-                ))
+            serve_url(&status, run.addr.port()).ok_or_else(|| {
+                std::io::Error::other(
+                    "MornDeck is not on your tailnet. Run `mdeck app on`, then try again",
+                )
             })?
         }
     };
@@ -298,21 +224,20 @@ fn pair_source(
 ) -> (Running, PathBuf) {
     let run = run.unwrap_or_else(|| Running {
         addr: SocketAddr::from(([127, 0, 0, 1], DEFAULT_PORT)),
-        base: DEFAULT_BASE.into(),
         token_file: fallback.into(),
     });
     let file = given.unwrap_or_else(|| run.token_file.clone());
     (run, file)
 }
 
-/// tailscale serve の設定から、この mdeck app (手元の port、パスは base) に届く URL を探す
-fn serve_url(status: &Value, port: u16, base: &str) -> Option<String> {
+/// tailscale serve の設定から、この MornDeck (手元の port) に届く URL を探す
+fn serve_url(status: &Value, port: u16) -> Option<String> {
     status["Web"].as_object()?.iter().find_map(|(host, web)| {
         web["Handlers"].as_object()?.iter().find(|(path, h)| {
             let to = h["Proxy"].as_str().unwrap_or("");
             let to = to.split_once("://").map_or(to, |(_, r)| r);
             let to = to.split('/').next().unwrap_or("");
-            path.trim_end_matches('/') == base
+            path.trim_end_matches('/') == BASE
                 && to
                     .rsplit_once(':')
                     .is_some_and(|(_, p)| p == port.to_string())
@@ -329,7 +254,7 @@ fn serve_url(status: &Value, port: u16, base: &str) -> Option<String> {
         } else {
             format!(":{p}")
         };
-        Some(format!("{scheme}://{name}{port}{base}/"))
+        Some(format!("{scheme}://{name}{port}{BASE}/"))
     })
 }
 
@@ -355,17 +280,6 @@ fn qr_text(link: &str) -> Option<String> {
         format!("\x1b[38;2;0;0;0;48;2;255;255;255m{line}\x1b[0m")
     });
     Some(rows.collect::<Vec<_>>().join("\n"))
-}
-
-/// インターネットへ直接は出さない。ループバックと Tailscale (CGNAT の 100.64.0.0/10 と、Tailscale の IPv6 の範囲) だけ
-pub(crate) fn allowed_bind(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v) => v.is_loopback() || (v.octets()[0] == 100 && v.octets()[1] & 0xc0 == 64),
-        IpAddr::V6(v) => {
-            let s = v.segments();
-            v.is_loopback() || (s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0)
-        }
-    }
 }
 
 fn token_file(sock: &str, given: Option<PathBuf>) -> PathBuf {
@@ -589,7 +503,7 @@ fn call(sock: &str, req: &Value) -> Result<Value, String> {
 }
 
 /// subscribe の流れを読み続け、返事を記録する。サーバーが止まったら 2 秒おきにつなぎ直す
-fn record_loop(sock: String, chats: Arc<Chats>, push: Arc<push::Push>) {
+fn record_loop(sock: String, chats: Arc<Chats>) {
     loop {
         if let Ok(mut c) = UnixStream::connect(&sock)
             && writeln!(c, "{}", json!({"cmd": "subscribe"})).is_ok()
@@ -600,11 +514,6 @@ fn record_loop(sock: String, chats: Arc<Chats>, push: Arc<push::Push>) {
                 let Ok(ev) = serde_json::from_str::<Value>(&l) else {
                     continue;
                 };
-                if push.public.is_some() {
-                    // 送るのに時間がかかっても、流れの読み取りは止めない
-                    let (push, ev) = (push.clone(), ev.clone());
-                    std::thread::spawn(move || push.notify(&ev));
-                }
                 if ev["event"] == "state" && ev["state"] == "done" {
                     let id = ev["tab"]["id"].as_str().unwrap_or("");
                     chats.record_answer(
@@ -730,7 +639,7 @@ pub(crate) fn read_request(r: &mut impl BufRead) -> Result<Request, (u16, &'stat
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; \
-manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 fn respond(
     w: &mut impl Write,
@@ -779,23 +688,12 @@ fn err(code: &str, message: &str) -> Value {
     json!({"ok": false, "error": {"code": code, "message": message}})
 }
 
-/// 画面の参照の頭。`--base` があれば絶対パス (末尾が `/` の無い /mdeck で開かれても読めるように)、無ければ相対
-fn index_html(base: &str) -> String {
-    let prefix = if base.is_empty() {
-        String::new()
-    } else {
-        format!("{base}/")
-    };
-    INDEX_HTML.replace("{{BASE}}", &prefix)
-}
-
+/// 今の iPhone 版が読む画面。iPhone 版が画面を同梱したら消す
 fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
     Some(match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS),
         "/app.css" => ("text/css; charset=utf-8", APP_CSS),
-        "/sw.js" => ("text/javascript; charset=utf-8", SW_JS),
-        "/manifest.webmanifest" => ("application/manifest+json", MANIFEST),
         "/icon.svg" => ("image/svg+xml", ICON_SVG),
         _ => return None,
     })
@@ -803,15 +701,12 @@ fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
 
 pub(crate) struct Ctx {
     pub sock: String,
-    /// `--base` (`/mdeck` など。無ければ空)
-    pub base: String,
     /// 今の iOS アプリが使うトークン。作っていなければ None (トークンでは通さない)
     pub token: Option<String>,
     /// Tailscale の身元で通す (サーバーと一緒に動くとき)
     pub gate: Option<Arc<gateway::Gate>>,
     pub chats: Arc<Chats>,
     pub finder: transcript::Finder,
-    pub push: Arc<push::Push>,
 }
 
 fn authorized(ctx: &Ctx, req: &Request) -> bool {
@@ -1128,52 +1023,10 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             }
             relay(call(sock, &json!({"cmd": "close_tab", "tab": tab})))
         }
-        ("GET", "/api/push") => (
-            200,
-            json!({"ok": true, "enabled": ctx.push.public.is_some(), "key": ctx.push.public, "devices": ctx.push.count()}),
-        ),
-        ("POST", "/api/push/subscribe" | "/api/push/unsubscribe") => {
-            let v = match body_json(req) {
-                Ok(v) => v,
-                Err(e) => return (400, e),
-            };
-            let endpoint = v["endpoint"].as_str().unwrap_or("");
-            if req.path.ends_with("unsubscribe") {
-                ctx.push.unsubscribe(endpoint);
-            } else if ctx.push.public.is_none() || !ctx.push.subscribe(endpoint) {
-                return (
-                    400,
-                    err(
-                        "invalid",
-                        "notifications are off, or the endpoint is not https",
-                    ),
-                );
-            }
-            (200, json!({"ok": true, "devices": ctx.push.count()}))
-        }
-        ("GET", "/api/push/notices") => {
-            let since = req
-                .query
-                .get("since")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0.0);
-            (200, json!({"ok": true, "notices": ctx.push.notices(since)}))
-        }
         (
             _,
-            "/api/tabs"
-            | "/api/chat"
-            | "/api/send"
-            | "/api/choose"
-            | "/api/interrupt"
-            | "/api/answer"
-            | "/api/folders"
-            | "/api/open"
-            | "/api/close"
-            | "/api/push"
-            | "/api/push/subscribe"
-            | "/api/push/unsubscribe"
-            | "/api/push/notices",
+            "/api/tabs" | "/api/chat" | "/api/send" | "/api/choose" | "/api/interrupt"
+            | "/api/answer" | "/api/folders" | "/api/open" | "/api/close",
         ) => (405, err("invalid", "method not allowed")),
         _ => (404, err("not_found", "no such endpoint")),
     }
@@ -1282,28 +1135,17 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
         through
     });
     // tailscale serve は頭を外して渡す。直に /mdeck/... で来たときも同じに扱う
-    if !ctx.base.is_empty() {
-        if req.path == ctx.base {
-            req.path = "/".into();
-        } else if let Some(rest) = req
-            .path
-            .strip_prefix(&ctx.base)
-            .filter(|r| r.starts_with('/'))
-        {
-            req.path = rest.to_string();
-        }
+    if req.path == BASE {
+        req.path = "/".into();
+    } else if let Some(rest) = req.path.strip_prefix(BASE).filter(|r| r.starts_with('/')) {
+        req.path = rest.to_string();
     }
-    if let Some((ctype, body)) = static_file(&req.path) {
+    if let Some((ctype, body)) = static_file(&req.path).filter(|_| ctx.token.is_some()) {
         if req.method != "GET" && req.method != "HEAD" {
             return respond_json(&mut conn, 405, &err("invalid", "method not allowed"));
         }
-        let page;
-        let body = if body == INDEX_HTML {
-            page = index_html(&ctx.base);
-            &page
-        } else {
-            body
-        };
+        // 末尾が / の無い /mdeck で開かれても読めるよう、画面の参照は絶対パスにする
+        let body = body.replace("{{BASE}}", &format!("{BASE}/"));
         return respond(&mut conn, 200, ctype, body.as_bytes(), true);
     }
     if !req.path.starts_with("/api/") {
@@ -1333,22 +1175,21 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
     respond_json(&mut conn, status, &v)
 }
 
-fn serve(
-    sock: &str,
-    opts: &Opts,
-    listener: TcpListener,
-    gate: Option<Arc<gateway::Gate>>,
-) -> std::io::Result<()> {
-    let token = if opts.token_file.exists() {
-        load_or_create_token(&opts.token_file).ok()
+fn serve(sock: &str, listener: TcpListener, gate: Arc<gateway::Gate>) -> std::io::Result<()> {
+    let token_file = token_file(sock, None);
+    let token = if token_file.exists() {
+        load_or_create_token(&token_file).ok()
     } else {
         None
     };
+    // 0.5.43 までのブラウザの通知が使っていたもの
+    for f in ["push.json", "vapid.pem"] {
+        let _ = std::fs::remove_file(app_dir(sock).join(f));
+    }
     let chats = Arc::new(Chats::new(app_dir(sock).join("chats")));
     let run = Running {
         addr: listener.local_addr()?,
-        base: opts.base.clone(),
-        token_file: opts.token_file.clone(),
+        token_file,
     };
     if let Err(e) = run.save(sock) {
         eprintln!(
@@ -1356,37 +1197,20 @@ fn serve(
             Running::path(sock).display()
         );
     }
-    let vapid = std::env::var_os("MDECK_APP_VAPID_KEY_FILE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| app_dir(sock).join("vapid.pem"));
-    let push = Arc::new(push::Push::new(&app_dir(sock), vapid));
-    if push.public.is_none() {
-        eprintln!(
-            "mdeck app: notifications are off (openssl was not found or could not make the key)"
-        );
-    }
     {
-        let (sock, chats, push) = (sock.to_string(), chats.clone(), push.clone());
-        std::thread::spawn(move || record_loop(sock, chats, push));
+        let (sock, chats) = (sock.to_string(), chats.clone());
+        std::thread::spawn(move || record_loop(sock, chats));
     }
     let ctx = Arc::new(Ctx {
         sock: sock.to_string(),
-        base: opts.base.clone(),
         token,
-        gate,
+        gate: Some(gate),
         chats,
-        push,
         finder: transcript::Finder::new(
             crate::hooks::agent_dir("claude"),
             crate::hooks::agent_dir("codex"),
         ),
     });
-    eprintln!(
-        "mdeck app: serving on http://{}{}/ (token: {}). Ctrl+C stops it",
-        opts.addr,
-        opts.base,
-        opts.token_file.display()
-    );
     let conns = Arc::new(AtomicUsize::new(0));
     for c in listener.incoming() {
         let Ok(c) = c else { continue };
@@ -1413,41 +1237,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
-    }
-
-    /// インターネットに出るアドレスでは待ち受けない
-    #[test]
-    fn bind_only_loopback_or_tailscale() {
-        for ok in [
-            "127.0.0.1",
-            "::1",
-            "100.64.0.1",
-            "100.101.102.103",
-            "100.127.255.254",
-            "fd7a:115c:a1e0::1",
-        ] {
-            assert!(allowed_bind(ok.parse().unwrap()), "{ok}");
-        }
-        for ng in [
-            "0.0.0.0",
-            "::",
-            "192.168.1.10",
-            "100.63.255.255",
-            "100.128.0.1",
-            "8.8.8.8",
-            "fd7a:115c:a1e1::1",
-        ] {
-            assert!(!allowed_bind(ng.parse().unwrap()), "{ng}");
-        }
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(parse_opts("/tmp/x.sock", &args(&["--bind", "0.0.0.0"])).is_err());
-        let o = parse_opts(
-            "/tmp/x.sock",
-            &args(&["--port", "9001", "--token-file", "/tmp/t"]),
-        )
-        .unwrap();
-        assert_eq!(o.addr.to_string(), "127.0.0.1:9001");
-        assert_eq!(o.token_file, PathBuf::from("/tmp/t"));
     }
 
     #[test]
@@ -1624,8 +1413,6 @@ mod tests {
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
-            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
-            base: String::new(),
         };
         let (s, v) = handle_api(
             &ctx,
@@ -1741,8 +1528,6 @@ mod tests {
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
-            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
-            base: String::new(),
         };
         let last = || seen.lock().unwrap().last().unwrap().clone();
         let dir = d.to_string_lossy().into_owned();
@@ -1957,8 +1742,6 @@ mod tests {
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
-            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
-            base: String::new(),
         };
         ctx.chats.append("k3x9q2ab", &json!({"time": 1797260405.0, "role": "user", "kind": "choose", "text": "Yes", "source": "app"}));
         let (_, v) = handle_api(&ctx, &req("GET", "/api/chat?tab=k3x9q2ab", Value::Null));
@@ -1990,8 +1773,6 @@ mod tests {
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
-            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
-            base: String::new(),
         });
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
@@ -2029,14 +1810,6 @@ mod tests {
     #[test]
     fn serves_under_a_base_path() {
         let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(parse_base("/mdeck/").unwrap(), "/mdeck");
-        assert_eq!(parse_base("/").unwrap(), "");
-        assert_eq!(parse_base("/a/b-c").unwrap(), "/a/b-c");
-        for ng in ["deck", "/../x", "/a//b", "/a b", "/a?b"] {
-            assert!(parse_base(ng).is_err(), "{ng}");
-        }
-        let args = ["--base", "/mdeck"].map(String::from);
-        assert_eq!(parse_opts("/tmp/s.sock", &args).unwrap().base, "/mdeck");
         assert_eq!(
             pair_link("https://h.ts.net", "ab"),
             "https://h.ts.net/#token=ab"
@@ -2054,25 +1827,14 @@ mod tests {
             "http://127.0.0.1:8765/index.html#token=ab"
         );
 
-        // 画面の参照は /mdeck/ からの絶対パス。相対のままの参照や、置き換え忘れが無い
-        let page = index_html("/mdeck");
-        assert!(!page.contains("{{BASE}}"));
-        for asset in ["app.js", "app.css", "icon.svg", "manifest.webmanifest"] {
-            assert!(page.contains(&format!("\"/mdeck/{asset}\"")), "{asset}");
-            assert!(!page.contains(&format!("\"{asset}\"")), "{asset}");
-        }
-        assert!(index_html("").contains("src=\"app.js\""));
-
         let d = tmp("base");
         let (sock, _) = fake_server(&d, |_| json!({"ok": true, "tabs": []}));
         let ctx = Arc::new(Ctx {
             sock,
-            base: "/mdeck".into(),
             token: Some("a".repeat(64)),
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
-            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
         });
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
@@ -2098,15 +1860,13 @@ mod tests {
                 "{p}"
             );
         }
-        for p in [
-            "/sw.js",
-            "/mdeck/sw.js",
-            "/manifest.webmanifest",
-            "/mdeck/manifest.webmanifest",
-        ] {
-            assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
+        let page = get("/mdeck");
+        assert!(!page.contains("{{BASE}}"));
+        for asset in ["app.js", "app.css", "icon.svg"] {
+            assert!(page.contains(&format!("\"/mdeck/{asset}\"")), "{asset}");
+            assert!(get(&format!("/mdeck/{asset}")).starts_with("HTTP/1.1 200"));
         }
-        for p in ["/api/tabs", "/mdeck/api/tabs", "/mdeck/api/push"] {
+        for p in ["/api/tabs", "/mdeck/api/tabs"] {
             assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
         }
         assert!(get("/mdeckx/api/tabs").starts_with("HTTP/1.1 404"));
@@ -2127,12 +1887,10 @@ mod tests {
         }
         let ctx = Arc::new(Ctx {
             sock,
-            base: "/mdeck".into(),
             token: None,
             gate: Some(Arc::new(gateway::Gate::new("s".repeat(64), me))),
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
-            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
         });
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
@@ -2192,12 +1950,11 @@ mod tests {
         assert_eq!(Running::load(&sock), None);
         let (run, file) = pair_source(None, None, &default);
         assert_eq!(
-            (run.base.as_str(), file.as_path()),
-            ("/mdeck", default.as_path())
+            (run.addr.port(), file.as_path()),
+            (DEFAULT_PORT, default.as_path())
         );
         let saved = Running {
             addr: "127.0.0.1:18765".parse().unwrap(),
-            base: "/x".into(),
             token_file: d.join("elsewhere/secret"),
         };
         saved.save(&sock).unwrap();
@@ -2227,13 +1984,13 @@ mod tests {
                 let _ = write!(c, "HTTP/1.1 {code}\r\nContent-Length: 0\r\n\r\n");
             }
         });
-        assert_eq!(probe(addr, "/mdeck", "good"), Probe::Accepted);
-        assert_eq!(probe(addr, "/mdeck", "bad"), Probe::Rejected);
+        assert_eq!(probe(addr, "good"), Probe::Accepted);
+        assert_eq!(probe(addr, "bad"), Probe::Rejected);
         let closed = TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
             .unwrap();
-        assert_eq!(probe(closed, "/mdeck", "good"), Probe::Down);
+        assert_eq!(probe(closed, "good"), Probe::Down);
     }
 
     #[test]
@@ -2248,15 +2005,10 @@ mod tests {
                     "/mdeck": {"Proxy": "http://127.0.0.1:8765"}}},
                 "m.t.ts.net:8443": {"Handlers": {"/": {"Proxy": "http://localhost:9000/"}}}}
         });
-        let url = |port, base| serve_url(&st, port, base);
-        assert_eq!(
-            url(8765, "/mdeck").as_deref(),
-            Some("https://m.t.ts.net/mdeck/")
-        );
-        assert_eq!(url(9000, "").as_deref(), Some("https://m.t.ts.net:8443/"));
-        assert_eq!(url(3000, "/mdeck"), None, "別のサービス");
-        assert_eq!(url(8765, "/other"), None);
-        assert_eq!(serve_url(&json!({}), 8765, "/mdeck"), None);
+        let url = |port| serve_url(&st, port);
+        assert_eq!(url(8765).as_deref(), Some("https://m.t.ts.net/mdeck/"));
+        assert_eq!(url(3000), None, "別のパス");
+        assert_eq!(serve_url(&json!({}), 8765), None);
     }
 
     /// QR は白地に黒で、四隅のうち 3 つの目印と 4 マスの余白がある

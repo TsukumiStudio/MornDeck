@@ -8,7 +8,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MornDeckApp">
 <title>MornDeckApp</title>
-<link rel="manifest" href="{{BASE}}manifest.webmanifest">
 <link rel="icon" href="{{BASE}}icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{{BASE}}icon.svg">
 <link rel="stylesheet" href="{{BASE}}app.css">
@@ -16,24 +15,13 @@
 </head>
 <body>
 <div id="signin" class="signin" hidden>
-  <form id="signin-form" class="signin-card">
-    <img src="{{BASE}}icon.svg" alt="" width="56" height="56">
-    <h1>MornDeckApp</h1>
-    <label for="token" data-i18n="token">Access token</label>
-    <input id="token" name="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-    <p class="signin-hint" data-i18n="tokenHint"></p>
-    <p id="signin-error" class="signin-error" role="alert" hidden></p>
-    <button type="submit" class="primary" data-i18n="connect">Connect</button>
-  </form>
+  <p class="signin-hint" data-i18n="tokenHint"></p>
 </div>
 <div id="app" class="app" hidden>
   <aside class="list-pane" data-i18n-label="tabs">
     <header class="list-head">
       <h1 data-i18n="tabs">Tabs</h1>
       <span id="conn" class="conn" role="status"></span>
-      <button id="notify" class="icon-btn bell" type="button" aria-pressed="false" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/></svg>
-      </button>
       <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>

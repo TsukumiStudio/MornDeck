@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::{DEFAULT_BASE, DEFAULT_PORT, app_dir, load_or_create_token};
+use super::{BASE, DEFAULT_PORT, app_dir, load_or_create_token};
 
 /// アプリが必ず付けるヘッダー。ブラウザの別サイトからは、許可 (CORS) を返さない限り付けられない
 const APP_HEADER: &str = "x-morndeck-app";
@@ -68,9 +68,8 @@ pub(super) fn who(status: &Value, serve: &Value) -> Who {
         .filter(|h| !h.is_empty());
     // どのパスの Funnel かは分けない。同じポートなら /mdeck も外に出る
     let funnel = serve["AllowFunnel"].as_object().is_some_and(|m| {
-        m.iter().any(|(hp, on)| {
-            *on == true && !serve["Web"][hp.as_str()]["Handlers"][DEFAULT_BASE].is_null()
-        })
+        m.iter()
+            .any(|(hp, on)| *on == true && !serve["Web"][hp.as_str()]["Handlers"][BASE].is_null())
     });
     Who {
         owner,
@@ -97,7 +96,7 @@ pub(super) fn entry(serve: &Value, port: u16, secret: &str) -> Entry {
         .into_iter()
         .flatten()
         .filter(|(hp, _)| hp.ends_with(":443"))
-        .map(|(_, w)| &w["Handlers"][DEFAULT_BASE])
+        .map(|(_, w)| &w["Handlers"][BASE])
         .find(|h| !h.is_null())
     else {
         return Entry::Missing;
@@ -285,7 +284,7 @@ pub(super) fn read_who() -> Option<Who> {
 
 fn set_entry(port: u16, secret: &str) -> std::io::Result<()> {
     let to = format!("http://127.0.0.1:{port}/{secret}");
-    let out = tailscale(&["serve", "--bg", "--set-path", DEFAULT_BASE, &to])?;
+    let out = tailscale(&["serve", "--bg", "--set-path", BASE, &to])?;
     if out.status.success() {
         return Ok(());
     }
@@ -322,7 +321,7 @@ pub(super) fn on(sock: &str) -> std::io::Result<()> {
         Entry::Missing | Entry::Stale => set_entry(port, &secret)?,
         Entry::Other => {
             return Err(std::io::Error::other(format!(
-                "tailscale serve already uses {DEFAULT_BASE} for something else. Free it with `tailscale serve --set-path {DEFAULT_BASE} off`, then try again"
+                "tailscale serve already uses {BASE} for something else. Free it with `tailscale serve --set-path {BASE} off`, then try again"
             )));
         }
     }
@@ -334,7 +333,7 @@ pub(super) fn off(sock: &str) -> std::io::Result<()> {
     match entry(&serve_status()?, port(), &secret(sock)?) {
         Entry::Missing | Entry::Other => println!("MornDeck is not on the tailnet"),
         Entry::Ready | Entry::Stale => {
-            let out = tailscale(&["serve", "--set-path", DEFAULT_BASE, "off"])?;
+            let out = tailscale(&["serve", "--set-path", BASE, "off"])?;
             if !out.status.success() {
                 return Err(std::io::Error::other(format!(
                     "tailscale serve failed: {}",
@@ -375,7 +374,7 @@ pub(super) fn status(sock: &str) -> std::io::Result<()> {
         ),
         Entry::Ready => match (&w.host, &w.owner) {
             (Some(h), Some(_)) => println!(
-                "tailnet    on, for your own Tailscale account only\nurl        https://{h}{DEFAULT_BASE}\n\nEnter the url in MornDeckApp."
+                "tailnet    on, for your own Tailscale account only\nurl        https://{h}{BASE}\n\nEnter the url in MornDeckApp."
             ),
             _ => println!(
                 "tailnet    refused: this computer has no Tailscale user (signed out, or a tagged device)"
@@ -383,7 +382,7 @@ pub(super) fn status(sock: &str) -> std::io::Result<()> {
         },
         Entry::Missing | Entry::Stale => println!("tailnet    off. Run `mdeck app on`"),
         Entry::Other => {
-            println!("tailnet    off: tailscale serve uses {DEFAULT_BASE} for something else")
+            println!("tailnet    off: tailscale serve uses {BASE} for something else")
         }
     }
     Ok(())
