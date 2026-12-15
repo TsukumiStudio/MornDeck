@@ -176,7 +176,7 @@ pipeline {
           }
         }
         // homebrew-tap の main への push が MornRunner のリリースとぶつからないよう、MornRunner と同じロックで1本ずつ
-        // Actions の windows-publish・linux-publish・install-check は、ここで作る Release と tap を待ってから動く
+        // Actions の windows-publish・linux-publish は、ここで作る Release と tap を待ってから動く
         stage('Publish') {
           options { lock('mornrunner-publish') }
           stages {
@@ -229,6 +229,14 @@ pipeline {
             }
           }
         }
+        // 配った cask を使い捨ての Homebrew に入れて、起動できることを確かめる。
+        // Actions の macOS ランナーは空きを待って取り消されることがあるので、ここで行う。fork の PR は Jenkins が拾わず、ここはタグでしか動かない
+        stage('Install check') {
+          when { environment name: 'DRY_RUN', value: 'false' }
+          options { timeout(time: 10, unit: 'MINUTES') }
+          steps {
+            sh 'ci/install-check.sh "$VERSION"'
+          }
         }
       }
     }
