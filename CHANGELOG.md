@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.43
+
+### Changed
+
+- The source is split into `backend/` (MornDeck) and `app/` (MornDeckApp). Nothing changes in use.
+
 ## 0.5.42
 
 ### Changed
