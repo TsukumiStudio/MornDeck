@@ -667,10 +667,6 @@ fn status_of(v: &Value) -> u16 {
 /// API を 1 つ処理して (状態, JSON) を返す。イベントの流れ (/api/events) はここでは扱わない
 pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
     let sock = &ctx.sock;
-    let relay = |r: Result<Value, String>| match r {
-        Ok(v) => (status_of(&v), v),
-        Err(e) => (503, err("server_down", &e)),
-    };
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/tabs") => relay(call(sock, &json!({"cmd": "list_tabs"})).map(|mut v| {
             if let Some(tabs) = v["tabs"].as_array_mut() {
@@ -813,6 +809,9 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
                 return (400, err("invalid", "text must be one line"));
             }
             let t = now();
+            if v["decline"] == true {
+                return decline_with(ctx, &tab, &text, t);
+            }
             let typed = call(
                 sock,
                 &json!({"cmd": "press_keys", "tab": tab, "keys": text}),
@@ -1000,6 +999,44 @@ fn stream_events(sock: &str, w: &mut TcpStream) -> std::io::Result<()> {
             Err(e) => return Err(e),
         }
     }
+}
+
+fn relay(r: Result<Value, String>) -> (u16, Value) {
+    match r {
+        Ok(v) => (status_of(&v), v),
+        Err(e) => (503, err("server_down", &e)),
+    }
+}
+
+/// 許可の確認 (claude の Write など) への自由記述。打った文は確認に入らず次の発言として待たされ、確認は残る。
+/// Esc で断り、確認が画面から消えたら指示として送る (端末で Esc を押してから打つのと同じ)
+fn decline_with(ctx: &Ctx, tab: &str, text: &str, t: f64) -> (u16, Value) {
+    let esc = call(
+        &ctx.sock,
+        &json!({"cmd": "press_keys", "tab": tab, "keys": "\u{1b}"}),
+    );
+    if !matches!(&esc, Ok(v) if v["ok"] == true) {
+        return relay(esc);
+    }
+    // サーバーは確認が出ている間は force でも送らない (tab_waiting)。Esc が画面に効くまで少し待つ
+    let mut r = esc;
+    for _ in 0..15 {
+        r = call(
+            &ctx.sock,
+            &json!({"cmd": "send", "tab": tab, "text": text, "wait": false, "force": true}),
+        );
+        if !matches!(&r, Ok(v) if v["error"]["code"] == "tab_waiting") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if matches!(&r, Ok(v) if v["ok"] == true) {
+        ctx.chats.append(
+            tab,
+            &json!({"time": t, "role": "user", "kind": "send", "text": text, "source": "app"}),
+        );
+    }
+    relay(r)
 }
 
 fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
@@ -1422,6 +1459,7 @@ mod tests {
     /// タブを開く・閉じる・自由記述で答える。ほかの持ち主のタブは名前で確かめないと閉じない
     #[test]
     fn open_close_and_free_text() {
+        static SENDS: AtomicUsize = AtomicUsize::new(0);
         let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = tmp("open");
         let (sock, seen) = fake_server(&d, |r| match r["cmd"].as_str().unwrap() {
@@ -1429,6 +1467,10 @@ mod tests {
                 {"id": "mine0001", "name": "a", "owner": APP_OWNER, "cwd": "/x", "last_used": 5},
                 {"id": "bot00001", "name": "bot-work", "owner": "otherbot", "cwd": "/y", "last_used": 9},
                 {"id": "user0001", "name": "u", "owner": null, "cwd": "/x", "last_used": 1}]}),
+            // Esc の直後の 1 回目は、確認がまだ画面に残っている
+            "send" if SENDS.fetch_add(1, Ordering::SeqCst) == 0 => {
+                json!({"ok": false, "error": {"code": "tab_waiting", "message": "a question is on screen"}})
+            }
             _ => json!({"ok": true}),
         });
         let ctx = Ctx {
@@ -1589,6 +1631,30 @@ mod tests {
             .0,
             400
         );
+        // 許可の確認への自由記述は、Esc で断ってから force で送る。確認が消えるまで (tab_waiting) は送り直す
+        let n = seen.lock().unwrap().len();
+        let (s, _) = handle_api(
+            &ctx,
+            &req(
+                "POST",
+                "/api/answer",
+                json!({"tab": "user0001", "text": "memo.txt にして", "decline": true}),
+            ),
+        );
+        assert_eq!(s, 200);
+        let sent: Vec<(Value, Value, Value)> = seen.lock().unwrap()[n..]
+            .iter()
+            .map(|r| (r["cmd"].clone(), r["keys"].clone(), r["force"].clone()))
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                (json!("press_keys"), json!("\u{1b}"), Value::Null),
+                (json!("send"), Value::Null, json!(true)),
+                (json!("send"), Value::Null, json!(true)),
+            ]
+        );
+        assert_eq!(ctx.chats.read("user0001")[1]["kind"], "send");
         let (_, f) = handle_api(&ctx, &req("GET", "/api/folders", Value::Null));
         assert_eq!(f["folders"], json!(["/y", "/x"]));
     }

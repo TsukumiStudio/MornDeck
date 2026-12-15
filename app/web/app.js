@@ -65,6 +65,7 @@ const STRINGS = {
     closeForeign: "This tab belongs to {owner}. Another bot may be using it.",
     closeConfirm: "Type {name} to confirm",
     otherAnswer: "Or type an answer",
+    declineWith: "Or decline and say what to do instead",
     answer: "Answer",
     notifyOn: "Turn on notifications",
     notifyOff: "Turn off notifications",
@@ -130,6 +131,7 @@ const STRINGS = {
     closeForeign: "このタブは {owner} のものです。ほかの bot が使っているかもしれません。",
     closeConfirm: "確かめるため {name} と入力してください",
     otherAnswer: "または答えを入力",
+    declineWith: "または断って、代わりの指示を入力",
     answer: "答える",
     notifyOn: "通知をオンにする",
     notifyOff: "通知をオフにする",
@@ -510,9 +512,14 @@ function askCard() {
     pre.textContent = detail;
     card.append(pre);
   }
+  // AskUserQuestion は「Type something」に打てる。ほかの確認 (許可など) は打っても答えにならないので、断って指示として送る。
+  // 起動時の確認は Esc でエージェントが終わるので、自由記述を出さない
+  const free = chat.state !== "blocked";
+  const ask = chat.question?.tool === "AskUserQuestion";
   const list = document.createElement("div");
   list.className = "options";
   for (const o of chat.options) {
+    if (free && ask && /^type something/i.test(o.label)) continue; // 下の欄と同じ
     const b = document.createElement("button");
     b.type = "button";
     b.className = "option";
@@ -526,12 +533,13 @@ function askCard() {
     list.append(b);
   }
   card.append(list);
-  // 選択肢に無い答えを打つ (claude の「Type something」など)
+  if (!free) return card;
   const form = document.createElement("form");
   form.className = "ask-free";
   const input = document.createElement("input");
-  input.placeholder = tr("otherAnswer");
-  input.setAttribute("aria-label", tr("otherAnswer"));
+  const hint = ask ? tr("otherAnswer") : tr("declineWith");
+  input.placeholder = hint;
+  input.setAttribute("aria-label", hint);
   input.enterKeyHint = "send";
   const go = document.createElement("button");
   go.type = "submit";
@@ -544,7 +552,7 @@ function askCard() {
     if (!text) return;
     for (const b of card.querySelectorAll("button, input")) b.disabled = true;
     try {
-      const v = await api("api/answer", { tab: current, text, question: title });
+      const v = await api("api/answer", { tab: current, text, question: title, decline: !ask });
       if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
       await loadChat(true);
     } catch (err) {
