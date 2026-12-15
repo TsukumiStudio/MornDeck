@@ -2,6 +2,13 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.45
+
+### Fixed
+
+- After sending `/clear` to Codex, MornDeck waits for the new prompt and returns to idle. The next turn can bind to the new session.
+- Startup webhook logs now show the recipient owner. Delivery records in `events.log` include the event ID and answer sequence.
+
 ## 0.5.44
 
 ### Added
