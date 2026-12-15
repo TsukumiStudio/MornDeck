@@ -155,6 +155,10 @@ let sending = false;
 
 class AuthError extends Error {}
 
+// mdeck app --base /deck で tailscale serve の下に出すと、/deck (末尾の / 無し) でも同じ画面が来る。
+// API・Service Worker などの場所は、ページの URL でなくこのファイルの場所から解く
+const BASE = new URL(".", document.currentScript.src);
+
 async function api(path, body) {
   const opts = { headers: { Authorization: `Bearer ${token}` } };
   if (body !== undefined) {
@@ -162,7 +166,7 @@ async function api(path, body) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
-  const r = await fetch(path, opts);
+  const r = await fetch(new URL(path, BASE), opts);
   if (r.status === 401) throw new AuthError();
   const v = await r.json().catch(() => ({ ok: false, error: { code: "bad_reply", message: `HTTP ${r.status}` } }));
   return v;
@@ -841,9 +845,10 @@ $("close-form").addEventListener("submit", async (e) => {
 async function shareWithWorker() {
   if (!("caches" in window)) return;
   const c = await caches.open("morndeck-auth");
-  if (token) await c.put("token", new Response(token));
-  else await c.delete("token");
-  await c.put("lang", new Response(LANG));
+  const key = (k) => new URL(k, BASE).href; // Service Worker は自分の場所から読む
+  if (token) await c.put(key("token"), new Response(token));
+  else await c.delete(key("token"));
+  await c.put(key("lang"), new Response(LANG));
 }
 
 function keyBytes(b64) {
@@ -916,7 +921,7 @@ async function listen() {
   let wait = 1000;
   while (token) {
     try {
-      const r = await fetch("api/events", { headers: { Authorization: `Bearer ${token}` } });
+      const r = await fetch(new URL("api/events", BASE), { headers: { Authorization: `Bearer ${token}` } });
       if (r.status === 401) throw new AuthError();
       if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
       setConn(true);
@@ -987,6 +992,11 @@ function applyStrings() {
 }
 
 (function boot() {
+  // /deck で開かれたら /deck/ へ。Service Worker の範囲 (/deck/) に入れ、通知を使えるようにする
+  if (location.pathname !== BASE.pathname && `${location.pathname}/` === BASE.pathname) {
+    location.replace(BASE.pathname + location.search + location.hash);
+    return;
+  }
   applyStrings();
   // mdeck app pair が出すリンクの #token=... を読んで、URL から消す
   const m = location.hash.match(/token=([0-9a-fA-F]+)/);
@@ -995,7 +1005,7 @@ function applyStrings() {
     localStorage.setItem(TOKEN_KEY, token);
     history.replaceState(null, "", location.pathname + location.search);
   }
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register(new URL("sw.js", BASE)).catch(() => {});
   if (token) start();
   else showSignin();
 })();

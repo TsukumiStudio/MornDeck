@@ -276,6 +276,14 @@ tailscale serve --bg 8765      # スマホや別の PC から、tailnet の中�
 mdeck app pair https://<マシン名>.<tailnet>.ts.net/   # 端末で一度開くリンクを出す
 ```
 
+ほかのサービスと同じ名前の下に並べるときは、URL の下の階層に出します。tailscale serve はパスの頭を外して渡すので、`mdeck app` に `--base` で同じパスを教えます。
+
+```bash
+mdeck app --base /deck
+tailscale serve --bg --set-path /deck http://127.0.0.1:8765
+mdeck app pair https://<マシン名>.<tailnet>.ts.net/deck
+```
+
 - 待ち受けるのはループバックと Tailscale のアドレスだけです (`--bind` に `0.0.0.0` や LAN のアドレスは渡せません)。
 - API にはトークンが要ります。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に読み、無ければ作ります。`pair` のリンクは `#` の後ろにトークンを付けます。人に見せないでください。
 - claude と codex のタブの会話は、エージェント自身の会話の記録 (`~/.claude/projects/`・`~/.codex/sessions/`) から全文を読みます (読むだけで書き換えません。秘密らしい値は[入力の記録](#入力の記録)と同じ規則で伏せます)。ほかのタブは `~/.mdeck/app/chats/` に残した分と入力の記録から出します。

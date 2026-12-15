@@ -40,12 +40,13 @@ const MANIFEST: &str = include_str!("../app/web/manifest.webmanifest");
 const ICON_SVG: &str = include_str!("../app/web/icon.svg");
 
 pub const HELP: &str = "\
-usage: mdeck app [--port N] [--bind ADDR] [--token-file PATH]
+usage: mdeck app [--port N] [--bind ADDR] [--token-file PATH] [--base /PATH]
        mdeck app pair <url>
 
   (none)   serve the chat app on http://127.0.0.1:8765 (Ctrl+C stops it; the mdeck server keeps running)
            --bind takes a loopback or Tailscale address only (100.64.0.0/10, fd7a:115c:a1e0::/48).
            For phones and other computers, put it behind `tailscale serve --bg 8765` (HTTPS, tailnet only)
+           --base serves it under a path, for `tailscale serve --bg --set-path /deck 8765` (which strips the path)
   pair     print <url> with the token after # to open once on a device (the part after # is not sent to the server)
 
 The token is read from --token-file, $MDECK_APP_TOKEN_FILE or ~/.mdeck/app/token (created if missing).
@@ -54,6 +55,7 @@ The token is read from --token-file, $MDECK_APP_TOKEN_FILE or ~/.mdeck/app/token
 struct Opts {
     addr: SocketAddr,
     token_file: PathBuf,
+    base: String,
 }
 
 pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
@@ -67,7 +69,7 @@ pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
             std::process::exit(2);
         };
         let token = load_or_create_token(&token_file(sock, None))?;
-        println!("{}#token={token}", url.trim_end_matches('#'));
+        println!("{}", pair_link(url, &token));
         return Ok(());
     }
     let opts = parse_opts(sock, args).map_err(std::io::Error::other)?;
@@ -78,6 +80,7 @@ fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
     let mut port = DEFAULT_PORT;
     let mut bind: IpAddr = [127, 0, 0, 1].into();
     let mut file = None;
+    let mut base = String::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || {
@@ -89,6 +92,7 @@ fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
             "--port" => port = val()?.parse().map_err(|_| "--port takes 1-65535")?,
             "--bind" => bind = val()?.parse().map_err(|_| "--bind takes an IP address")?,
             "--token-file" => file = Some(PathBuf::from(val()?)),
+            "--base" => base = parse_base(&val()?)?,
             _ => return Err(format!("unknown argument: {a}\n{HELP}")),
         }
     }
@@ -101,7 +105,44 @@ fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
     Ok(Opts {
         addr: SocketAddr::new(bind, port),
         token_file: token_file(sock, file),
+        base,
     })
+}
+
+/// `--base /deck` を `/deck` に (`/` だけなら空)。パスの区切りごとに英数字と `-_.~` だけ
+fn parse_base(raw: &str) -> Result<String, String> {
+    let b = raw.trim_end_matches('/');
+    let ok = b.is_empty()
+        || b.strip_prefix('/').is_some_and(|rest| {
+            rest.split('/').all(|seg| {
+                !seg.is_empty()
+                    && seg != "."
+                    && seg != ".."
+                    && seg
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.~".contains(&c))
+            })
+        });
+    if ok {
+        Ok(b.to_string())
+    } else {
+        Err(format!("--base takes a path such as /deck, not {raw}"))
+    }
+}
+
+/// 端末で一度開くリンク。画面は相対の場所を `/` で終わる URL から解くので、`/deck` は `/deck/` にする
+fn pair_link(url: &str, token: &str) -> String {
+    let url = url.trim_end_matches('#');
+    let host_end = url.find("://").map_or(0, |i| i + 3);
+    let path = url[host_end..]
+        .find('/')
+        .map_or("", |i| &url[host_end + i..]);
+    let sep = if path.ends_with('/') || path.ends_with(".html") {
+        ""
+    } else {
+        "/"
+    };
+    format!("{url}{sep}#token={token}")
 }
 
 /// インターネットへ直接は出さない。ループバックと Tailscale (CGNAT の 100.64.0.0/10 と、Tailscale の IPv6 の範囲) だけ
@@ -525,6 +566,16 @@ fn err(code: &str, message: &str) -> Value {
     json!({"ok": false, "error": {"code": code, "message": message}})
 }
 
+/// 画面の参照の頭。`--base` があれば絶対パス (末尾が `/` の無い /deck で開かれても読めるように)、無ければ相対
+fn index_html(base: &str) -> String {
+    let prefix = if base.is_empty() {
+        String::new()
+    } else {
+        format!("{base}/")
+    };
+    INDEX_HTML.replace("{{BASE}}", &prefix)
+}
+
 fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
     Some(match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML),
@@ -539,6 +590,8 @@ fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
 
 pub(crate) struct Ctx {
     pub sock: String,
+    /// `--base` (`/deck` など。無ければ空)
+    pub base: String,
     pub token: String,
     pub chats: Arc<Chats>,
     pub finder: transcript::Finder,
@@ -952,14 +1005,33 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
     conn.set_read_timeout(Some(Duration::from_secs(15)))?;
     conn.set_write_timeout(Some(Duration::from_secs(30)))?;
     let mut rd = BufReader::new(conn.try_clone()?);
-    let req = match read_request(&mut rd) {
+    let mut req = match read_request(&mut rd) {
         Ok(r) => r,
         Err((status, msg)) => return respond_json(&mut conn, status, &err("invalid", msg)),
     };
+    // tailscale serve は頭を外して渡す。直に /deck/... で来たときも同じに扱う
+    if !ctx.base.is_empty() {
+        if req.path == ctx.base {
+            req.path = "/".into();
+        } else if let Some(rest) = req
+            .path
+            .strip_prefix(&ctx.base)
+            .filter(|r| r.starts_with('/'))
+        {
+            req.path = rest.to_string();
+        }
+    }
     if let Some((ctype, body)) = static_file(&req.path) {
         if req.method != "GET" && req.method != "HEAD" {
             return respond_json(&mut conn, 405, &err("invalid", "method not allowed"));
         }
+        let page;
+        let body = if body == INDEX_HTML {
+            page = index_html(&ctx.base);
+            &page
+        } else {
+            body
+        };
         return respond(&mut conn, 200, ctype, body.as_bytes(), true);
     }
     if !req.path.starts_with("/api/") {
@@ -1001,6 +1073,7 @@ fn serve(sock: &str, opts: &Opts) -> std::io::Result<()> {
     }
     let ctx = Arc::new(Ctx {
         sock: sock.to_string(),
+        base: opts.base.clone(),
         token,
         chats,
         push,
@@ -1010,8 +1083,9 @@ fn serve(sock: &str, opts: &Opts) -> std::io::Result<()> {
         ),
     });
     eprintln!(
-        "mdeck app: serving on http://{} (token: {}). Ctrl+C stops it",
+        "mdeck app: serving on http://{}{}/ (token: {}). Ctrl+C stops it",
         opts.addr,
+        opts.base,
         opts.token_file.display()
     );
     let conns = Arc::new(AtomicUsize::new(0));
@@ -1251,6 +1325,7 @@ mod tests {
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
             push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
+            base: String::new(),
         };
         let (s, v) = handle_api(
             &ctx,
@@ -1341,6 +1416,7 @@ mod tests {
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
             push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
+            base: String::new(),
         };
         let last = || seen.lock().unwrap().last().unwrap().clone();
         let dir = d.to_string_lossy().into_owned();
@@ -1531,6 +1607,7 @@ mod tests {
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
             push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
+            base: String::new(),
         };
         ctx.chats.append("k3x9q2ab", &json!({"time": 1797260405.0, "role": "user", "kind": "choose", "text": "Yes", "source": "app"}));
         let (_, v) = handle_api(&ctx, &req("GET", "/api/chat?tab=k3x9q2ab", Value::Null));
@@ -1562,6 +1639,7 @@ mod tests {
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
             push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
+            base: String::new(),
         });
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
@@ -1593,5 +1671,91 @@ mod tests {
             "{ok}"
         );
         assert!(get("/secret.txt", None).starts_with("HTTP/1.1 404"));
+    }
+
+    /// tailscale serve --set-path /deck は頭を外して渡す。/deck (末尾の / 無し) も / として来る
+    #[test]
+    fn serves_under_a_base_path() {
+        let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(parse_base("/deck/").unwrap(), "/deck");
+        assert_eq!(parse_base("/").unwrap(), "");
+        assert_eq!(parse_base("/a/b-c").unwrap(), "/a/b-c");
+        for ng in ["deck", "/../x", "/a//b", "/a b", "/a?b"] {
+            assert!(parse_base(ng).is_err(), "{ng}");
+        }
+        let args = ["--base", "/deck"].map(String::from);
+        assert_eq!(parse_opts("/tmp/s.sock", &args).unwrap().base, "/deck");
+        assert_eq!(
+            pair_link("https://h.ts.net", "ab"),
+            "https://h.ts.net/#token=ab"
+        );
+        assert_eq!(
+            pair_link("https://h.ts.net/deck", "ab"),
+            "https://h.ts.net/deck/#token=ab"
+        );
+        assert_eq!(
+            pair_link("https://h.ts.net/deck/#", "ab"),
+            "https://h.ts.net/deck/#token=ab"
+        );
+        assert_eq!(
+            pair_link("http://127.0.0.1:8765/index.html", "ab"),
+            "http://127.0.0.1:8765/index.html#token=ab"
+        );
+
+        // 画面の参照は /deck/ からの絶対パス。相対のままの参照や、置き換え忘れが無い
+        let page = index_html("/deck");
+        assert!(!page.contains("{{BASE}}"));
+        for asset in ["app.js", "app.css", "icon.svg", "manifest.webmanifest"] {
+            assert!(page.contains(&format!("\"/deck/{asset}\"")), "{asset}");
+            assert!(!page.contains(&format!("\"{asset}\"")), "{asset}");
+        }
+        assert!(index_html("").contains("src=\"app.js\""));
+
+        let d = tmp("base");
+        let (sock, _) = fake_server(&d, |_| json!({"ok": true, "tabs": []}));
+        let ctx = Arc::new(Ctx {
+            sock,
+            base: "/deck".into(),
+            token: "a".repeat(64),
+            chats: Arc::new(Chats::new(d.join("chats"))),
+            finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+            push: Arc::new(push::Push::new(&d, d.join("vapid.pem"))),
+        });
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let ctx = ctx.clone();
+                std::thread::spawn(move || handle_conn(&ctx, c));
+            }
+        });
+        let get = |path: &str| {
+            let mut c = TcpStream::connect(addr).unwrap();
+            let auth = format!("Authorization: Bearer {}\r\n", "a".repeat(64));
+            write!(c, "GET {path} HTTP/1.1\r\nHost: x\r\n{auth}\r\n").unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out
+        };
+        // tailscale から (頭が外れて) 来たときと、直に来たときの両方
+        for p in ["/", "/deck", "/deck/", "/deck/index.html"] {
+            let r = get(p);
+            assert!(
+                r.starts_with("HTTP/1.1 200") && r.contains("src=\"/deck/app.js\""),
+                "{p}"
+            );
+        }
+        for p in [
+            "/sw.js",
+            "/deck/sw.js",
+            "/manifest.webmanifest",
+            "/deck/manifest.webmanifest",
+        ] {
+            assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
+        }
+        for p in ["/api/tabs", "/deck/api/tabs", "/deck/api/push"] {
+            assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
+        }
+        assert!(get("/decks/api/tabs").starts_with("HTTP/1.1 404"));
     }
 }

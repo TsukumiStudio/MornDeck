@@ -30,6 +30,7 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 
 - `mdeck app` が待ち受けるのはループバックと Tailscale のアドレス (100.64.0.0/10、fd7a:115c:a1e0::/48) だけ。`0.0.0.0` や LAN のアドレスは起動時に断る。
 - スマホや別の PC からは `tailscale serve --bg 8765` で、tailnet の中だけに HTTPS で出す (`https://<マシン名>.<tailnet>.ts.net/`)。Service Worker と PWA には HTTPS が要るので、これを基本にする。Funnel (インターネットへの公開) は使わない。
+- 下の階層 (`/deck`) に出すときは `tailscale serve --bg --set-path /deck http://127.0.0.1:8765` と `mdeck app --base /deck`。tailscale はパスの頭を外して渡し、`/deck` (末尾の `/` 無し) も `/` として渡す (1.102 で確かめた)。サーバーからは区別できないので、画面の参照 (`app.js` など) は `--base` から作った絶対パスにし、API・Service Worker・通知の場所は `app.js` の場所から解く。`/deck` で開かれた画面は `/deck/` へ移る (Service Worker の範囲に入れるため)。直に `/deck/...` で来たものも頭を外して扱う。`pair` は `/deck` を `/deck/` にしてリンクを作る。
 
 ## 認証
 

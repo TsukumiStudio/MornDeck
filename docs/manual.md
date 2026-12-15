@@ -276,6 +276,14 @@ tailscale serve --bg 8765      # HTTPS for phones and other computers, inside yo
 mdeck app pair https://<machine>.<tailnet>.ts.net/   # print a link to open once on a device
 ```
 
+To put it under a path next to other services, tell `mdeck app` the same path with `--base`; tailscale serve strips the path before passing the request on.
+
+```bash
+mdeck app --base /deck
+tailscale serve --bg --set-path /deck http://127.0.0.1:8765
+mdeck app pair https://<machine>.<tailnet>.ts.net/deck
+```
+
 - It listens only on loopback or a Tailscale address (`--bind` refuses `0.0.0.0` and LAN addresses).
 - The API needs a token, read from `--token-file`, `MDECK_APP_TOKEN_FILE` or `~/.mdeck/app/token` (created if missing). The `pair` link carries it after `#`. Do not share it.
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.

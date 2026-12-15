@@ -8,16 +8,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MornDeckApp">
 <title>MornDeckApp</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="app.css">
-<script src="app.js" defer></script>
+<link rel="manifest" href="{{BASE}}manifest.webmanifest">
+<link rel="icon" href="{{BASE}}icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{BASE}}icon.svg">
+<link rel="stylesheet" href="{{BASE}}app.css">
+<script src="{{BASE}}app.js" defer></script>
 </head>
 <body>
 <div id="signin" class="signin" hidden>
   <form id="signin-form" class="signin-card">
-    <img src="icon.svg" alt="" width="56" height="56">
+    <img src="{{BASE}}icon.svg" alt="" width="56" height="56">
     <h1>MornDeckApp</h1>
     <label for="token" data-i18n="token">Access token</label>
     <input id="token" name="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
