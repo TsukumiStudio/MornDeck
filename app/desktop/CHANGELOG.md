@@ -2,6 +2,12 @@
 
 Mac 用のアプリの版。MornDeck (`mdeck`) の版は [CHANGELOG.md](../../CHANGELOG.md)。
 
+## 0.1.1
+
+- Follow shell output and send another message while an agent is working.
+- Open Shared terminal from the tab list to use the same terminal and F12 menu as the host. Actions affect all screens connected to that terminal.
+- Update the host to MornDeck 0.5.46 for these features.
+
 ## 0.1.0
 
 - First version of the Mac app. MornDeck 0.5.44 or later is needed on the computer you connect to.
