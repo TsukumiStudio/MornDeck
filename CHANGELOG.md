@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.42
+
+### Fixed
+
+- A tab opened with one agent and later used with another resumes the second one after `mdeck restart`. Before, it was started with the first agent's options (such as codex's `--dangerously-bypass-approvals-and-sandbox` on claude), failed, and stayed at a shell prompt. Options are now kept for the agent they were given to. Tabs saved by 0.5.41 or earlier are handled for the permission flags that `yolo` adds.
+
 ## 0.5.41
 
 ### Changed
