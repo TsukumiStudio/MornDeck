@@ -333,6 +333,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 && let Some(t) = lock(s).tab(id)
             {
                 t.args = args;
+                t.args_agent = agent.map(str::to_string);
                 t.starting = true;
             }
             if agent.is_none() || !req["wait"].as_bool().unwrap_or(true) {

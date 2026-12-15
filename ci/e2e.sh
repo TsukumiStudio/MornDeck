@@ -19,6 +19,8 @@ trap '"$M" kill >/dev/null 2>&1 || true; [ -n "${KEEP:-}" ] || rm -rf "$T"' EXIT
 cat > "$T/bin/claude" <<'S'
 #!/bin/bash
 sid="sess-$$"
+# 本物と同じく、codex のオプションは知らないと言って終わる
+case " $* " in *" --dangerously-bypass-approvals-and-sandbox "*) echo "error: unknown option"; exit 1;; esac
 [ "${1:-}" = "--resume" ] && sid=$2
 hook() { printf '{"hook_event_name":"%s","session_id":"%s"%s}' "$1" "$sid" "$2" | "$MDECK_BIN" hook-send claude; }
 hook SessionStart ""
@@ -31,7 +33,9 @@ while IFS= read -r line; do
   hook Stop ",\"last_assistant_message\":\"echo: $line\""
 done
 S
-chmod +x "$T/bin/claude"
+# 偽の codex: すぐ終わってシェルに戻る
+printf '#!/bin/bash\necho "fake codex ($*)"\n' > "$T/bin/codex"
+chmod +x "$T/bin/claude" "$T/bin/codex"
 
 api() { "$M" api "$1"; }
 fail() {
@@ -98,6 +102,25 @@ api '{"cmd":"get_screen","tab":"agent"}' | grep -q "fake claude ($before)" || fa
 api '{"cmd":"send","tab":"agent","text":"again","wait":false}' >/dev/null
 [ "$(answer)" = "echo: again" ] || fail "answer after restart: $(answer)"
 echo "ok: restart kept the session ($after)"
+
+# 4b. codex を権限フラグ付きで開いたタブで claude に替えても、restart でその claude が再開する (codex のフラグを付けない)
+shows() { for _ in $(seq 1 100); do api '{"cmd":"get_screen","tab":"switched"}' | grep -qF "$1" && return; sleep 0.1; done; api '{"cmd":"get_screen","tab":"switched"}' >&2; fail "not on the switched tab: $1"; }
+api "{\"cmd\":\"open_tab\",\"name\":\"switched\",\"cwd\":\"$T\",\"agent\":\"codex\",\"yolo\":true,\"wait\":false}" >/dev/null
+shows "fake codex (--dangerously-bypass-approvals-and-sandbox)"
+api '{"cmd":"press_keys","tab":"switched","keys":"clear; claude\r"}' >/dev/null
+shows "fake claude (sess-"
+switched=
+for _ in $(seq 1 50); do
+  switched=$(python3 -c 'import json,sys; print(next((t.get("session") or "") for t in json.load(open(sys.argv[1]))["tabs"] if t.get("name")=="switched"))' "$T/.mdeck/tabs.json" 2>/dev/null) || true
+  [ -n "$switched" ] && break
+  sleep 0.2
+done
+[ -n "$switched" ] || fail "no session saved for the switched tab"
+"$M" restart >/dev/null
+for _ in $(seq 1 100); do api '{"cmd":"version"}' >/dev/null 2>&1 && break; sleep 0.1; done
+shows "claude --resume $switched"
+shows "fake claude ($switched)"
+echo "ok: a tab switched from codex to claude resumes claude"
 
 # 5. 補完のプレビュー: zsh のタブで途中まで打つと候補が出て、→ か Tab で確定し、.zshrc は今までどおり読まれる。出ているだけの候補は実行しない
 if ! command -v zsh >/dev/null; then echo "skip: completion preview (no zsh)"; exit 0; fi

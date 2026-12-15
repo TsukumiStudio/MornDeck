@@ -62,7 +62,7 @@ pub(super) fn snapshot(st: &State) -> Value {
         .iter()
         .map(|t| {
             let cwd = tab_cwd(t);
-            json!({"id": t.uid, "legacy_id": t.legacy, "name": t.name, "cwd": cwd, "agent": t.agent, "session": t.session, "args": t.args, "seq": t.answer_seq,
+            json!({"id": t.uid, "legacy_id": t.legacy, "name": t.name, "cwd": cwd, "agent": t.agent, "session": t.session, "args": t.args, "args_agent": t.args_agent, "seq": t.answer_seq,
                    "owner": t.owner, "last_used": t.last_used, "auto_yes": t.auto_yes, "unread": t.unread,
                    "model": t.model, "effort": t.effort})
         })
@@ -275,6 +275,25 @@ pub(super) fn resume_command(
     })
 }
 
+/// 保存された args がどのエージェント向けか。0.5.41 までの保存には書いていないので、そのタブのエージェント向けとみなす。
+/// ただし別のエージェントの権限フラグが入っていれば、それを付けて起動したエージェント向け (codex は --yolo も受ける)
+pub(super) fn args_agent(saved: &Value) -> Option<&str> {
+    let agent = saved["agent"].as_str();
+    saved["args_agent"].as_str().or_else(|| {
+        let has = |flag: &str| {
+            saved["args"]
+                .as_str()
+                .is_some_and(|a| a.split_whitespace().any(|w| w == flag))
+        };
+        YOLO.iter()
+            .find(|(a, flag)| {
+                Some(*a) != agent && has(flag) && (agent, *flag) != (Some("codex"), "--yolo")
+            })
+            .map(|(a, _)| *a)
+            .or(agent)
+    })
+}
+
 pub(super) fn restore(s: &Shared) {
     let sock = lock(s).sock.clone();
     let Some(saved) = std::fs::read_to_string(tabs_path(&sock))
@@ -301,7 +320,9 @@ pub(super) fn restore(s: &Shared) {
         let run = resume_command(
             t["agent"].as_str(),
             t["session"].as_str(),
-            t["args"].as_str(),
+            t["args"]
+                .as_str()
+                .filter(|_| args_agent(t) == t["agent"].as_str()),
         );
         lock(s).next_ident = Some(ident);
         let name = t["name"].as_str().map(str::to_string);
@@ -315,6 +336,7 @@ pub(super) fn restore(s: &Shared) {
             && let Some(tab) = lock(s).tab(id)
         {
             tab.args = t["args"].as_str().map(str::to_string);
+            tab.args_agent = args_agent(t).map(str::to_string);
             tab.answer_seq = t["seq"].as_u64().unwrap_or(0);
             tab.starting = run.is_some();
             // 再開した会話の SessionStart が届く前に起動し直されても再開できるよう、会話は覚えたままにする

@@ -1675,6 +1675,54 @@ fn resume_command_uses_session_and_rejects_shell_metachars() {
     assert_eq!(a(None, true, None), None);
 }
 
+/// 起動のオプションは、それを付けて起動したエージェントのもの。0.5.41 までの保存 (args_agent が無い) は権限フラグで見分ける
+#[test]
+fn saved_options_belong_to_the_agent_they_started() {
+    let of = |v: serde_json::Value| super::args_agent(&v).map(str::to_string);
+    let codex = "--dangerously-bypass-approvals-and-sandbox -m x";
+    let claude = "--dangerously-skip-permissions";
+    for (saved, want) in [
+        (
+            json!({"agent": "claude", "args": codex, "args_agent": "codex"}),
+            "codex",
+        ),
+        (
+            json!({"agent": "claude", "args": "-m x", "args_agent": "codex"}),
+            "codex",
+        ),
+        (json!({"agent": "claude", "args": codex}), "codex"),
+        (json!({"agent": "codex", "args": claude}), "claude"),
+        (json!({"agent": "claude", "args": "--yolo"}), "copilot"),
+        // 自分のものはそのまま
+        (json!({"agent": "codex", "args": codex}), "codex"),
+        (json!({"agent": "codex", "args": "--yolo"}), "codex"),
+        (json!({"agent": "claude", "args": claude}), "claude"),
+        (json!({"agent": "claude", "args": "-c"}), "claude"),
+    ] {
+        assert_eq!(of(saved.clone()).as_deref(), Some(want), "{saved}");
+    }
+}
+
+/// codex を権限フラグ付きで開いたタブで claude に替えたら、一覧の yolo は消え、保存にも codex 向けと残る
+#[test]
+fn switching_agents_drops_the_options_of_the_old_one() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("switch", &["a"]);
+    let set = |agent: &str| {
+        let mut st = super::lock(&s);
+        st.tabs[0].agent = Some(agent.into());
+        st.tabs[0].args = Some("--dangerously-bypass-approvals-and-sandbox".into());
+        st.tabs[0].args_agent = Some("codex".into());
+        (
+            st.tab_json(0)["yolo"].clone(),
+            super::snapshot(&st)["tabs"][0]["args_agent"].clone(),
+        )
+    };
+    assert_eq!(set("codex"), (json!(true), json!("codex")));
+    assert_eq!(set("claude"), (json!(false), json!("codex")));
+    close_group_tabs(&s, &dir);
+}
+
 #[test]
 fn unnumbered_menu_is_read_but_idle_prompt_is_not() {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();

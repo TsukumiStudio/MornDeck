@@ -75,7 +75,10 @@ struct Tab {
     session: Option<String>,
     /// session を受け入れたときの前面のプロセス群。別の会話のフックが、起動し直した会話か中で動く別の会話かを見分ける
     session_pgrp: Option<crate::sys::Pid>,
+    /// エージェントを起動したときのオプション。付けるのは args_agent のエージェントを再開するときだけ
     args: Option<String>,
+    /// args を付けて起動したエージェント。タブの中で別のエージェントに替えても変わらない
+    args_agent: Option<String>,
     /// API や復元でエージェントを起動し、まだ SessionStart が届いていない
     starting: bool,
     /// サーバーの起動時に会話を再開したタブの、再開した時刻。前のサーバーが止めたエージェントの SessionEnd を見分ける
@@ -1171,7 +1174,7 @@ impl State {
         json!({
             "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "busy": busy(t), "active": i == self.active,
             "owner": t.owner, "cwd": tab_cwd(t), "group": t.group, "last_used": t.last_used,
-            "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
+            "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().filter(|_| t.agent.is_none() || t.agent == t.args_agent).is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
         })
     }
     /// API の `tab` は番号 (id) でも名前でもよい。
@@ -1558,6 +1561,7 @@ fn new_tab(
         session: None,
         session_pgrp: None,
         args: None,
+        args_agent: None,
         starting: false,
         restored: None,
         owner,
