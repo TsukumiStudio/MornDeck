@@ -2,6 +2,17 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.39
+
+### Added
+
+- Completion preview in zsh tabs: while you type, the candidates `Tab` would offer are shown in a dim color after the cursor and on the line below. `→` accepts. "Completion preview" in the settings turns it off. Your zsh files are not changed. It starts in tabs opened after the update, including those restored by `mdeck restart`.
+
+### Changed
+
+- In zsh tabs, `Tab` completion works without `compinit` in your `.zshrc`, and ignores case unless you set a `matcher-list`. Before, a case mismatch such as `cd ~/desk` failed with no visible sign.
+- Links written in dim gray keep their color until the mouse is over them.
+
 ## 0.5.38
 
 ### Added
