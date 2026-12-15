@@ -98,3 +98,32 @@ api '{"cmd":"get_screen","tab":"agent"}' | grep -q "fake claude ($before)" || fa
 api '{"cmd":"send","tab":"agent","text":"again","wait":false}' >/dev/null
 [ "$(answer)" = "echo: again" ] || fail "answer after restart: $(answer)"
 echo "ok: restart kept the session ($after)"
+
+# 5. 補完のプレビュー: zsh のタブで途中まで打つと候補が出て、→ で確定し、.zshrc は今までどおり読まれる。出ているだけの候補は実行しない
+if ! command -v zsh >/dev/null; then echo "skip: completion preview (no zsh)"; exit 0; fi
+"$M" kill >/dev/null
+rm -f "$T/.mdeck/tabs.json"
+export SHELL=$(command -v zsh)
+unset ZDOTDIR
+mkdir "$T/work"; touch "$T/work/Alpha_one.txt" "$T/work/Alpha_two.txt"
+printf 'PS1="> "\nFROM_ZSHRC=yes\n' > "$T/.zshrc"
+screen() { api '{"cmd":"get_screen","tab":"zsh"}' | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin).get("lines", [])))'; }
+keys() { api "{\"cmd\":\"press_keys\",\"tab\":\"zsh\",\"keys\":\"$1\"}" >/dev/null; }
+see() { for _ in $(seq 1 100); do screen | grep -qE "$1" && return; sleep 0.1; done; screen >&2; echo "FAIL: not on screen: $1" >&2; exit 1; }
+api '{"cmd":"version"}' >/dev/null 2>&1 || "$M" tabs >/dev/null
+api "{\"cmd\":\"open_tab\",\"name\":\"zsh\",\"run\":\"\",\"cwd\":\"$T/work\"}" >/dev/null
+see '^> *$'
+keys 'echo al'
+see '^> echo alpha_one\.txt'
+see '^Alpha_one\.txt  Alpha_two\.txt'
+keys '\r'
+see '^al *$'
+keys 'echo al'
+see '^> echo alpha_one\.txt'
+keys '\u001b[C'
+see '^> echo Alpha_one\.txt'
+keys '\r'
+see '^Alpha_one\.txt *$'
+keys 'echo $FROM_ZSHRC-${ZDOTDIR-unset}\r'
+see '^yes-unset'
+echo "ok: completion preview"

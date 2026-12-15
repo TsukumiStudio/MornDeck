@@ -1393,6 +1393,7 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             quiet_hooked: true,
             usage: true,
             links: true,
+            completion: true,
             preview: true,
             preview_width: None
         }
@@ -1411,6 +1412,7 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             quiet_hooked: false,
             usage: true,
             links: true,
+            completion: true,
             preview: true,
             preview_width: None
         }
@@ -3036,6 +3038,26 @@ fn urls_in_tabs_are_blue_and_underlined_under_the_mouse() {
         links[20 + 5].as_deref(),
         Some("https://example.com/abcdefgh")
     );
+}
+
+/// 薄い灰色のリンク (補完のプレビューの候補など) は、マウスが乗ったときだけ青くする
+#[test]
+fn dim_links_are_blue_only_under_the_mouse() {
+    use alacritty_terminal::vte::ansi::Processor;
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut term = alacritty_terminal::Term::new(
+        alacritty_terminal::term::Config::default(),
+        &alacritty_terminal::term::test::TermSize::new(30, 1),
+        super::Listener(tx),
+    );
+    let mut parser: Processor = Processor::new();
+    parser.advance(&mut term, b"\x1b[90mhttps://example.com/".as_slice());
+    for (hover, blue) in [(None, false), (Some((2, 0)), true)] {
+        let area = ratatui::layout::Rect::new(0, 0, 30, 1);
+        let mut buf = ratatui::buffer::Buffer::empty(area);
+        super::draw_term(&mut buf, area, &term, true, hover, None, None);
+        assert_eq!(buf[(0, 0)].fg == super::LINK_COLOR, blue, "{hover:?}");
+    }
 }
 
 /// ただのクリックでも、Ctrl か Option を押しながらのクリックでも URL を開く。ドラッグして選んだときは開かない

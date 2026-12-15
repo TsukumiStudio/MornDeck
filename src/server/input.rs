@@ -411,6 +411,7 @@ impl Input {
                             Row::Sidebar
                                 | Row::Usage
                                 | Row::Links
+                                | Row::Completion
                                 | Row::Preview
                                 | Row::PreviewWidth
                                 | Row::Sound

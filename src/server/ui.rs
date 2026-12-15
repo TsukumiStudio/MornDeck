@@ -1174,9 +1174,12 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (Some(Row::Sidebar), _) => "↑↓/jk select  ←/→ width  F12 close",
         (Some(Row::PreviewWidth), _) => "↑↓/jk select  ←/→ width  Enter auto  F12 close",
         (Some(Row::Sound), _) => "↑↓/jk select  ←/→ sound  F12 close",
-        (Some(Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview), _) => {
-            "↑↓/jk select  ←/→ on / off  F12 close"
-        }
+        (
+            Some(
+                Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Completion | Row::Preview,
+            ),
+            _,
+        ) => "↑↓/jk select  ←/→ on / off  F12 close",
         (Some(Row::Dest(..)), _) if m.confirm => "←/→ Keep / Delete  Enter OK",
         (Some(Row::Dest(..)), _) => "↑↓/jk select  ←/→ Edit / Test / Delete  Enter OK",
         (Some(Row::AddDest), _) => "↑↓/jk select  Enter add  F12 close",
@@ -1327,12 +1330,15 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             let sock = st.sock.clone();
             save_alerts(&sock, &st.alerts);
         }
-        (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Preview) if lr => {
+        (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Completion | Row::Preview)
+            if lr =>
+        {
             let a = &mut st.alerts;
             let flag = match row {
                 Row::Popup => &mut a.notify,
                 Row::Quiet => &mut a.quiet_hooked,
                 Row::Links => &mut a.links,
+                Row::Completion => &mut a.completion,
                 Row::Preview => &mut a.preview,
                 _ => &mut a.usage,
             };
@@ -1844,6 +1850,9 @@ pub(super) fn draw_term(
         if let Some(l) = link.get(row * w + col).and_then(|l| l.as_ref()) {
             style = if flash == Some(&**l) {
                 style.fg(Color::White).bg(LINK_COLOR)
+            } else if map_color(cell.fg) == Color::Indexed(8) && hovered.as_ref() != Some(l) {
+                // 薄い灰色の文字 (補完のプレビューなど) は、乗るまでそのまま。青くすると打った字と見分けられない
+                style
             } else {
                 style.fg(LINK_COLOR)
             };

@@ -216,6 +216,8 @@ struct Alerts {
     usage: bool,
     /// タブの中の URL を外側の端末で開けるリンク (OSC 8) にして出す
     links: bool,
+    /// zsh のタブで、打っている途中に補完の候補を薄く出す (新しく開くタブから)
+    completion: bool,
     /// 右の Unread のプレビューの列を出す
     preview: bool,
     /// 右の列の幅。None は画面に合わせる (1/4 で 24〜48 列)
@@ -230,6 +232,7 @@ impl Default for Alerts {
             quiet_hooked: true,
             usage: true,
             links: true,
+            completion: true,
             preview: true,
             preview_width: None,
         }
@@ -279,6 +282,7 @@ fn load_alerts(sock: &str) -> Alerts {
         quiet_hooked: b("quiet_hooked", d.quiet_hooked),
         usage: b("usage", d.usage),
         links: b("links", d.links),
+        completion: b("completion", d.completion),
         preview: b("preview", d.preview),
         preview_width: v["preview_width"]
             .as_u64()
@@ -287,7 +291,7 @@ fn load_alerts(sock: &str) -> Alerts {
 }
 
 fn save_alerts(sock: &str, a: &Alerts) {
-    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "preview": a.preview, "preview_width": a.preview_width});
+    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "completion": a.completion, "preview": a.preview, "preview_width": a.preview_width});
     log_event(sock, "config", &v);
     let _ = write_atomic(&config_path(sock), &v.to_string());
 }
@@ -415,6 +419,28 @@ const DEFAULT_SHELL: &str = "powershell.exe";
 const SHELL_ENV: &str = "MDECK_SHELL";
 #[cfg(not(windows))]
 const SHELL_ENV: &str = "SHELL";
+
+fn is_zsh(shell: &str) -> bool {
+    std::path::Path::new(shell).file_name() == Some("zsh".as_ref())
+}
+
+/// 補完のプレビューの組み込みを、ソケットと同じフォルダの shell/zsh に置く。戻り値は ZDOTDIR に渡すフォルダ
+fn write_zsh_preview(sock: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = std::path::Path::new(sock)
+        .with_file_name("shell")
+        .join("zsh");
+    std::fs::create_dir_all(&dir)?;
+    for (name, body) in [
+        (".zshenv", include_str!("shell/zshenv")),
+        ("preview.zsh", include_str!("shell/preview.zsh")),
+    ] {
+        let path = dir.join(name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(body) {
+            write_atomic(&path, body)?;
+        }
+    }
+    Ok(dir)
+}
 
 /// SHELL が無いときのシェル。Windows は PowerShell 7 (pwsh) が入っていればそちら
 fn default_shell() -> String {
@@ -766,6 +792,7 @@ enum Row {
     Usage,
     /// URL を外側の端末で開けるリンクにするか
     Links,
+    Completion,
     /// 右の Unread のプレビュー
     Preview,
     /// 右の Unread のプレビューの幅
@@ -789,6 +816,7 @@ fn menu_rows(st: &State) -> Vec<Row> {
         Row::Sidebar,
         Row::Usage,
         Row::Links,
+        Row::Completion,
         Row::Preview,
         Row::PreviewWidth,
         Row::Head("Notifications"),
@@ -920,6 +948,10 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
         Row::Links => (
             sub("Clickable links"),
             format!("← {} →", on(st.alerts.links)),
+        ),
+        Row::Completion => (
+            sub("Completion preview"),
+            format!("← {} →", on(st.alerts.completion)),
         ),
         Row::Preview => (
             sub("Unread preview"),
@@ -1459,6 +1491,22 @@ fn new_tab(
     cmd.env("COLORTERM", "truecolor");
     cmd.env("MDECK_TAB", &uid);
     cmd.env("MDECK_SOCK", &st.sock);
+    if st.alerts.completion && is_zsh(&shell) {
+        // 書けなければ、プレビュー無しの普通の zsh で開く
+        match write_zsh_preview(&st.sock) {
+            Ok(dir) => {
+                if let Some(d) = std::env::var_os("ZDOTDIR") {
+                    cmd.env("MDECK_ZDOTDIR", d);
+                }
+                cmd.env("ZDOTDIR", dir);
+            }
+            Err(e) => log_event(
+                &st.sock,
+                "zsh_preview_failed",
+                &json!({"error": e.to_string()}),
+            ),
+        }
+    }
     // 親 (herdr / Claude Code 内から起動した場合) の識別子を子へ漏らすと、そちらのフックが反応する
     for (k, _) in std::env::vars() {
         if k.starts_with("HERDR_")

@@ -1,0 +1,19 @@
+# mdeck のタブの zsh が最初に読む (ZDOTDIR をここへ向けている)。ZDOTDIR を元に戻し、利用者の .zshenv を読んでから、
+# 最初のプロンプトの前 (.zshrc の後) に補完のプレビューを入れる。利用者のファイルは書き換えない
+'builtin' 'typeset' -g _mdeck_shell_dir="$ZDOTDIR"
+if [[ -n "${MDECK_ZDOTDIR+x}" ]]; then
+  'builtin' 'export' ZDOTDIR="$MDECK_ZDOTDIR"
+  'builtin' 'unset' MDECK_ZDOTDIR
+else
+  'builtin' 'unset' ZDOTDIR
+fi
+[[ -r "${ZDOTDIR:-$HOME}/.zshenv" ]] && 'builtin' 'source' "${ZDOTDIR:-$HOME}/.zshenv"
+if [[ -o interactive ]]; then
+  _mdeck_preview_load() {
+    precmd_functions=(${precmd_functions:#_mdeck_preview_load})
+    unfunction _mdeck_preview_load
+    'builtin' 'source' "$_mdeck_shell_dir/preview.zsh"
+  }
+  typeset -ga precmd_functions
+  precmd_functions+=(_mdeck_preview_load)
+fi
