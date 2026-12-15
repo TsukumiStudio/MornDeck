@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.40
+
+### Changed
+
+- Completion preview: `Tab` accepts the text shown after the cursor, like `→`. When there is none, or only the list below, `Tab` is zsh's completion as before. It starts in tabs opened after the update, including those restored by `mdeck restart`.
+
 ## 0.5.39
 
 ### Added
