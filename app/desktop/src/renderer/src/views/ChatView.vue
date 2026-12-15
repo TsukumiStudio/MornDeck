@@ -26,8 +26,6 @@ const sub = computed(() =>
 )
 const blocked = computed(() => {
   switch (shown.value?.state) {
-    case 'working':
-      return tr('cannot.working')
     case 'waiting':
     case 'blocked':
       return tr('cannot.waiting')

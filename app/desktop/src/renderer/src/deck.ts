@@ -51,11 +51,15 @@ export function openChat(id: string | null): void {
 }
 
 /** 会話を読むとタブは既読になるので、見ていない間は読まない */
+let issued = 0
+let rendered = 0
 export async function loadChat(): Promise<void> {
   const id = current
   if (!id || document.hidden) return
+  const turn = ++issued
   const v = await call<Chat>(`/api/chat?tab=${encodeURIComponent(id)}`)
-  if (id !== current) return
+  if (id !== current || turn < rendered) return
+  rendered = turn
   if (!v.ok) {
     if (v.error.code === 'no_such_tab') chat.value = null
     chatError.value = v.error.code
@@ -98,7 +102,11 @@ async function act(path: string, id: string, body: object): Promise<string | nul
 
 /** 下の操作は、失敗したときにその理由を返す */
 export const send = (id: string, text: string) =>
-  act('/api/send', id, { text, force: !!chat.value?.force })
+  act('/api/send', id, {
+    text,
+    follow_up: chat.value?.state === 'working',
+    force: !!chat.value?.force,
+  })
 export const choose = (id: string, n: number, label: string, question: string) =>
   act('/api/choose', id, { n, label, question })
 export const answer = (id: string, text: string, question: string, decline: boolean) =>
@@ -124,7 +132,24 @@ export async function closeTab(id: string, confirm: string): Promise<Reply<objec
 
 /** 起動のときに 1 回だけ呼ぶ */
 export function start(onCommand: (c: Command) => void): void {
+  let lastOutput = 0
+  let trailing: ReturnType<typeof setTimeout> | undefined
+  function output(): void {
+    trailing = undefined
+    lastOutput = Date.now()
+    void loadChat()
+  }
+  // 出力が止まってから会話記録に書かれる場合や、スリープ中の切断も拾う。
+  setInterval(() => {
+    if (!document.hidden) refreshSoon(!!current)
+  }, 10000)
   window.morndeck.onEvent((e) => {
+    if (e.event === 'output') {
+      if (current && e.tabs?.includes(current) && !document.hidden) {
+        trailing ??= setTimeout(output, Math.max(0, lastOutput + 1000 - Date.now()))
+      }
+      return
+    }
     if (e.event === 'state' && e.tab) stopped.delete(e.tab.id)
     refreshSoon(e.event === 'hello' || e.tab?.id === current)
   })

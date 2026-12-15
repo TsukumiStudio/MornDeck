@@ -9,6 +9,16 @@ else
 fi
 [[ -r "${ZDOTDIR:-$HOME}/.zshenv" ]] && 'builtin' 'source' "${ZDOTDIR:-$HOME}/.zshenv"
 if [[ -o interactive ]]; then
+  # OSC 133 でコマンド出力とプロンプトを区別する。コマンドの中身は送らない。
+  _mdeck_before_command() { builtin printf '\033]133;C\007' }
+  _mdeck_before_prompt() { builtin printf '\033]133;D;%d\007' "$?" }
+  typeset -ga preexec_functions precmd_functions
+  preexec_functions+=(_mdeck_before_command)
+  precmd_functions=(_mdeck_before_prompt $precmd_functions)
+  if [[ -n "$MDECK_NO_PREVIEW" ]]; then
+    unset MDECK_NO_PREVIEW
+    return 0
+  fi
   _mdeck_preview_load() {
     precmd_functions=(${precmd_functions:#_mdeck_preview_load})
     unfunction _mdeck_preview_load

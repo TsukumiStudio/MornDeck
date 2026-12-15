@@ -127,7 +127,7 @@ function tr(key, vars) {
   return s;
 }
 // 送れない状態 (入力欄に理由を出す)
-const CANNOT_SEND = { working: "cannot.working", waiting: "cannot.waiting", blocked: "cannot.waiting", starting: "cannot.starting", auth_required: "cannot.auth_required" };
+const CANNOT_SEND = { waiting: "cannot.waiting", blocked: "cannot.waiting", starting: "cannot.starting", auth_required: "cannot.auth_required" };
 
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let tabs = [];
@@ -412,10 +412,14 @@ function renderHead(t) {
   $("chat-state").replaceWith(chip);
 }
 
+let issued = 0;
+let rendered = 0;
 async function loadChat(scroll) {
+  const turn = ++issued;
   const id = current;
   const v = await api(`api/chat?tab=${encodeURIComponent(id)}`);
-  if (id !== current) return;
+  if (id !== current || turn < rendered) return;
+  rendered = turn;
   if (!v.ok) {
     if (v.error?.code === "no_such_tab") {
       closeChat();
@@ -426,6 +430,7 @@ async function loadChat(scroll) {
   }
   const box = $("messages");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const previous = chat;
   chat = v;
   chat.state = shownState(id, v.state);
   // 確認で No を選んだ後など。claude はフックを送らず、サーバーは確認待ちのままにする。選択肢が画面に無ければ送れるようにする
@@ -437,6 +442,7 @@ async function loadChat(scroll) {
     renderTabs();
   }
   renderHead(v.tab || t || { id });
+  if (!scroll && JSON.stringify(previous) === JSON.stringify(chat)) return;
   renderMessages();
   if (scroll || atBottom) box.scrollTop = box.scrollHeight;
 }
@@ -482,7 +488,11 @@ function renderMessages() {
     } else if (m.role === "user") {
       bubble.textContent = String(m.text ?? "");
     } else {
-      bubble.append(renderMarkdown(String(m.text ?? "")));
+      if (m.kind === "shell") {
+        const pre = document.createElement("pre");
+        pre.textContent = m.text;
+        bubble.append(pre);
+      } else bubble.append(renderMarkdown(String(m.text ?? "")));
     }
     const meta = document.createElement("div");
     meta.className = "meta";
@@ -797,7 +807,7 @@ $("composer").addEventListener("submit", async (e) => {
   sending = true;
   updateComposer();
   try {
-    const v = await api("api/send", { tab: current, text, force: !!chat?.force });
+    const v = await api("api/send", { tab: current, text, follow_up: chat?.state === "working", force: !!chat?.force });
     if (v.ok) {
       $("input").value = "";
       autoGrow();
@@ -914,12 +924,24 @@ function setConn(ok, msg) {
 }
 
 let refreshTimer = 0;
+let refreshChat = false;
 function scheduleRefresh(chatToo) {
-  clearTimeout(refreshTimer);
+  refreshChat ||= chatToo;
+  if (refreshTimer || document.hidden) return;
   refreshTimer = setTimeout(() => {
+    refreshTimer = 0;
     loadTabs().catch(onError);
-    if (chatToo && current) loadChat(false).catch(onError);
+    if (refreshChat && current) loadChat(false).catch(onError);
+    refreshChat = false;
   }, 150);
+}
+
+let outputTimer = 0;
+let lastOutput = 0;
+function refreshOutput() {
+  outputTimer = 0;
+  lastOutput = Date.now();
+  if (current && !document.hidden) loadChat(false).catch(onError);
 }
 
 // subscribe を 1 行 1 JSON で読む。切れたら待ってつなぎ直す
@@ -947,6 +969,11 @@ async function listen() {
           try {
             ev = JSON.parse(line);
           } catch {
+            continue;
+          }
+          if (ev.event === "output") {
+            if (!outputTimer && current && ev.tabs?.includes(current) && !document.hidden)
+              outputTimer = setTimeout(refreshOutput, Math.max(0, lastOutput + 1000 - Date.now()));
             continue;
           }
           if (ev.event === "hello") {
@@ -986,6 +1013,9 @@ async function start() {
     if (!token) return;
   }
   if (current) openTab(current, false);
+  setInterval(() => {
+    if (token && !document.hidden) scheduleRefresh(true);
+  }, 10000);
   listen();
 }
 

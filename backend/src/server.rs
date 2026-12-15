@@ -53,6 +53,8 @@ struct Tab {
     start_cwd: String,
     term: Term<Listener>,
     parser: Processor,
+    shell_chat: shell_chat::Capture,
+    output_dirty: bool,
     events: Receiver<Event>,
     writer: Box<dyn Write + Send>,
     master: Box<dyn MasterPty + Send>,
@@ -1497,7 +1499,10 @@ fn new_tab(
     cmd.env("COLORTERM", "truecolor");
     cmd.env("MDECK_TAB", &uid);
     cmd.env("MDECK_SOCK", &st.sock);
-    if st.alerts.completion && is_zsh(&shell) {
+    if is_zsh(&shell) {
+        if !st.alerts.completion {
+            cmd.env("MDECK_NO_PREVIEW", "1");
+        }
         // 書けなければ、プレビュー無しの普通の zsh で開く
         match write_zsh_preview(&st.sock) {
             Ok(dir) => {
@@ -1549,6 +1554,8 @@ fn new_tab(
         term,
         start_cwd: cwd.unwrap_or(&home).to_string(),
         parser: Processor::new(),
+        shell_chat: Default::default(),
+        output_dirty: false,
         events: rx,
         writer,
         master: pair.master,
@@ -1619,6 +1626,10 @@ fn new_tab(
             let title = t.title.clone();
             if let Some(d) = scan_osc7(&mut t.osc_tail, &buf[..n]) {
                 t.osc_cwd = Some(d);
+            }
+            t.output_dirty = true;
+            if t.agent.is_none() && !t.starting {
+                t.shell_chat.feed(&buf[..n]);
             }
             t.parser.advance(&mut t.term, &buf[..n]);
             while let Ok(e) = t.events.try_recv() {
@@ -1908,6 +1919,7 @@ mod input;
 mod inputlog;
 mod persist;
 mod screen;
+mod shell_chat;
 #[cfg(test)]
 mod tests;
 mod ui;

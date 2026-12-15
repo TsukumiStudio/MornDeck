@@ -800,7 +800,10 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
                 Some(t) => t.clone(),
                 None => return (400, err("invalid", "tab (the tab id) is required")),
             };
-            let ans = match call(sock, &json!({"cmd": "get_answer", "tab": tab})) {
+            let ans = match call(
+                sock,
+                &json!({"cmd": "get_answer", "tab": tab, "shell_chat": true}),
+            ) {
                 Ok(v) if v["ok"] == true => v,
                 Ok(v) => return (status_of(&v), v),
                 Err(e) => return (503, err("server_down", &e)),
@@ -821,23 +824,29 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             .filter(|v| v["ok"] == true)
             .and_then(|v| v["inputs"].as_array().cloned())
             .unwrap_or_default();
-            let messages = match agent_transcript(ctx, &tab) {
-                // エージェントの記録があれば、発言と返事は全文をそこから取る。選択肢への答えは記録に無いので足す
-                Some(tr) => {
-                    let mut own: Vec<Value> = ctx
-                        .chats
-                        .read(&tab)
-                        .into_iter()
-                        .filter(|m| m["kind"] == "choose")
-                        .collect();
-                    own.extend(tr);
-                    let chooses: Vec<Value> = inputs
-                        .into_iter()
-                        .filter(|i| i["kind"] == "choose")
-                        .collect();
-                    merge_history(own, &chooses)
+            let messages = if let Some(shell) = ans["shell"].as_array() {
+                let mut own = ctx.chats.read(&tab);
+                own.extend_from_slice(shell);
+                merge_history(own, &inputs)
+            } else {
+                match agent_transcript(ctx, &tab) {
+                    // エージェントの記録があれば、発言と返事は全文をそこから取る。選択肢への答えは記録に無いので足す
+                    Some(tr) => {
+                        let mut own: Vec<Value> = ctx
+                            .chats
+                            .read(&tab)
+                            .into_iter()
+                            .filter(|m| m["kind"] == "choose")
+                            .collect();
+                        own.extend(tr);
+                        let chooses: Vec<Value> = inputs
+                            .into_iter()
+                            .filter(|i| i["kind"] == "choose")
+                            .collect();
+                        merge_history(own, &chooses)
+                    }
+                    None => merge_history(ctx.chats.read(&tab), &inputs),
                 }
-                None => merge_history(ctx.chats.read(&tab), &inputs),
             };
             (
                 200,
@@ -861,7 +870,7 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             let r = call(
                 sock,
                 // force: 画面で止めた (Esc) 後。サーバーは中断に気づかず作業中のままにしている
-                &json!({"cmd": "send", "tab": tab, "text": text, "wait": false, "force": v["force"] == true}),
+                &json!({"cmd": "send", "tab": tab, "text": text, "wait": false, "follow_up": v["follow_up"] == true, "force": v["force"] == true}),
             );
             if matches!(&r, Ok(v) if v["ok"] == true) {
                 ctx.chats.append(

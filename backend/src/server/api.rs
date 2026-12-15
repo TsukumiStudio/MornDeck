@@ -429,7 +429,13 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 // 今の質問と選択肢を付けて断る (答えるのは choose)。選択肢が画面に出ている間は force でも断る
                 let menu = (t.state == Some("waiting") || !t.question.is_null())
                     && !screen_options(&t.term).is_empty();
-                if t.state == Some("working") && req["force"] != true && !menu {
+                let follow = req["follow_up"] == true && t.state == Some("working");
+                let menu = menu
+                    || (follow
+                        && screen_options(&t.term)
+                            .iter()
+                            .any(|o| o["selected"] == true));
+                if t.state == Some("working") && !follow && req["force"] != true && !menu {
                     return Err("busy: the agent is working. Wait with get_answer (with timeout_ms) or pass force: true".into());
                 }
                 if menu || (t.state == Some("waiting") && req["force"] != true) {
@@ -477,6 +483,9 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             {
                 let mut st = lock(s);
                 let t = st.tab(id).ok_or("failed: the tab closed")?;
+                if t.agent.is_none() && !inputlog::no_echo(t) {
+                    t.shell_chat.begin();
+                }
                 t.writer
                     .write_all(b"\r")
                     .map_err(|e| format!("failed: {e}"))?;
@@ -608,7 +617,11 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             let st = lock(s);
             let i = st.find(&req["tab"])?;
             if req["timeout_ms"].is_null() {
-                return Ok(turn_json(&st, i, false));
+                let mut v = turn_json(&st, i, false);
+                if req["shell_chat"] == true && st.tabs[i].agent.is_none() {
+                    v["shell"] = st.tabs[i].shell_chat.messages();
+                }
+                return Ok(v);
             }
             let id = st.tabs[i].id;
             drop(st);
@@ -952,6 +965,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     }
                 });
             }
+            t.shell_chat.cancel();
             t.agent = state.map(|_| agent);
             t.starting = false;
             // 自動 Yes のタブは waiting にせず、確認が描かれたら auto_yes_loop が答える
@@ -1149,7 +1163,26 @@ pub(super) fn codex_tab(
 /// 終わった codex (SessionEnd が届かない) のタブは、エージェント無しに戻す
 pub(super) fn settle_codex(s: &Shared, st: &mut State, id: u32) {
     let Some(t) = st.tab(id) else { return };
-    let runs = cached_fg_agent(t) == Some("codex");
+    let front = cached_fg_agent(t);
+    // シェルから直接立ち上げたタブも、最初の会話を待たず一覧に知らせる。
+    if let Some(agent) = front
+        && t.agent.is_none()
+        && !t.starting
+    {
+        t.shell_chat.cancel();
+        t.agent = Some(agent.into());
+        t.starting = agent == "codex";
+        t.gone = None;
+        if t.starting {
+            let i = st.pos(id).unwrap();
+            st.emit(json!({"event":"agent_started","tab":st.tab_json(i)}));
+            mark(s, st);
+        } else {
+            set_state(s, st, id, Some("idle"));
+        }
+        return;
+    }
+    let runs = front == Some("codex");
     if t.starting && runs {
         let lines = screen_lines(&t.term);
         if !codex_prompt(&lines) {
@@ -1171,21 +1204,23 @@ pub(super) fn settle_codex(s: &Shared, st: &mut State, id: u32) {
         t.starting = false;
         t.agent = Some("codex".into());
         set_state(s, st, id, Some("idle"));
-    } else if !t.starting
-        && !runs
-        && t.agent.as_deref() == Some("codex")
-        && fg_agent(fg_pid(t)) != Some("codex")
-        && t.gone.replace(std::time::Instant::now()).is_some_and(|at| {
-            at.elapsed() > Duration::from_secs(1) && at.elapsed() < Duration::from_secs(10)
-        })
+    } else if front.is_some() {
+        t.gone = None;
+    } else if t.agent.is_some()
+        && (!t.starting || t.codex_prompt.is_some())
+        && t.restored.is_none_or(|at| at.elapsed() >= RESTORE_GRACE)
+        && t.gone.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_secs(2)
+        && fg_agent(fg_pid(t)).is_none()
     {
-        // 前面のプロセスを間を置いて 2 回調べて、どちらも codex でなかった
         t.agent = None;
         t.session = None;
         t.gone = None;
+        t.starting = false;
+        t.codex_prompt = None;
+        t.model = None;
+        t.effort = None;
+        t.question = Value::Null;
         set_state(s, st, id, None);
-    } else if runs {
-        t.gone = None;
     }
 }
 
@@ -1420,6 +1455,16 @@ pub(super) fn auto_yes_loop(s: Shared) {
         let ids: Vec<u32> = st.tabs.iter().map(|t| t.id).collect();
         for id in ids {
             settle_codex(&s, &mut st, id);
+        }
+        // 作業中も端末出力の変化だけをまとめて送る。本文は開いている GUI が取りに来る。
+        let updates: Vec<_> = st
+            .tabs
+            .iter_mut()
+            .filter_map(|t| std::mem::take(&mut t.output_dirty).then(|| t.uid.clone()))
+            .collect();
+        if !updates.is_empty() && !st.subs.is_empty() {
+            let line = json!({"event":"output","tabs":updates}).to_string();
+            st.subs.retain(|sub| sub.send(line.clone()).is_ok());
         }
         screen_waits(&s, &mut st);
         screen_auth(&s, &mut st);

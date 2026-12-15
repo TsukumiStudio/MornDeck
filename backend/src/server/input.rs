@@ -751,6 +751,9 @@ pub(super) fn flush(s: &Shared, fwd: &mut Vec<u8>) {
         let _ = t.writer.write_all(fwd);
         let hidden = super::inputlog::no_echo(t);
         let lines = t.line.feed(fwd, hidden);
+        if t.agent.is_none() && lines.iter().any(|(_, hidden)| !hidden) {
+            t.shell_chat.begin();
+        }
         for (text, hidden) in lines {
             super::inputlog::record(
                 &st,

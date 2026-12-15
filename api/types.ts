@@ -32,7 +32,7 @@ export interface Message {
   /** unix 秒 */
   time: number
   role: 'user' | 'agent'
-  kind?: 'send' | 'choose'
+  kind?: 'send' | 'choose' | 'shell'
   text?: string | null
   question?: Question | string | null
   source?: 'app' | 'terminal' | 'api' | 'transcript'
@@ -82,6 +82,7 @@ export interface Folders {
 
 /** `GET /api/events` の 1 行 */
 export interface DeckEvent {
+  tabs?: string[]
   event: 'hello' | 'state' | 'choices' | string
   state?: TabState
   tab?: Tab

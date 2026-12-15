@@ -3939,6 +3939,9 @@ fn send_refuses_to_type_into_a_question_even_with_force() {
     let r =
         api(json!({"cmd": "send", "tab": id, "text": "next task", "force": true, "wait": false}));
     assert_eq!(r["error"]["code"], "tab_waiting", "{r}");
+    super::lock(&s).tab(id as u32).unwrap().question = serde_json::Value::Null;
+    let r = api(json!({"cmd":"send","tab":id,"text":"another","follow_up":true,"wait":false}));
+    assert_eq!(r["error"]["code"], "tab_waiting");
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert_eq!(
         std::fs::read_to_string(&typed).unwrap_or_default(),
@@ -5967,4 +5970,33 @@ fn old_input_logs_are_removed_and_size_is_capped() {
     );
     close_group_tabs(&s, &tabdir);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn shell_detects_agents_before_the_first_turn_and_allows_follow_up() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("foreground-chat", &["first", "second"]);
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        let mut st = super::lock(&s);
+        st.subs.push(tx);
+        for (i, agent) in ["codex", "claude"].into_iter().enumerate() {
+            let t = &st.tabs[i];
+            t.fg.set((Some(agent), Some(std::time::Instant::now())));
+            let id = t.id;
+            super::settle_codex(&s, &mut st, id);
+            assert_eq!(st.tab_json(i)["agent"], agent);
+            let event: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+            assert_eq!(event["tab"]["agent"], agent);
+        }
+        assert_eq!(st.tab_json(0)["state"], "starting");
+        assert_eq!(st.tab_json(1)["state"], "idle");
+        st.tabs[1].state = Some("working");
+    }
+    let mut send = json!({"cmd":"send","tab":"second","text":"true","wait":false});
+    assert!(super::api(&s, &send).unwrap_err().starts_with("busy:"));
+    send["follow_up"] = json!(true);
+    assert_eq!(super::api(&s, &send).unwrap()["ok"], true);
+    close_group_tabs(&s, &dir);
 }

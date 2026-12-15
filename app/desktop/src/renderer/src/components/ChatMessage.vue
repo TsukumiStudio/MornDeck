@@ -23,6 +23,7 @@ const via = computed(() => {
     <div class="bubble">
       <span v-if="question" class="q">{{ question }}</span>
       <template v-if="user">{{ message.text }}</template>
+      <pre v-else-if="message.kind === 'shell'">{{ message.text }}</pre>
       <MarkdownText v-else :text="String(message.text ?? '')" />
     </div>
     <p class="meta">
