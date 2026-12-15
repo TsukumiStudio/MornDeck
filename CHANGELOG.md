@@ -2,6 +2,16 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.44
+
+### Added
+
+- MornDeckApp connects by url alone. `mdeck app on` lets your other devices reach MornDeck over Tailscale and shows the url; `mdeck app` shows it again, and `mdeck app off` takes it off. Only your own Tailscale account gets in, and the mdeck server runs the listener by itself.
+
+### Removed
+
+- The chat page for browsers: its sign-in form, Web Push notifications and the options of `mdeck app` that started it by hand (`--port`, `--bind`, `--base`, `--token-file`). Use MornDeckApp. The current iPhone app keeps working with `mdeck app pair`.
+
 ## 0.5.43
 
 ### Changed
