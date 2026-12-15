@@ -1,30 +1,17 @@
 # MornDeckApp 設計
 
-mdeck のタブを 1 人ずつのチャットの相手として、Mac・Windows・スマホ (iPhone・iPad・Android) のブラウザから使う。左に相手の一覧、右に吹き出しの会話を出す。
-
-状態: 試作。`mdeck app` は main に入っているが、リリースには入れていない。
+mdeck のタブを 1 人ずつのチャットの相手として使うアプリ。左に相手の一覧、右に会話を出す。ブラウザで開くものは作らず、画面はアプリに同梱する。MornDeck は API だけを出す。
 
 ## 構成
 
 ```
-ブラウザ (PWA)  ──HTTPS──▶  tailscale serve  ──HTTP──▶  mdeck app (127.0.0.1:8765)  ──Unix ソケット──▶  mdeck サーバー
-                 tailnet の中だけ                         別プロセス。API を中継し、会話を記録する
+MornDeckApp ──HTTPS──▶ tailscale serve ──HTTP──▶ mdeck app gateway (127.0.0.1:8765) ──Unix ソケット──▶ mdeck サーバー
+             tailnet の中だけ                     別プロセス。API を中継し、会話を記録する
 ```
 
-- `mdeck app` は mdeck の同じバイナリのサブコマンド (`backend/src/app.rs`)。画面 (`backend/ios-web/`) は `include_str!` で埋め込み、ビルドの道具 (Node など) は要らない。
-- サーバーとは別のプロセスにした。既存のソケット API (`list_tabs`・`send`・`choose`・`get_answer`・`list_inputs`・`press_keys`・`subscribe`) だけを使うので、動いているサーバー (0.5.37) を起動し直さずに足せる。
-- 依存は増やしていない。HTTP は std の `TcpListener` で、1 接続 1 スレッド、同時に 64 本まで。
-
-### 他の案と比べて
-
-| 案 | 採らなかった理由 |
-| --- | --- |
-| Tauri・Electron のデスクトップアプリ | スマホは別に作る必要がある。Mac・Windows はブラウザで足りる |
-| Flutter | 1 つのコードで全部の OS に出せるが、Dart と各ストアの配布が増える。iOS は TestFlight か App Store が要る |
-| サーバー本体に HTTP を入れる | 試すたびに稼働中のサーバーを入れ替える必要がある。ネットワークの口を開けない今の約束 (Unix ソケットだけ) を崩す |
-| WebSocket | std だけで書くには手間が増える。イベントは片方向なので、`fetch` で 1 行 1 JSON を読み続ければ足りる |
-
-PWA にしたので、スマホでは「ホーム画面に追加」で全画面のアプリとして開ける。Service Worker は画面の部品だけを持ち、`/api` は毎回取りに行く。
+- 中継は mdeck の同じバイナリ (`backend/src/app.rs`)。既存のソケット API だけを使う。HTTP は std の `TcpListener` で、1 接続 1 スレッド、同時に 64 本まで。依存は増やしていない。
+- 知らせは片方向なので WebSocket でなく、1 行 1 JSON を流し続ける。
+- アプリは OS ごとのフォルダに分ける。`app/desktop/` (Mac、Electron。Windows は後で足す)、`app/ios/` (今は前の作りのまま)。API の型は `api/types.ts` を共有する。
 
 ## つなぎ方と認証
 
@@ -75,65 +62,60 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 
 [api/README.md](../api/README.md) にあります。
 
-## 画面
+## デスクトップ版 (app/desktop/)
 
-- 広い画面: 左に一覧 (名前・状態・最後の発言・時刻・未読の点)、右に会話。
-- 一覧の並びは mdeck のサイドバーと同じ。タブが 1 つだけのフォルダのタブを名前の abc 順で先に、そのあとタブが 2 つ以上のフォルダをフォルダの順 (フォルダのすぐ後にその中のフォルダ) に見出しを付けて、中は名前の abc 順。フォルダは `list_tabs` の `group` (git ならリポジトリのいちばん上)、それが無い古い mdeck では `cwd`。並べ替えは画面の側で行い、手では変えられない。
-- 720px 以下: 一覧と会話を切り替える。選んだタブは URL の `?tab=` に入り、戻るボタンとブラウザの戻るで一覧へ。
-- 状態は色だけでなく形でも分ける (作業中は塗った丸、確認待ちは塗った四角、待機は白抜き)。
-- 選択肢はボタンで出し、押すと `choose`。作業中は「Working」と Stop (Esc) を出し、入力欄は理由を出して止める。
-- エージェントの返事は Markdown の一部 (段落・見出し・箇条書き・コード・表・太字・http(s) のリンク) を描く。HTML は通さない。
-- 確認待ちのカードには、選択肢のほかに自由記述の欄を出す (claude の「Type something」など)。
-- 一覧の「+」で新しいタブ (フォルダ・エージェント・名前・AutoYes)。AutoYes は既定でオンで、ファイルの削除や push にも Yes と答えることを欄の下に書く。
-- 会話の右上のごみ箱でタブを閉じる。確認のダイアログを出し、ほかの持ち主 (bot) のタブは名前を打たないと閉じられない (サーバー側でも確かめる)。
-- 文言は日本語と英語。端末の言語 (`navigator.languages` の先頭) が日本語なら日本語。表示名は MornDeckApp。明るい・暗いはシステムの設定に従う。
+Electron・Vue 3 (Composition API)・Vue Router・SCSS・electron-vite。
 
-## 通知 (Web Push)
+- 通信は main プロセスだけ (`src/main/client.ts`)。画面 (renderer) からの通信には `Origin` が付いて断られるため。画面は preload が出す `window.morndeck` (`src/shared.ts`) だけを使い、呼べるのは `/api/` だけ。
+- 画面は sandbox・contextIsolation・CSP で閉じ、外への移動を止める。http(s) のリンクは既定のブラウザで開く。
+- 一覧の並びは mdeck のサイドバーと同じ (`src/renderer/src/tabs.ts`)。状態は色だけでなく形でも分ける。
+- 返事は Markdown の一部だけを描き、HTML は文字のまま出す。
+- `/api/chat` は既読にするので、窓が見えている間だけ読む。書きかけの文はタブごとに残す。
+- つながらない理由を見分けて、直し方を出す (名前が見つからない、届いたが tailnet に出ていない、MornDeck が止まっている、別のアカウント、Funnel、版が合わない)。
+- 通知は OS のもの。回答が必要なときは既定でオン、返事は既定でオフ。通知センターに残るので、出すのはタブの名前と種類だけ。
+- 文言は日本語と英語で、OS の言語に従う。明るい・暗いも OS に従う。
+- 設定 (URL・窓の位置・通知) は `userData` の `settings.json`。`--user-data-dir` で置き場を変えられる。
 
-返事が来たとき (`state: done`) と選択肢が出たとき (`choices`、AutoYes のタブを除く) に、登録した端末へ知らせる。有料のサービスも新しいアカウントも使わない。
+### 配り方
 
-- VAPID の鍵 (P-256) は `mdeck app` が初回に `openssl` で作る (`MDECK_APP_VAPID_KEY_FILE`、無ければ `~/.mdeck/app/vapid.pem`。本人だけが読める)。送り先はブラウザが返す push の窓口 (Apple・Google・Mozilla。無料) で、JWT の `sub` はリポジトリの URL。利用者のメールは送らない。
-- push に本文を載せない (RFC 8291 の暗号化を省き、依存を増やさない)。受けた Service Worker が `/api/push/notices` を読んで、タブごとに 1 件の通知を出す。トークンと言語は画面が Cache Storage に置き、Service Worker はそこから読む。
-- 署名は `openssl dgst`、送信は `curl`。Authorization は標準入力で渡し、プロセスの一覧に出さない。窓口が 404・410 を返した登録は消す。`openssl` が無い環境 (標準の Windows など) では通知のボタンを出さない。
-- iPhone・iPad は、ホーム画面に追加した PWA だけが通知を受け取れる (iOS 16.4 以降)。Safari のタブのままではボタンが出ない。
-- 通知を押すと、そのタブの会話を開く。
+- `release.sh build` が universal の `.app` を作り、MornNotary で署名・公証し、配るものそのものに E2E を通す。`publish` が `app-v<版>` の Release・更新の配布口・cask `morndeckapp` を出す。
+- GitHub の Latest は `mdeck` が自分の更新の確認に使うので、アプリの Release は Latest にしない。electron-updater は固定のタグ `app-feed` (prerelease) の `latest-mac.yml` を見る。
+- 権限 (entitlements) は JIT だけ。Electron の fuse で、Node として動かす・調査口を開く・asar 以外を読むことを止める。このため署名し直す前の `.app` は起動しない。
+- Windows 版を足すときは、`electron-builder.yml` に `win` と、`app-feed` に `latest.yml` を足す。検査 (`.github/workflows/desktop.yml`) はもう Windows で動かしている。
 
 ## iOS 版 (app/ios/)
 
-スマホは TestFlight で配る。中身は Web 版と同じ画面で、アプリは殻だけ持つ。
+TestFlight で配る。まだ前の作りで、`backend/ios-web/` の画面を読む殻。デスクトップ版と同じく画面を同梱し URL だけでつなぐ形に変えたら、トークン・`mdeck app pair`・QR・`backend/ios-web/` を消す。この画面は、トークンを作ってあるときだけ出す。
 
 - SwiftUI と WKWebView。`app/ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
 - 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/mdeck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
 - 画面の読み込みの前に、つないだ先の場所でだけ `localStorage` にトークンを入れる (WKUserScript)。画面がログインの欄を出す (トークンが合わない) と `webkit.messageHandlers.morndeck` で知らせ、アプリはつなぎ直しの画面に戻る。
 - /mdeck の外へのリンクは Safari で開く。つながらないときは理由 (Mac の名前が見つからない、届いたが `mdeck app` が止まっている (tailscale serve の 502)、など) を出し、もう一度・つなぎ直しを選べる。
-- 通知 (Web Push) は WKWebView では使えない (ベルのボタンは出ない)。iOS 版で通知を出すには APNs が要る: Apple Developer で APNs の鍵 (.p8) を作り、`mdeck app` が端末のトークンを受けて APNs へ送る口を足す。鍵の作成はブラウザでのログインが要るので、まだしていない。
+- iOS 版で通知を出すには APNs が要る: Apple Developer で APNs の鍵 (.p8) を作り、`mdeck app` が端末のトークンを受けて APNs へ送る口を足す。鍵の作成はブラウザでのログインが要るので、まだしていない。
 - TestFlight へは MornTestFlight の `upload.sh app/ios/MornDeckApp.xcodeproj MornDeckApp` で送る (Jenkins が未署名で Archive し、App Store Connect の API キーでクラウド署名する)。その前に App Store Connect でアプリを作る必要がある (API では作れない)。
 - シミュレーター (iOS 26.3) で、本物の `mdeck app` に `/deck` を通してつなぎ、会話・作業中・選択肢のカード・返事が出て、知らせで画面が更新されることを確かめた。シミュレーターでは画面を押せなかった (UI テストのランナーがつながらなかった) ので、つなぐのは Debug ビルドだけの環境変数 `MORNDECK_PAIR_LINK`・`MORNDECK_TAB` で行い、選択肢はソケットから答えた。カードを押す・自由記述・QR を読むは実機で確かめる。
 - iOS の WebKit は `-apple-system` と `ui-monospace` から日本語へ字体を切り替えず、豆腐 (□) になった (Safari でも同じ)。`app.css` で日本語の範囲だけをヒラギノに受け持たせる字体 `Deck JP` を先頭に置いて直した。
 
 ## 試し方
 
-検証は稼働中のサーバーと別の置き場で行う。
+検証は稼働中のサーバーと別の置き場で行う。`MDECK_APP_PORT` を決めると、サーバーがそのポートで待ち受ける。
 
 ```bash
 H=$(mktemp -d); mkdir -p $H/.mdeck
-HOME=$H MDECK_SOCK=$H/.mdeck/mdeck.sock target/debug/mdeck server &
-HOME=$H MDECK_SOCK=$H/.mdeck/mdeck.sock target/debug/mdeck app --port 18765 &
+HOME=$H MDECK_SOCK=$H/.mdeck/mdeck.sock MDECK_APP_PORT=18765 target/debug/mdeck server &
 ```
 
-- 単体テスト: `cargo test app::` (待ち受け先の制限、トークン、リクエストの上限、記録の重なり、偽のソケットを相手にした中継、HTTP での 401、エージェントの記録の読み方と伏せ方、開く・閉じる・自由記述、VAPID の署名を公開鍵で確かめる、push の送信内容)。
-- 画面: claude と同じフックと会話の記録を書く偽のエージェントをタブで動かし、Playwright で日本語と英語、Mac 幅 (1280×800) とスマホ幅 (390×844) を撮って確かめた。`mdeck app` を止めている間の会話が記録から出ることも確かめた。
+- デスクトップ版: `app/desktop` で `npm ci`、`npm run dev`。検査は `npm run typecheck`・`lint`・`test` と、見本の MornDeck (`e2e/fake.ts`) を相手にアプリを動かす `npm run e2e`。
+- 本物の Tailscale で試すときは `tailscale serve --set-path` に別のパスを使い、終わったら外す。
+- 中継: `cargo test app::` と `ci/e2e.sh` (偽の tailscale を使う)。
 - 本物の claude (2.1.347) では、本番のサーバー (0.5.37) と `tailscale serve` の `/deck` を通し、使い捨てのフォルダに開いたタブで確かめた。起動時の確認 (フォルダの信頼)・送信・返事 (表を含む)・作業中と止める・AskUserQuestion の選択と自由記述・許可の確認 (Write・Edit・Read) の Yes と No と自由記述・止めていた間の会話の履歴・タブを開く・閉じる。分かったこと:
   - Esc で止めても claude はフックを送らず、サーバーは作業中のままにする。許可の確認で No を選んだときも、確認待ちのまま残る。画面は、止めた後と選択肢の無い確認待ちを待機として扱い、`force` を付けて送る。サーバー側で画面から気づくのは、サーバーを入れ替えるときにする。
   - 許可の確認に文字を打って Enter を押しても答えにならない。確認は残り、打った文は次の発言として待たされる。許可の確認への自由記述は Esc で断ってから指示として送る。AskUserQuestion は打った文がそのまま答えになる。
   - 中断すると記録に `[Request interrupted by user]` が残るので、発言として出さない。
-- 通知は、ヘッドレスのブラウザでは push の窓口につなげないため、実際に届くところは確かめていない。署名・送信内容・通知の中身の組み立てはテストで確かめた。
 
 ## まだのこと
 
-- 実機 (iPhone・Android・Windows・Fire タブレット) と codex での確認
-- iOS 版: App Store Connect でのアプリ作成、TestFlight へのアップロードと内部テスター、APNs での通知
-- サーバーが claude の中断と No を画面から見つけて、状態を戻す (サーバーの入れ替えが要る)
-- 実機での通知の受け取り
+- Windows 版
+- iOS 版: 画面の同梱と URL だけでのつなぎ方、APNs での通知
+- サーバーが claude の中断と No を画面から見つけて、状態を戻す
 - AskUserQuestion の複数の質問を 1 枚のカードで答える
-- `mdeck app` の常駐 (LaunchAgent・Windows のタスク)

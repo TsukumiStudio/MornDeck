@@ -46,6 +46,10 @@ install -D -m 755 "mdeck-$v-linux-$a/mdeck" ~/.local/bin/mdeck   # ~/.local/bin 
 
 Updating, settings, the API, MCP, webhooks and security are in the [manual](docs/manual.md). For agents that drive MornDeck: [agent guide](docs/agent-guide.md).
 
+## MornDeckApp
+
+A separate Mac app that shows each tab as a chat, from this or another computer on your Tailscale network: [manual](docs/manual.md#morndeckapp).
+
 ## Uninstall
 
 ```bash
