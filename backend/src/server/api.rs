@@ -1161,6 +1161,17 @@ pub(super) fn codex_tab(
         .map(|t| t.id)
 }
 
+// シェルスクリプトや node 経由の起動では実行名だけでエージェントを識別できない。
+#[cfg(unix)]
+fn back_at_shell(t: &Tab) -> bool {
+    fg_pid(t).is_some_and(|pid| t.child.process_id() == Some(pid as u32))
+}
+
+#[cfg(windows)]
+fn back_at_shell(t: &Tab) -> bool {
+    (t.agent.as_deref() == Some("codex") || !t.hooked) && fg_pid(t).is_none()
+}
+
 /// 起動待ちの codex のタブは、入力欄が出ていれば起動したとみなす (SessionStart は最初の指示まで届かない)。
 /// 描いている途中の画面 (更新の確認のメニューが出かかっているなど) で決めないよう、画面が 1.5 秒変わらないことを確かめる。
 /// 終わった codex (SessionEnd が届かない) のタブは、エージェント無しに戻す
@@ -1207,13 +1218,12 @@ pub(super) fn settle_codex(s: &Shared, st: &mut State, id: u32) {
         t.starting = false;
         t.agent = Some("codex".into());
         set_state(s, st, id, Some("idle"));
-    } else if front.is_some() {
+    } else if front.is_some() || (t.agent.is_some() && !back_at_shell(t)) {
         t.gone = None;
     } else if t.agent.is_some()
         && (!t.starting || t.codex_prompt.is_some())
         && t.restored.is_none_or(|at| at.elapsed() >= RESTORE_GRACE)
         && t.gone.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_secs(2)
-        && fg_agent(fg_pid(t)).is_none()
     {
         t.agent = None;
         t.session = None;

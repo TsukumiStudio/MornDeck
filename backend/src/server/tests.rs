@@ -3934,6 +3934,15 @@ fn send_refuses_to_type_into_a_question_even_with_force() {
         "{r}"
     );
     assert_eq!(r["options"][0]["label"], "Apple", "{r}");
+    // スクリプト経由の起動でプロセス名が claude でなくても、前面にいる間は会話を保つ。
+    #[cfg(unix)]
+    {
+        let mut st = super::lock(&s);
+        st.tab(id as u32).unwrap().gone =
+            std::time::Instant::now().checked_sub(std::time::Duration::from_secs(3));
+        super::settle_codex(&s, &mut st, id as u32);
+        assert_eq!(st.tab(id as u32).unwrap().session.as_deref(), Some("m"));
+    }
     // 質問のまま working になっていても断る
     super::lock(&s).tab(id as u32).unwrap().state = Some("working");
     let r =
