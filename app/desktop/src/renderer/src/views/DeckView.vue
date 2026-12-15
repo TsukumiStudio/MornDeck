@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { openConsole } from '../../../../../terminal/console.js'
+import '../../../../../terminal/console.css'
 import { bus } from '../bus'
 import NewTabDialog from '../components/NewTabDialog.vue'
 import TabRow from '../components/TabRow.vue'
@@ -13,6 +15,10 @@ const router = useRouter()
 const query = ref('')
 const search = ref<HTMLInputElement>()
 const creating = ref(false)
+const terminalLabel = navigator.language.startsWith('ja') ? '共有端末' : 'Shared terminal'
+function showConsole(): void {
+  openConsole((body) => window.morndeck.call('/api/console', body))
+}
 
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -53,6 +59,15 @@ function openFirst(): void {
           @click="creating = true"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+        <button
+          type="button"
+          class="icon"
+          :title="terminalLabel"
+          :aria-label="terminalLabel"
+          @click="showConsole"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l7 7-7 7M12 19h8" /></svg>
         </button>
       </header>
       <div class="filter">

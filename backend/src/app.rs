@@ -692,6 +692,14 @@ fn err(code: &str, message: &str) -> Value {
 fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
     Some(match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML),
+        "/console.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../app/terminal/console.js"),
+        ),
+        "/console.css" => (
+            "text/css; charset=utf-8",
+            include_str!("../../app/terminal/console.css"),
+        ),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS),
         "/app.css" => ("text/css; charset=utf-8", APP_CSS),
         "/icon.svg" => ("image/svg+xml", ICON_SVG),
@@ -785,6 +793,16 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             200,
             json!({"ok": true, "name": "MornDeck", "version": env!("CARGO_PKG_VERSION"), "api": 1}),
         ),
+        ("POST", "/api/console") => {
+            let v = match body_json(req) {
+                Ok(v) => v,
+                Err(e) => return (400, e),
+            };
+            relay(call(
+                sock,
+                &json!({"cmd":"console","keys":v["keys"],"active":v["active"]}),
+            ))
+        }
         ("GET", "/api/tabs") => relay(call(sock, &json!({"cmd": "list_tabs"})).map(|mut v| {
             if let Some(tabs) = v["tabs"].as_array_mut() {
                 for t in tabs {

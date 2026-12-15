@@ -14,6 +14,9 @@ pub(super) fn handle_conn(s: Shared, conn: UnixStream) -> std::io::Result<()> {
         Ok(v) => v,
         Err(e) => return writeln!(w, "{}", err_json(&invalid(format!("not valid JSON: {e}")))),
     };
+    if req["cmd"] == "console" {
+        return writeln!(w, "{}", console::frame(&s, &req)?);
+    }
     if req["cmd"] == "attach" {
         return attach(s, rd, w, &req);
     }

@@ -45,6 +45,7 @@ const STRINGS = {
     cannotChoose: "Could not choose.",
     cannotSend: "Could not send.",
     reconnecting: "Reconnecting…",
+    console: "Shared terminal",
     newTab: "New tab",
     folder: "Folder",
     agent: "Agent",
@@ -102,6 +103,7 @@ const STRINGS = {
     cannotChoose: "選べませんでした。",
     cannotSend: "送れませんでした。",
     reconnecting: "つなぎ直しています…",
+    console: "共有端末",
     newTab: "新しいタブ",
     folder: "フォルダ",
     agent: "エージェント",
@@ -828,6 +830,11 @@ $("composer").addEventListener("submit", async (e) => {
 // ---------- タブを開く・閉じる ----------
 
 for (const b of document.querySelectorAll("dialog [data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
+
+$("console").addEventListener("click", async () => {
+  const { openConsole } = await import("./console.js");
+  openConsole(body => api("api/console", body));
+});
 
 $("new-tab").addEventListener("click", async () => {
   $("open-error").hidden = true;

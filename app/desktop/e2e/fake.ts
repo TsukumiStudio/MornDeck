@@ -158,6 +158,10 @@ export async function fakeDeck() {
     tabs,
     calls,
     push,
+    output: (id: string, text: string) => {
+      ;(chats[id] ??= []).push(say(0, 'agent', text))
+      push({ event: 'output', tabs: [id] })
+    },
     drop: () => server.closeAllConnections(),
     stop: () => {
       server.closeAllConnections()

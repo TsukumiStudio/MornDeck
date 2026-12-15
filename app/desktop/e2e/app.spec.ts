@@ -111,6 +111,18 @@ test('文を送ると返事が届き、書きかけはタブを替えても残�
   await expect(page.locator('.bubble').last()).toBeInViewport()
 })
 
+test('開いたまま出力を読み、作業中にも送れる', async () => {
+  await page.locator('.tab', { hasText: 'search' }).click()
+  await expect(page.locator('.busy')).toBeVisible()
+  deck.output('t3', 'partial reply')
+  await expect(page.locator('.bubble').last()).toHaveText('partial reply')
+  const box = page.locator('.composer textarea')
+  await box.fill('follow up')
+  await box.press('Enter')
+  await expect(page.locator('.bubble').last()).toContainText('echo: follow up')
+  expect(deck.calls.at(-1)!.body).toMatchObject({ tab: 't3', follow_up: true })
+})
+
 test('タブを絞り込み、開き、閉じる', async () => {
   const filter = page.locator('input[type=search]')
   await filter.fill('pay')
@@ -125,7 +137,7 @@ test('タブを絞り込み、開き、閉じる', async () => {
   await page.locator('#confirm').fill('payments')
   await close.click()
   await expect(page.locator('.tab')).toHaveCount(5)
-  await page.locator('.side-head .icon').click()
+  await page.locator('.side-head .icon').first().click()
   await expect(page.locator('#cwd')).toHaveValue('/Users/me/git/shop')
   await page.locator('#name').fill('fresh')
   await shot('new-tab')

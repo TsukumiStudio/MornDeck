@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="{{BASE}}icon.svg">
 <link rel="stylesheet" href="{{BASE}}app.css">
 <script src="{{BASE}}app.js" defer></script>
+<link rel="stylesheet" href="{{BASE}}console.css">
 </head>
 <body>
 <div id="signin" class="signin" hidden>
@@ -22,6 +23,9 @@
     <header class="list-head">
       <h1 data-i18n="tabs">Tabs</h1>
       <span id="conn" class="conn" role="status"></span>
+      <button id="console" class="icon-btn" type="button" data-i18n-label="console">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l7 7-7 7M12 19h8"/></svg>
+      </button>
       <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
