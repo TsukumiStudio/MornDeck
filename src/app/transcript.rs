@@ -147,6 +147,8 @@ fn injected(text: &str) -> bool {
         "<user_instructions",
         "<turn_aborted",
         "Caveat:",
+        // Esc で止めたときに claude が足す印 ("... for tool use" もある)
+        "[Request interrupted by user",
         "# AGENTS.md instructions",
     ]
     .iter()
@@ -253,6 +255,7 @@ mod tests {
             json!({"type": "user", "timestamp": "2026-12-14T15:00:00Z", "message": {"role": "user", "content": "テストを流して"}, "origin": {"kind": "human"}}),
             json!({"type": "user", "timestamp": "2026-12-14T15:00:00Z", "isMeta": true, "message": {"role": "user", "content": "meta"}}),
             json!({"type": "user", "timestamp": "2026-12-14T15:00:01Z", "message": {"role": "user", "content": "<command-name>/model</command-name>"}}),
+            json!({"type": "user", "timestamp": "2026-12-14T15:00:01Z", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}}),
             json!({"type": "assistant", "timestamp": "2026-12-14T15:00:02Z", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "hidden"}]}}),
             json!({"type": "assistant", "timestamp": "2026-12-14T15:00:03Z", "message": {"role": "assistant", "content": [{"type": "text", "text": "流します。"}]}}),
             json!({"type": "assistant", "timestamp": "2026-12-14T15:00:04Z", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash"}]}}),
