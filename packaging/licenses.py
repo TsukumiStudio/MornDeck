@@ -16,7 +16,7 @@ def crates():
     """cargo tree が出す、実際にリンクされる crate だけ (cargo metadata は使わない optional の依存まで含む)"""
     meta = json.loads(subprocess.check_output(["cargo", "metadata", "--locked", "--format-version", "1"], cwd=ROOT))
     by_key = {f"{p['name']} v{p['version']}": p for p in meta["packages"]}
-    root = by_key.pop(next(k for k, p in by_key.items() if p["id"] == meta["resolve"]["root"]))
+    root = by_key.pop(next(k for k, p in by_key.items() if p["id"] in meta["workspace_members"]))
     found = {}
     for target in TARGETS:
         tree = subprocess.check_output(

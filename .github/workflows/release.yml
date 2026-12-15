@@ -29,7 +29,7 @@ jobs:
       - name: Check version matches tag
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          test "$(cargo pkgid | sed 's/.*[#@]//')" = "$VERSION"
+          test "$(cargo pkgid -p mdeck | sed 's/.*[#@]//')" = "$VERSION"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - name: Release notes from CHANGELOG.md
         run: |

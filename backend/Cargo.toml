@@ -1,0 +1,31 @@
+[package]
+name = "mdeck"
+version = "0.5.42"
+edition = "2024"
+rust-version = "1.93"
+description = "Terminal multiplexer with a sidebar that tracks claude / codex / copilot state"
+repository = "https://github.com/TsukumiStudio/MornDeck"
+license = "Unlicense"
+# crates.io の mdeck は別のツール
+publish = false
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+libc = "0.2.191"
+portable-pty = "0.9.0"
+qrcode = { version = "0.15.0", default-features = false }
+ratatui = { version = "0.30.2", features = ["unstable-backend-writer"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+
+# macOS の通知 (MornDeck.app の名前で出す)
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle", "NSString", "NSError", "NSRunLoop", "NSDate"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNUserNotificationCenter", "UNNotificationContent", "UNNotificationRequest", "UNNotificationTrigger", "UNNotification", "UNNotificationResponse"] }
+
+# Windows の AF_UNIX (Windows 10 1803 以降)。std には無い
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2.1"
+tauri-winrt-notification = "0.7.2"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_Security_Credentials"] }

@@ -23,7 +23,7 @@ jobs:
       - name: Build mdeck.exe (x64 and arm64)
         run: |
           set -euo pipefail
-          VERSION=$(cargo pkgid | sed 's/.*[#@]//')
+          VERSION=$(cargo pkgid -p mdeck | sed 's/.*[#@]//')
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           rustup target add x86_64-pc-windows-msvc aarch64-pc-windows-msvc
           for t in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do

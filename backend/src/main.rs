@@ -79,7 +79,7 @@ fn main() {
         }
         Some("--licenses") => {
             // less などが先に閉じても panic しない
-            let _ = std::io::stdout().write_all(include_str!("../THIRD_PARTY_LICENSES").as_bytes());
+            let _ = std::io::stdout().write_all(include_str!("../../THIRD_PARTY_LICENSES").as_bytes());
             Ok(())
         }
         Some("api") => api(&sock, args.get(1).map(String::as_str).unwrap_or("")),
@@ -126,7 +126,7 @@ fn main() {
             Ok(())
         }
         Some("guide") => {
-            let _ = std::io::stdout().write_all(include_str!("../docs/agent-guide.md").as_bytes());
+            let _ = std::io::stdout().write_all(include_str!("../../docs/agent-guide.md").as_bytes());
             Ok(())
         }
         Some("tabs") => tabs(&sock),

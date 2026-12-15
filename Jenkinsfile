@@ -55,7 +55,7 @@ pipeline {
         sh 'zsh build.sh'
         sh '''
           app=dist/MornDeck.app
-          version=$(cargo pkgid | sed 's/.*[#@]//')
+          version=$(cargo pkgid -p mdeck | sed 's/.*[#@]//')
           test "$(lipo -archs "$app/Contents/MacOS/mdeck" | tr ' ' '\\n' | sort | xargs)" = "arm64 x86_64"
           codesign --verify --strict -vv "$app"
           test -s "$app/Contents/Resources/THIRD_PARTY_LICENSES"
@@ -81,7 +81,7 @@ pipeline {
         stage('Release: Check') {
           steps {
             sh '''
-              test "$(cargo pkgid | sed 's/.*[#@]//')" = "$VERSION"
+              test "$(cargo pkgid -p mdeck | sed 's/.*[#@]//')" = "$VERSION"
               awk -v v="$VERSION" '$0 == "## " v {on=1; next} /^## /{on=0} on' CHANGELOG.md > dist/notes.md
               if ! grep -q '[^[:space:]]' dist/notes.md; then echo "CHANGELOG.md に ## ${VERSION} の節が無い"; exit 1; fi
               cat dist/notes.md

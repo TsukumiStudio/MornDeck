@@ -3,7 +3,7 @@
 # 依存の許諾文 (THIRD_PARTY_LICENSES) は毎回作り直し、バイナリ (mdeck --licenses) と .app の両方に入れる。
 set -euo pipefail
 cd "${0:A:h}"
-version=${VERSION:-$(cargo pkgid | sed 's/.*[#@]//')}
+version=${VERSION:-$(cargo pkgid -p mdeck | sed 's/.*[#@]//')}
 app=dist/MornDeck.app
 rm -rf dist && mkdir -p $app/Contents/MacOS $app/Contents/Resources
 python3 packaging/licenses.py
