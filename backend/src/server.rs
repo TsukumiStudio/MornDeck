@@ -1437,6 +1437,9 @@ pub fn run(sock: &str) -> std::io::Result<()> {
     std::thread::spawn(move || update_loop(r));
     let r = shared.clone();
     std::thread::spawn(move || session_loop(r));
+    if crate::app::gateway::wanted(sock) {
+        std::thread::spawn(|| crate::app::gateway::supervise(persist::server_exe));
+    }
 
     for conn in listener.incoming().flatten() {
         let s = shared.clone();

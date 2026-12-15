@@ -25,6 +25,37 @@ pub type Pid = libc::pid_t;
 #[cfg(windows)]
 pub type Pid = i32;
 
+/// HOME を変えていても変わらない、この利用者のフォルダ
+#[cfg(unix)]
+pub fn user_home() -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: 返った場所は次の getpwuid まで生きている。すぐに写す
+    unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if pw.is_null() {
+            return None;
+        }
+        let dir = std::ffi::CStr::from_ptr((*pw).pw_dir).to_bytes();
+        Some(std::ffi::OsStr::from_bytes(dir).into())
+    }
+}
+
+#[cfg(windows)]
+pub fn user_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("USERPROFILE").map(Into::into)
+}
+
+/// 裏で動かすコマンドの黒い窓を出さない (Windows)
+pub fn no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    let _ = cmd;
+}
+
 /// 本人だけが入れるフォルダにする。Windows は利用者のフォルダの権限に任せる
 pub fn private_dir(dir: &Path) {
     #[cfg(unix)]

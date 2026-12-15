@@ -186,3 +186,40 @@ see '^> echo Al *$'
 keys '\t'
 see '^> echo Alpha_ *$'
 echo "ok: completion preview"
+
+# 7. サーバーと一緒に MornDeckApp 向けの待ち受けが動き、tailscale serve の身元で持ち主だけを通す (tailscale は偽物)
+"$M" kill >/dev/null
+P=$((20000 + RANDOM % 20000))
+cat > "$T/bin/tailscale" <<S
+#!/bin/bash
+case "\$*" in
+"status --json") echo '{"Self":{"UserID":7,"DNSName":"e2e.t.ts.net."},"User":{"7":{"LoginName":"me@example.com"}}}';;
+"serve status --json") cat "$T/serve.json" 2>/dev/null || echo '{}';;
+"serve --bg --set-path /mdeck "*) echo "{\"Web\":{\"e2e.t.ts.net:443\":{\"Handlers\":{\"/mdeck\":{\"Proxy\":\"\$5\"}}}}}" > "$T/serve.json";;
+"serve --set-path /mdeck off") rm -f "$T/serve.json";;
+*) exit 1;;
+esac
+S
+chmod +x "$T/bin/tailscale"
+export MDECK_APP_PORT=$P
+"$M" tabs >/dev/null
+for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$P/" && break; sleep 0.2; done
+"$M" app | grep -q 'mdeck app on'
+"$M" app on | grep -q 'https://e2e.t.ts.net/mdeck'
+S=$(cat "$T/.mdeck/app/serve-path")
+code() { curl -s -o /dev/null -w '%{http_code}' -H 'Host: e2e.t.ts.net' "$@"; }
+me=(-H 'X-MornDeck-App: 1' -H 'Tailscale-User-Login: me@example.com')
+test "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/tabs")" = 200
+test "$(code "${me[@]}" "http://127.0.0.1:$P/api/tabs")" = 401
+test "$(code "${me[@]}" -H 'Origin: https://evil.example' "http://127.0.0.1:$P/$S/api/tabs")" = 403
+test "$(code -H 'X-MornDeck-App: 1' -H 'Tailscale-User-Login: you@example.com' "http://127.0.0.1:$P/$S/api/tabs")" = 403
+# 再起動しても待ち受けが戻り、サーバーを止めると一緒に止まる
+"$M" restart >/dev/null
+for _ in $(seq 50); do [ "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/info")" = 200 ] && break; sleep 0.2; done
+test "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/info")" = 200
+"$M" app off | grep -q 'taken off'
+"$M" kill >/dev/null
+for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$P/" || break; sleep 0.2; done
+if curl -s -o /dev/null "http://127.0.0.1:$P/"; then echo "the gateway outlived the server"; exit 1; fi
+unset MDECK_APP_PORT
+echo "ok: MornDeckApp gateway"

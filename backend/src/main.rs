@@ -182,6 +182,7 @@ fn main() {
                     }
                 }
             }
+            app::gateway::forget(&sock);
             let r = kill(&sock);
             match recover::uninstall() {
                 Ok(true) => println!("removed the login agent (mdeck recover)"),
@@ -234,7 +235,7 @@ usage: mdeck [command]
   hooks settings      use settings.json for the claude hooks instead of the plugin
   mcp install   register the MCP server with claude, codex and copilot (mcp uninstall removes it)
   guide         print the guide for AI agents that control mdeck
-  app           serve the chat app for browsers and phones (tabs as chats; see mdeck app --help)
+  app           show the url for MornDeckApp; app on / app off put it on your tailnet (see mdeck app --help)
   kill          stop the server and every tab
   restart       restart the server on the installed version (tabs resume their agents).
                 If the server or the codex daemon was left in an ended login session (macOS, after logging in again), this moves them to the current one
