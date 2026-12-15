@@ -1195,7 +1195,7 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
         ..Default::default()
     };
     let now = super::now_secs();
-    // 週の半分で 25% (1d18h の余裕)、codex は記録なし、copilot は月 (30 日) の半分で 10% (12 日の余裕)
+    // 週の半分で 25% (1.75 日の余裕)、codex は記録なし、copilot は月 (30 日) の半分で 10% (12 日の余裕)
     let month = 30 * 86400;
     st.usage = [
         Some(Week {
@@ -1228,7 +1228,7 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
         row(0)
     );
     assert!(row(1).contains("Config"), "{}", row(1));
-    assert!(row(20).contains("Claude -1d18h"), "{}", row(20));
+    assert!(row(20).contains("Claude -1.8d"), "{}", row(20));
     assert_eq!(b[(1 + 11, 21)].symbol(), "│", "今の位置");
     assert_eq!(
         b[(1, 21)].bg,
@@ -1236,7 +1236,7 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
         "使用量の塗り"
     );
     assert!(row(22).contains("Codex —"), "{}", row(22));
-    assert!(row(24).contains("Copilot -12d"), "{}", row(24));
+    assert!(row(24).contains("Copilot -12.0d"), "{}", row(24));
     // claude の 5 時間の枠があると、claude の週次の下に 2 行足し、タブの行はその分減る
     let tabs_before = super::tab_rows(40, 30, 24, super::footer(&st)).0;
     st.usage[1] = Some(Week {
@@ -1251,10 +1251,10 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
             .map(|x| b[(x, y)].symbol().to_string())
             .collect::<String>()
     };
-    assert!(row(18).contains("Claude -1d18h"), "{}", row(18));
+    assert!(row(18).contains("Claude -1.8d"), "{}", row(18));
     assert!(row(20).contains("Claude 5h 42% 2h13m"), "{}", row(20));
     assert!(row(22).contains("Codex —"), "{}", row(22));
-    assert!(row(24).contains("Copilot -12d"), "{}", row(24));
+    assert!(row(24).contains("Copilot -12.0d"), "{}", row(24));
     assert_eq!(
         super::tab_rows(40, 30, 24, super::footer(&st)).0,
         tabs_before - 2

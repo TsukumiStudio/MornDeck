@@ -323,18 +323,20 @@ fn elapsed(w: Week, now: u64) -> f64 {
         / w.window.max(1) as f64
 }
 
-/// +2d12h / -1h / ±0h
+/// 使用ペースの差を日・時間・分のいずれかで小数第1位まで表示する。
 pub fn fmt_ahead(secs: i64) -> String {
-    let h = secs.unsigned_abs() / 3600;
-    if h == 0 {
-        return "±0h".into();
+    let seconds = secs.unsigned_abs();
+    let (step, suffix) = match seconds {
+        0..3600 => (60 / 10, 'm'),
+        3600..86400 => (3600 / 10, 'h'),
+        _ => (86400 / 10, 'd'),
+    };
+    let tenths = (seconds + step / 2) / step;
+    if tenths == 0 {
+        return "±0.0m".into();
     }
     let sign = if secs > 0 { '+' } else { '-' };
-    match (h / 24, h % 24) {
-        (0, h) => format!("{sign}{h}h"),
-        (d, 0) => format!("{sign}{d}d"),
-        (d, h) => format!("{sign}{d}d{h}h"),
-    }
+    format!("{sign}{}.{}{suffix}", tenths / 10, tenths % 10)
 }
 
 /// リセットまでの残り。2h13m / 13m
@@ -429,11 +431,15 @@ mod tests {
             resets_at: now + WEEK / 2,
             window: WEEK,
         };
-        assert_eq!(fmt_ahead(ahead(half(50.0), now)), "±0h");
-        assert_eq!(fmt_ahead(ahead(half(75.0), now)), "+1d18h");
-        assert_eq!(fmt_ahead(ahead(half(25.0), now)), "-1d18h");
-        assert_eq!(fmt_ahead(-3600), "-1h");
-        assert_eq!(fmt_ahead(2 * 86400), "+2d");
+        assert_eq!(fmt_ahead(ahead(half(50.0), now)), "±0.0m");
+        assert_eq!(fmt_ahead(ahead(half(75.0), now)), "+1.8d");
+        assert_eq!(fmt_ahead(ahead(half(25.0), now)), "-1.8d");
+        assert_eq!(fmt_ahead(2952), "+49.2m");
+        assert_eq!(fmt_ahead(7560), "+2.1h");
+        assert_eq!(fmt_ahead(112320), "+1.3d");
+        assert_eq!(fmt_ahead(-3), "-0.1m");
+        assert_eq!(fmt_ahead(-3600), "-1.0h");
+        assert_eq!(fmt_ahead(2 * 86400), "+2.0d");
         assert_eq!(gauge(half(25.0), now, 20), (10, 5 * 8));
         // 1% ごとに伸びる (22 セルで 1% = 1.76/8 セル)。線を越えた先も同じ
         assert_eq!(
