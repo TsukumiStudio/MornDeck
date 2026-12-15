@@ -1,5 +1,5 @@
 // 画面の部品だけを手元に置く。/api はいつもネットワークへ (返事や状態を古いまま見せない)
-const CACHE = "morndeck-shell-v3";
+const CACHE = "morndeck-shell-v4";
 // 画面が置いたトークンと言語 (localStorage は Service Worker から読めない)
 const AUTH = "morndeck-auth";
 const SHELL = ["./", "app.js", "app.css", "icon.svg", "manifest.webmanifest"];

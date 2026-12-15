@@ -268,38 +268,73 @@ function folderOf(t) {
   return t.cwd ? t.cwd.split(/[\\/]/).filter(Boolean).pop() : "";
 }
 
+// mdeck のサイドバーと同じ並び。タブが 1 つだけのフォルダ (見出し無し) を名前の abc 順で先に、
+// そのあとタブが 2 つ以上のフォルダを階層の順 (親のすぐ後に子) に見出しを付けて、中は名前の abc 順。
+// フォルダは mdeck の group (git ならリポジトリのいちばん上)、無ければ (古い mdeck) cwd
+function groupOf(t) {
+  return t.group && t.group !== "?" ? t.group : t.cwd || "";
+}
+function partsOf(path) {
+  return path.split(/[\\/]/).filter(Boolean);
+}
+function byName(a, b) {
+  return tabTitle(a).localeCompare(tabTitle(b), undefined, { sensitivity: "base", numeric: true });
+}
+function byFolder(a, b) {
+  const x = partsOf(a).map((p) => p.toLowerCase());
+  const y = partsOf(b).map((p) => p.toLowerCase());
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  }
+  return x.length - y.length;
+}
+// 見出しの名前。最後のフォルダ名がほかと同じなら、区別できるまで親の名前を前に足す
+function groupLabels(keys) {
+  const all = keys.map(partsOf);
+  const tail = (p, d) => p.slice(-d).join("/");
+  return keys.map((k, i) => {
+    const p = all[i];
+    if (!p.length) return k || "?";
+    for (let d = 1; d <= p.length; d++) {
+      if (all.every((o, j) => j === i || tail(o, d) !== tail(p, d))) return tail(p, d);
+    }
+    return p.join("/");
+  });
+}
+function sortedTabs() {
+  const groups = new Map();
+  for (const t of tabs) {
+    const g = groupOf(t);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(t);
+  }
+  const singles = [];
+  const multi = [];
+  for (const [key, list] of groups) {
+    if (list.length > 1) multi.push({ key, list: list.sort(byName) });
+    else singles.push(list[0]);
+  }
+  singles.sort(byName);
+  multi.sort((a, b) => byFolder(a.key, b.key));
+  const labels = groupLabels(multi.map((g) => g.key));
+  multi.forEach((g, i) => (g.label = labels[i]));
+  // 分けるものが無い (グループが 1 つだけ) ときは見出しを出さない
+  if (multi.length === 1 && !singles.length) return [{ list: multi[0].list }];
+  return [{ list: singles }, ...multi];
+}
+
 function renderTabs() {
   const ul = $("tabs");
   ul.textContent = "";
-  for (const t of tabs) {
-    const li = document.createElement("li");
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "tab";
-    b.dataset.id = t.id;
-    if (t.id === current) b.setAttribute("aria-current", "true");
-    const name = document.createElement("span");
-    name.className = "tab-name";
-    name.textContent = tabTitle(t);
-    const time = document.createElement("span");
-    time.className = "tab-time";
-    time.textContent = shortTime(t.last?.time || t.last_used);
-    const preview = document.createElement("span");
-    preview.className = "tab-preview";
-    preview.textContent = previewOf(t);
-    const meta = document.createElement("span");
-    meta.className = "tab-meta";
-    meta.append(stateChip(t.state));
-    if (t.unread && t.id !== current) {
-      const dot = document.createElement("span");
-      dot.className = "unread";
-      dot.setAttribute("aria-label", tr("unread"));
-      meta.append(dot);
+  for (const g of sortedTabs()) {
+    if (g.label) {
+      const h = document.createElement("li");
+      h.className = "group-head";
+      h.textContent = g.label;
+      h.title = g.key;
+      ul.append(h);
     }
-    b.append(avatar(t), name, time, preview, meta);
-    b.addEventListener("click", () => openTab(t.id, true));
-    li.append(b);
-    ul.append(li);
+    for (const t of g.list) renderTab(ul, t);
   }
   if (!tabs.length) {
     const li = document.createElement("li");
@@ -307,6 +342,37 @@ function renderTabs() {
     li.textContent = tr("noTabs");
     ul.append(li);
   }
+}
+
+function renderTab(ul, t) {
+  const li = document.createElement("li");
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "tab";
+  b.dataset.id = t.id;
+  if (t.id === current) b.setAttribute("aria-current", "true");
+  const name = document.createElement("span");
+  name.className = "tab-name";
+  name.textContent = tabTitle(t);
+  const time = document.createElement("span");
+  time.className = "tab-time";
+  time.textContent = shortTime(t.last?.time || t.last_used);
+  const preview = document.createElement("span");
+  preview.className = "tab-preview";
+  preview.textContent = previewOf(t);
+  const meta = document.createElement("span");
+  meta.className = "tab-meta";
+  meta.append(stateChip(t.state));
+  if (t.unread && t.id !== current) {
+    const dot = document.createElement("span");
+    dot.className = "unread";
+    dot.setAttribute("aria-label", tr("unread"));
+    meta.append(dot);
+  }
+  b.append(avatar(t), name, time, preview, meta);
+  b.addEventListener("click", () => openTab(t.id, true));
+  li.append(b);
+  ul.append(li);
 }
 
 // 止めた (Esc) タブ。claude は中断でフックを送らず、サーバーは作業中のままにするので、次の状態の知らせまで待機として扱う。
