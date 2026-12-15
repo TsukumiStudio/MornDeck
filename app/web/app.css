@@ -1,3 +1,18 @@
+/* iOS (26 のシミュレーターで確かめた) は -apple-system から日本語へ字体を切り替えず、豆腐 (□) になる。
+   日本語の範囲だけをヒラギノに受け持たせ、英数字はシステムの字体のまま。ヒラギノの無い環境ではこの字体は飛ばされる */
+@font-face {
+  font-family: "Deck JP";
+  src: local("Hiragino Sans W3"), local("HiraginoSans-W3");
+  font-weight: 100 500;
+  unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+@font-face {
+  font-family: "Deck JP";
+  src: local("Hiragino Sans W6"), local("HiraginoSans-W6");
+  font-weight: 600 900;
+  unicode-range: U+3000-30FF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FFEF;
+}
+
 :root {
   --edge: 16px;
   --panel: 12px;
@@ -22,8 +37,8 @@
   --code-bg: #f1efea;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 2px 8px rgb(0 0 0 / 0.04);
 
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", monospace;
+  --font: "Deck JP", -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  --mono: "Deck JP", ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", monospace;
   color-scheme: light dark;
 }
 
