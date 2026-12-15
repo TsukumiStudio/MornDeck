@@ -30,7 +30,19 @@ pipeline {
         mornToolVersions(['sw_vers', 'xcodebuild -version', 'git --version', 'gh --version', 'python3 --version'])
       }
     }
+    // 同じコミットが main で合格していれば、タグでは検査・テスト・E2E を繰り返さない。記録が無ければ全部通す
+    stage('Passed on main?') {
+      when { buildingTag() }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'github-app-tsukumistudio', usernameVariable: 'GH_APP', passwordVariable: 'GH_TOKEN')]) {
+          script {
+            env.PASSED_ON_MAIN = sh(script: 'ci/main-passed.sh "$(git rev-parse HEAD)"', returnStatus: true) == 0 ? 'true' : 'false'
+          }
+        }
+      }
+    }
     stage('Lint') {
+      when { not { environment name: 'PASSED_ON_MAIN', value: 'true' } }
       steps {
         sh 'python3 packaging/licenses.py --check'
         sh 'cargo fmt --check'
@@ -40,11 +52,13 @@ pipeline {
       }
     }
     stage('Test') {
+      when { not { environment name: 'PASSED_ON_MAIN', value: 'true' } }
       steps {
         sh 'cargo test --locked'
       }
     }
     stage('E2E') {
+      when { not { environment name: 'PASSED_ON_MAIN', value: 'true' } }
       steps {
         sh 'cargo build --locked && ci/e2e.sh target/debug/mdeck'
       }
@@ -214,6 +228,7 @@ pipeline {
               }
             }
           }
+        }
         }
       }
     }
