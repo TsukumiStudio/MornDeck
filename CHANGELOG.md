@@ -206,7 +206,7 @@ Releases use the section whose heading is the version number as their notes.
 
 ### Changed
 
-- Webhooks are sent again up to 3 times (after 5, 15 and 45 seconds) when the URL cannot be reached or answers 5xx. Each notification carries an `event_id` that stays the same across tries, and `attempt`.
+- Webhooks are sent again up to 3 times after the first try (after 5, 15 and 45 seconds) when the URL cannot be reached, times out or answers 5xx; other answers are not retried. Each notification carries an `event_id` that stays the same across tries, and `attempt`, which counts from 1.
 
 ## 0.5.19
 
@@ -218,7 +218,7 @@ Releases use the section whose heading is the version number as their notes.
 
 ### Fixed
 
-- A tab's model no longer sticks to the previous reply's model when Claude Code writes the last reply after its Stop hook.
+- A tab's model no longer sticks to the previous reply's model when Claude Code writes the last reply after its Stop hook. MornDeck reads the transcript again 1.5 seconds after the hook.
 
 ## 0.5.17
 
