@@ -251,8 +251,12 @@ function previewOf(t) {
   if (t.state === "waiting" || t.state === "blocked") return tr("previewWaiting");
   const m = t.last;
   if (!m) return folderOf(t);
-  // 一覧では Markdown の記号を外す
-  const text = String(m.text ?? "").replace(/```[^\n]*|[*`]|^#+\s*/gm, "").replace(/\s+/g, " ").trim();
+  // 一覧では Markdown の記号を外す。表は区切りの行を捨て、セルを空白でつなぐ
+  const text = String(m.text ?? "")
+    .replace(/^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/gm, "")
+    .replace(/```[^\n]*|[*`|]|^#+\s*/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
   return m.role === "user" ? tr("you", { text }) : text;
 }
 
