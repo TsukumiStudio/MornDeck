@@ -188,6 +188,8 @@ function onError(e) {
 // ---------- sign in ----------
 
 function showSignin(msg) {
+  // iOS 版 (ios/) は自分でトークンを持つので、ここで聞かずにペアリングの画面へ戻す
+  window.webkit?.messageHandlers?.morndeck?.postMessage("signin");
   $("app").hidden = true;
   $("signin").hidden = false;
   $("signin-error").hidden = !msg;
