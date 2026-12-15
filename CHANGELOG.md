@@ -2,6 +2,14 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.46
+
+- MornDeckApp shows shell results in chat, refreshes the open conversation as output arrives, and accepts follow-up messages during work. Agents launched from a shell appear before the first prompt.
+- Open the shared terminal to use F12 and work with the same screen as the computer running MornDeck. This view shows unmasked terminal content.
+- `mdeck app pair` sets up Tailscale Serve when needed. Scan the QR code with the iPhone app. Keep the code private.
+- Usage gauges show pace to one decimal place and refresh every five minutes.
+- Use MornDeckApp 0.1.1 on Mac. On iPhone, reopen the app to load the updated interface.
+
 ## 0.5.45
 
 ### Fixed
