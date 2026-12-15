@@ -29,14 +29,14 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 ## つなぎ方
 
 - `mdeck app` が待ち受けるのはループバックと Tailscale のアドレス (100.64.0.0/10、fd7a:115c:a1e0::/48) だけ。`0.0.0.0` や LAN のアドレスは起動時に断る。
-- スマホや別の PC からは `tailscale serve --bg 8765` で、tailnet の中だけに HTTPS で出す (`https://<マシン名>.<tailnet>.ts.net/`)。Service Worker と PWA には HTTPS が要るので、これを基本にする。Funnel (インターネットへの公開) は使わない。
-- 下の階層 (`/deck`) に出すときは `tailscale serve --bg --set-path /deck http://127.0.0.1:8765` と `mdeck app --base /deck`。tailscale はパスの頭を外して渡し、`/deck` (末尾の `/` 無し) も `/` として渡す (1.102 で確かめた)。サーバーからは区別できないので、画面の参照 (`app.js` など) は `--base` から作った絶対パスにし、API・Service Worker・通知の場所は `app.js` の場所から解く。`/deck` で開かれた画面は `/deck/` へ移る (Service Worker の範囲に入れるため)。直に `/deck/...` で来たものも頭を外して扱う。`pair` は `/deck` を `/deck/` にしてリンクを作る。
+- スマホや別の PC からは `tailscale serve` で、tailnet の中だけに HTTPS で出す (`https://<マシン名>.<tailnet>.ts.net/mdeck/`)。Service Worker と PWA には HTTPS が要るので、これを基本にする。Funnel (インターネットへの公開) は使わない。
+- 既定では下の階層 (`/mdeck`) に出す。`tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765` と `mdeck app` (変えるなら `--base`)。tailscale はパスの頭を外して渡し、`/mdeck` (末尾の `/` 無し) も `/` として渡す (1.102 で確かめた)。サーバーからは区別できないので、画面の参照 (`app.js` など) は `--base` から作った絶対パスにし、API・Service Worker・通知の場所は `app.js` の場所から解く。`/mdeck` で開かれた画面は `/mdeck/` へ移る (Service Worker の範囲に入れるため)。直に `/mdeck/...` で来たものも頭を外して扱う。`pair` は `/mdeck` を `/mdeck/` にしてリンクを作る。
 
 ## 認証
 
 - API (`/api/*`) はすべて `Authorization: Bearer <トークン>` が要る。画面のファイルは秘密を含まないので、トークン無しで返す。
 - トークンは 256 bit (16 進 64 文字)。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に探し、無ければ本人だけが読めるファイルとして作る。秘密をまとめて置く場所があれば、そこのファイルを `MDECK_APP_TOKEN_FILE` で指す。
-- 端末へ渡すには `mdeck app pair <url>` が `<url>#token=…` を出す。`#` の後ろはサーバーへ送られない。画面は読んだら `localStorage` に移し、URL から消す。
+- 端末へ渡すには `mdeck app pair` が `<URL>#token=…` のリンクと QR を出す。URL は `tailscale serve status --json` から、トークンのファイルとパスは動いている `mdeck app` が書く `~/.mdeck/app/running.json` から取る (トークン自体は書かない)。前は `pair` が環境変数の無いシェルで既定のファイルに別のトークンを作り、端末で「トークンが合いません」になった。出す前に `mdeck app` へ話しかけ、止まっている・トークンが違うことを知らせる。`#` の後ろはサーバーへ送られない。画面は読んだら `localStorage` に移し、URL から消す。
 - 比べ方は長さ以外の時間が中身によらない。間違ったトークンには 0.3 秒待ってから 401 を返す。
 - イベントの流れも `fetch` でヘッダーにトークンを載せる (EventSource はヘッダーを付けられず、URL に載せることになるため使わない)。
 - CSP は `default-src 'self'`、インラインのスクリプト無し、`frame-ancestors 'none'`。CORS のヘッダーは返さないので、ほかのサイトから API は呼べない。
@@ -116,9 +116,9 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 スマホは TestFlight で配る。中身は Web 版と同じ画面で、アプリは殻だけ持つ。
 
 - SwiftUI と WKWebView。`ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
-- 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/deck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
+- 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/mdeck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
 - 画面の読み込みの前に、つないだ先の場所でだけ `localStorage` にトークンを入れる (WKUserScript)。画面がログインの欄を出す (トークンが合わない) と `webkit.messageHandlers.morndeck` で知らせ、アプリはつなぎ直しの画面に戻る。
-- /deck の外へのリンクは Safari で開く。つながらないときは、Tailscale と `mdeck app` を確かめるよう出し、もう一度・つなぎ直しを選べる。
+- /mdeck の外へのリンクは Safari で開く。つながらないときは理由 (Mac の名前が見つからない、届いたが `mdeck app` が止まっている (tailscale serve の 502)、など) を出し、もう一度・つなぎ直しを選べる。
 - 通知 (Web Push) は WKWebView では使えない (ベルのボタンは出ない)。iOS 版で通知を出すには APNs が要る: Apple Developer で APNs の鍵 (.p8) を作り、`mdeck app` が端末のトークンを受けて APNs へ送る口を足す。鍵の作成はブラウザでのログインが要るので、まだしていない。
 - TestFlight へは MornTestFlight の `upload.sh ios/MornDeckApp.xcodeproj MornDeckApp` で送る (Mac mini の Jenkins が未署名で Archive し、App Store Connect の API キーでクラウド署名する)。その前に App Store Connect でアプリを作る必要がある (API では作れない)。
 - シミュレーター (iOS 26.3) で、本物の `mdeck app` に `/deck` を通してつなぎ、会話・作業中・選択肢のカード・返事が出て、知らせで画面が更新されることを確かめた。シミュレーターでは画面を押せなかった (UI テストのランナーがつながらなかった) ので、つなぐのは Debug ビルドだけの環境変数 `MORNDECK_PAIR_LINK`・`MORNDECK_TAB` で行い、選択肢はソケットから答えた。カードを押す・自由記述・QR を読むは実機で確かめる。

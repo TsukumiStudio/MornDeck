@@ -4,8 +4,14 @@ Releases use the section whose heading is the version number as their notes.
 
 ## 0.5.42
 
+### Changed
+
+- `mdeck app` is served under `/mdeck` by default (`--base /` for none). To reach it from other devices, run `tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765` once. Links made for another path must be made again.
+- `mdeck app pair` without a URL finds the address of `tailscale serve` and shows a QR code with the link.
+
 ### Fixed
 
+- `mdeck app pair` uses the token of the running `mdeck app`. Before, when the app had been started with `MDECK_APP_TOKEN_FILE` and `pair` without it, `pair` made another token and the device said the token was rejected.
 - A tab opened with one agent and later used with another resumes the second one after `mdeck restart`. Before, it was started with the first agent's options (such as codex's `--dangerously-bypass-approvals-and-sandbox` on claude), failed, and stayed at a shell prompt. Options are now kept for the agent they were given to. Tabs saved by 0.5.41 or earlier are handled for the permission flags that `yolo` adds.
 
 ## 0.5.41

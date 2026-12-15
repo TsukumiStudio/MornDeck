@@ -280,24 +280,18 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 
 ## チャットの画面 (試作)
 
-`mdeck app` (MornDeckApp) は、タブを 1 人ずつのチャットの相手として、ブラウザ (Mac・Windows・スマホ) から使うための画面を出します。左にタブの一覧、右に会話を吹き出しで出し、選択肢はボタンで選べます。まだ試作で、リリースには入っていません。設計は [app-design.ja.md](app-design.ja.md) にあります。
+`mdeck app` (MornDeckApp) は、タブを 1 人ずつのチャットの相手として、ブラウザ (Mac・Windows・スマホ) から使うための画面を出します。左にタブの一覧、右に会話を吹き出しで出し、選択肢はボタンで選べます。まだ試作です。設計は [app-design.ja.md](app-design.ja.md) にあります。
 
 ```bash
-mdeck app                      # http://127.0.0.1:8765 で待ち受ける (Ctrl+C で止める。サーバーとタブは動いたまま)
-tailscale serve --bg 8765      # スマホや別の PC から、tailnet の中だけに HTTPS で出す
-mdeck app pair https://<マシン名>.<tailnet>.ts.net/   # 端末で一度開くリンクを出す
+mdeck app                      # http://127.0.0.1:8765/mdeck/ で待ち受ける (Ctrl+C で止める。サーバーとタブは動いたまま)
+tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765   # 1 回だけ。スマホや別の PC から、tailnet の中だけに HTTPS で出す
+mdeck app pair                 # 端末で一度開く QR コードとリンクを出す
 ```
 
-ほかのサービスと同じ名前の下に並べるときは、URL の下の階層に出します。tailscale serve はパスの頭を外して渡すので、`mdeck app` に `--base` で同じパスを教えます。
-
-```bash
-mdeck app --base /deck
-tailscale serve --bg --set-path /deck http://127.0.0.1:8765
-mdeck app pair https://<マシン名>.<tailnet>.ts.net/deck
-```
+`pair` は `tailscale serve` の設定から URL を見つけ、動いている `mdeck app` のトークンを使います。URL が無いときやトークンが合わないときは、打つコマンドを出します。別の URL を使うなら `mdeck app pair https://…` と渡します。別のパスに出すなら、`mdeck app --base /パス` と `tailscale serve --set-path /パス` に同じものを渡します (`--base /` で階層なし)。
 
 - 待ち受けるのはループバックと Tailscale のアドレスだけです (`--bind` に `0.0.0.0` や LAN のアドレスは渡せません)。
-- API にはトークンが要ります。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に読み、無ければ作ります。`pair` のリンクは `#` の後ろにトークンを付けます。人に見せないでください。
+- API にはトークンが要ります。`--token-file`、`MDECK_APP_TOKEN_FILE`、`~/.mdeck/app/token` の順に読み、無ければ作ります。動いている `mdeck app` がどのファイルを使っているかを `~/.mdeck/app/running.json` に書くので (トークンは書きません)、`pair` も同じものを読みます。`pair` のリンクは `#` の後ろにトークンを付けます。人に見せないでください。
 - claude と codex のタブの会話は、エージェント自身の会話の記録 (`~/.claude/projects/`・`~/.codex/sessions/`) から全文を読みます (読むだけで書き換えません。秘密らしい値は[入力の記録](#入力の記録)と同じ規則で伏せます)。ほかのタブは `~/.mdeck/app/chats/` に残した分と入力の記録から出します。
 - 「+」で新しいタブを開けます (AutoYes は既定でオン)。ほかの持ち主 (`owner`) のタブは、名前を打たないと閉じられません。
 - 通知 (Web Push) は、返事が来たときと選択肢が出たときに届きます。`openssl` が要り、鍵は `~/.mdeck/app/vapid.pem` (`MDECK_APP_VAPID_KEY_FILE` で変えられます) に作ります。iPhone・iPad ではホーム画面に追加してから使います。

@@ -10,7 +10,7 @@ const STRINGS = {
     tabs: "Tabs",
     select: "Select a tab to chat with its agent.",
     token: "Access token",
-    tokenHint: "Run mdeck app pair <url> on the Mac and open the link here, or paste the token from ~/.mdeck/app/token.",
+    tokenHint: "Run mdeck app pair on the Mac and open the link it prints on this device.",
     connect: "Connect",
     back: "Back to tabs",
     message: "Message",
@@ -76,7 +76,7 @@ const STRINGS = {
     tabs: "タブ",
     select: "話す相手のタブを選んでください。",
     token: "アクセストークン",
-    tokenHint: "Mac で mdeck app pair <URL> を実行してリンクをここで開くか、~/.mdeck/app/token のトークンを貼り付けてください。",
+    tokenHint: "Mac で mdeck app pair を実行し、出たリンクをこの端末で開いてください。",
     connect: "つなぐ",
     back: "タブの一覧へ戻る",
     message: "メッセージ",
@@ -157,7 +157,7 @@ let sending = false;
 
 class AuthError extends Error {}
 
-// mdeck app --base /deck で tailscale serve の下に出すと、/deck (末尾の / 無し) でも同じ画面が来る。
+// mdeck app --base /mdeck で tailscale serve の下に出すと、/mdeck (末尾の / 無し) でも同じ画面が来る。
 // API・Service Worker などの場所は、ページの URL でなくこのファイルの場所から解く
 const BASE = new URL(".", document.currentScript.src);
 
@@ -1097,7 +1097,7 @@ function applyStrings() {
 }
 
 (function boot() {
-  // /deck で開かれたら /deck/ へ。Service Worker の範囲 (/deck/) に入れ、通知を使えるようにする
+  // /mdeck で開かれたら /mdeck/ へ。Service Worker の範囲 (/mdeck/) に入れ、通知を使えるようにする
   if (location.pathname !== BASE.pathname && `${location.pathname}/` === BASE.pathname) {
     location.replace(BASE.pathname + location.search + location.hash);
     return;

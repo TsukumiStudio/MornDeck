@@ -21,6 +21,8 @@ mod push;
 mod transcript;
 
 const DEFAULT_PORT: u16 = 8765;
+/// 画面を出すパス。tailscale serve の --set-path と同じにする
+const DEFAULT_BASE: &str = "/mdeck";
 /// 同時に扱う接続の数。イベントの流れ (1 画面に 1 本) を含む
 const MAX_CONNS: usize = 64;
 const MAX_HEAD: usize = 16 << 10;
@@ -41,15 +43,18 @@ const ICON_SVG: &str = include_str!("../app/web/icon.svg");
 
 pub const HELP: &str = "\
 usage: mdeck app [--port N] [--bind ADDR] [--token-file PATH] [--base /PATH]
-       mdeck app pair <url>
+       mdeck app pair [--token-file PATH] [url]
 
-  (none)   serve the chat app on http://127.0.0.1:8765 (Ctrl+C stops it; the mdeck server keeps running)
+  (none)   serve the chat app on http://127.0.0.1:8765/mdeck/ (Ctrl+C stops it; the mdeck server keeps running)
            --bind takes a loopback or Tailscale address only (100.64.0.0/10, fd7a:115c:a1e0::/48).
-           For phones and other computers, put it behind `tailscale serve --bg 8765` (HTTPS, tailnet only)
-           --base serves it under a path, for `tailscale serve --bg --set-path /deck 8765` (which strips the path)
-  pair     print <url> with the token after # to open once on a device (the part after # is not sent to the server)
+           For phones and other computers, put it behind tailscale serve (HTTPS, tailnet only):
+             tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765
+           --base changes the path (the same as --set-path; / for none)
+  pair     print a link and a QR code to open once on a device. Without a url, uses the address of tailscale serve.
+           The link carries the token after # (that part is not sent to the server). Do not share it
 
 The token is read from --token-file, $MDECK_APP_TOKEN_FILE or ~/.mdeck/app/token (created if missing).
+pair uses the token of the mdeck app that is running.
 ";
 
 struct Opts {
@@ -64,13 +69,7 @@ pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
         return Ok(());
     }
     if args.first().map(String::as_str) == Some("pair") {
-        let Some(url) = args.get(1) else {
-            eprint!("{HELP}");
-            std::process::exit(2);
-        };
-        let token = load_or_create_token(&token_file(sock, None))?;
-        println!("{}", pair_link(url, &token));
-        return Ok(());
+        return pair(sock, &args[1..]);
     }
     let opts = parse_opts(sock, args).map_err(std::io::Error::other)?;
     serve(sock, &opts)
@@ -80,7 +79,7 @@ fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
     let mut port = DEFAULT_PORT;
     let mut bind: IpAddr = [127, 0, 0, 1].into();
     let mut file = None;
-    let mut base = String::new();
+    let mut base = DEFAULT_BASE.to_string();
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || {
@@ -99,7 +98,7 @@ fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
     if !allowed_bind(bind) {
         return Err(format!(
             "refusing to listen on {bind}: only loopback or a Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48). \
-             Use `tailscale serve --bg {port}` to reach it from other devices"
+             Use `tailscale serve --bg --set-path {DEFAULT_BASE} http://127.0.0.1:{port}` to reach it from other devices"
         ));
     }
     Ok(Opts {
@@ -109,7 +108,7 @@ fn parse_opts(sock: &str, args: &[String]) -> Result<Opts, String> {
     })
 }
 
-/// `--base /deck` を `/deck` に (`/` だけなら空)。パスの区切りごとに英数字と `-_.~` だけ
+/// `--base /mdeck` を `/mdeck` に (`/` だけなら空)。パスの区切りごとに英数字と `-_.~` だけ
 fn parse_base(raw: &str) -> Result<String, String> {
     let b = raw.trim_end_matches('/');
     let ok = b.is_empty()
@@ -126,11 +125,11 @@ fn parse_base(raw: &str) -> Result<String, String> {
     if ok {
         Ok(b.to_string())
     } else {
-        Err(format!("--base takes a path such as /deck, not {raw}"))
+        Err(format!("--base takes a path such as /mdeck, not {raw}"))
     }
 }
 
-/// 端末で一度開くリンク。画面は相対の場所を `/` で終わる URL から解くので、`/deck` は `/deck/` にする
+/// 端末で一度開くリンク。画面は相対の場所を `/` で終わる URL から解くので、`/mdeck` は `/mdeck/` にする
 fn pair_link(url: &str, token: &str) -> String {
     let url = url.trim_end_matches('#');
     let host_end = url.find("://").map_or(0, |i| i + 3);
@@ -143,6 +142,214 @@ fn pair_link(url: &str, token: &str) -> String {
         "/"
     };
     format!("{url}{sep}#token={token}")
+}
+
+/// 動いている mdeck app の居場所。pair がトークンの置き場所とパスを同じにするために、起動のたびに書く (トークンは書かない)
+#[derive(Debug, PartialEq, Clone)]
+struct Running {
+    addr: SocketAddr,
+    base: String,
+    token_file: PathBuf,
+}
+
+impl Running {
+    fn path(sock: &str) -> PathBuf {
+        app_dir(sock).join("running.json")
+    }
+    fn save(&self, sock: &str) -> std::io::Result<()> {
+        let file = std::path::absolute(&self.token_file)?;
+        std::fs::create_dir_all(app_dir(sock))?;
+        sys::private_dir(&app_dir(sock));
+        std::fs::write(
+            Self::path(sock),
+            json!({"addr": self.addr.to_string(), "base": self.base, "token_file": file.to_string_lossy()}).to_string(),
+        )
+    }
+    fn load(sock: &str) -> Option<Self> {
+        let v: Value = serde_json::from_slice(&std::fs::read(Self::path(sock)).ok()?).ok()?;
+        Some(Running {
+            addr: v["addr"].as_str()?.parse().ok()?,
+            base: v["base"].as_str()?.to_string(),
+            token_file: v["token_file"].as_str()?.into(),
+        })
+    }
+}
+
+/// mdeck app に token で話しかけた結果
+#[derive(Debug, PartialEq)]
+enum Probe {
+    Down,
+    Rejected,
+    Accepted,
+}
+
+fn probe(addr: SocketAddr, base: &str, token: &str) -> Probe {
+    let ask = || -> std::io::Result<String> {
+        let mut c = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+        c.set_read_timeout(Some(Duration::from_secs(10)))?;
+        write!(
+            c,
+            "GET {base}/api/tabs HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        )?;
+        let mut line = String::new();
+        BufReader::new(c).read_line(&mut line)?;
+        Ok(line)
+    };
+    match ask() {
+        Ok(l) if l.split(' ').nth(1) == Some("401") => Probe::Rejected,
+        Ok(l) if l.starts_with("HTTP/") => Probe::Accepted,
+        _ => Probe::Down,
+    }
+}
+
+/// 端末で一度開くリンクと QR を出す
+fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
+    let (mut url, mut given) = (None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--token-file" => given = it.next().map(PathBuf::from),
+            u if u.starts_with("https://") || u.starts_with("http://") => url = Some(u.to_string()),
+            _ => {
+                eprint!("{HELP}");
+                std::process::exit(2);
+            }
+        }
+    }
+    let (run, file) = pair_source(Running::load(sock), given, &token_file(sock, None));
+    let token = load_or_create_token(&file)?;
+    let start = "start it with `mdeck app`";
+    match probe(run.addr, &run.base, &token) {
+        Probe::Accepted => {}
+        Probe::Down => eprintln!(
+            "mdeck app is not running on {}; {start} before opening the link",
+            run.addr
+        ),
+        Probe::Rejected => {
+            return Err(std::io::Error::other(format!(
+                "the mdeck app running on {} uses another token than {}. Stop it and {start} again",
+                run.addr,
+                file.display()
+            )));
+        }
+    }
+    let url = match url {
+        Some(u) => u,
+        None => {
+            let status = tailscale_serve_status()?;
+            serve_url(&status, run.addr.port(), &run.base).ok_or_else(|| {
+                std::io::Error::other(format!(
+                    "tailscale serve does not forward {path} to mdeck app. Run this once, then try again:\n  tailscale serve --bg --set-path {path} http://127.0.0.1:{port}",
+                    path = if run.base.is_empty() { "/" } else { &run.base },
+                    port = run.addr.port()
+                ))
+            })?
+        }
+    };
+    let link = pair_link(&url, &token);
+    use std::io::IsTerminal;
+    if std::io::stdout().is_terminal()
+        && let Some(qr) = qr_text(&link)
+    {
+        println!("{qr}");
+    }
+    println!("{link}");
+    Ok(())
+}
+
+/// pair が使う mdeck app とトークンのファイル。動かしたときの記録があればそれに合わせる
+fn pair_source(
+    run: Option<Running>,
+    given: Option<PathBuf>,
+    fallback: &Path,
+) -> (Running, PathBuf) {
+    let run = run.unwrap_or_else(|| Running {
+        addr: SocketAddr::from(([127, 0, 0, 1], DEFAULT_PORT)),
+        base: DEFAULT_BASE.into(),
+        token_file: fallback.into(),
+    });
+    let file = given.unwrap_or_else(|| run.token_file.clone());
+    (run, file)
+}
+
+fn tailscale_serve_status() -> std::io::Result<Value> {
+    // App Store 版の Tailscale は PATH にコマンドを置かない
+    for exe in [
+        "tailscale",
+        "/usr/local/bin/tailscale",
+        "/opt/homebrew/bin/tailscale",
+        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    ] {
+        let out = match std::process::Command::new(exe)
+            .args(["serve", "status", "--json"])
+            .output()
+        {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            r => r?,
+        };
+        if !out.status.success() {
+            return Err(std::io::Error::other(format!(
+                "tailscale serve status failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        return Ok(serde_json::from_slice(&out.stdout).unwrap_or(Value::Null));
+    }
+    Err(std::io::Error::other(
+        "the tailscale command was not found. Install Tailscale, or pass the url: mdeck app pair https://...",
+    ))
+}
+
+/// tailscale serve の設定から、この mdeck app (手元の port、パスは base) に届く URL を探す
+fn serve_url(status: &Value, port: u16, base: &str) -> Option<String> {
+    status["Web"].as_object()?.iter().find_map(|(host, web)| {
+        web["Handlers"].as_object()?.iter().find(|(path, h)| {
+            let to = h["Proxy"].as_str().unwrap_or("");
+            let to = to.split_once("://").map_or(to, |(_, r)| r);
+            let to = to.split('/').next().unwrap_or("");
+            path.trim_end_matches('/') == base
+                && to
+                    .rsplit_once(':')
+                    .is_some_and(|(_, p)| p == port.to_string())
+        })?;
+        let (name, p) = host.rsplit_once(':')?;
+        let https = status["TCP"][p]["HTTPS"] == true;
+        let (scheme, usual) = if https {
+            ("https", "443")
+        } else {
+            ("http", "80")
+        };
+        let port = if p == usual {
+            String::new()
+        } else {
+            format!(":{p}")
+        };
+        Some(format!("{scheme}://{name}{port}{base}/"))
+    })
+}
+
+/// 端末に出す QR。半分のブロックで 2 行を 1 行に詰め、端末の配色によらず白地に黒で描く
+fn qr_text(link: &str) -> Option<String> {
+    let code = qrcode::QrCode::with_error_correction_level(link, qrcode::EcLevel::L).ok()?;
+    let (w, dots) = (code.width() as i32, code.to_colors());
+    let dark = |x: i32, y: i32| {
+        (0..w).contains(&x)
+            && (0..w).contains(&y)
+            && dots[(y * w + x) as usize] == qrcode::Color::Dark
+    };
+    // まわりの余白は規格どおり 4 マス
+    let rows = (-4..w + 4).step_by(2).map(|y| {
+        let line: String = (-4..w + 4)
+            .map(|x| match (dark(x, y), dark(x, y + 1)) {
+                (true, true) => '█',
+                (true, false) => '▀',
+                (false, true) => '▄',
+                _ => ' ',
+            })
+            .collect();
+        format!("\x1b[38;2;0;0;0;48;2;255;255;255m{line}\x1b[0m")
+    });
+    Some(rows.collect::<Vec<_>>().join("\n"))
 }
 
 /// インターネットへ直接は出さない。ループバックと Tailscale (CGNAT の 100.64.0.0/10 と、Tailscale の IPv6 の範囲) だけ
@@ -566,7 +773,7 @@ fn err(code: &str, message: &str) -> Value {
     json!({"ok": false, "error": {"code": code, "message": message}})
 }
 
-/// 画面の参照の頭。`--base` があれば絶対パス (末尾が `/` の無い /deck で開かれても読めるように)、無ければ相対
+/// 画面の参照の頭。`--base` があれば絶対パス (末尾が `/` の無い /mdeck で開かれても読めるように)、無ければ相対
 fn index_html(base: &str) -> String {
     let prefix = if base.is_empty() {
         String::new()
@@ -590,7 +797,7 @@ fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
 
 pub(crate) struct Ctx {
     pub sock: String,
-    /// `--base` (`/deck` など。無ければ空)
+    /// `--base` (`/mdeck` など。無ければ空)
     pub base: String,
     pub token: String,
     pub chats: Arc<Chats>,
@@ -1047,7 +1254,7 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
         Ok(r) => r,
         Err((status, msg)) => return respond_json(&mut conn, status, &err("invalid", msg)),
     };
-    // tailscale serve は頭を外して渡す。直に /deck/... で来たときも同じに扱う
+    // tailscale serve は頭を外して渡す。直に /mdeck/... で来たときも同じに扱う
     if !ctx.base.is_empty() {
         if req.path == ctx.base {
             req.path = "/".into();
@@ -1096,6 +1303,17 @@ fn serve(sock: &str, opts: &Opts) -> std::io::Result<()> {
     let token = load_or_create_token(&opts.token_file)?;
     let chats = Arc::new(Chats::new(app_dir(sock).join("chats")));
     let listener = TcpListener::bind(opts.addr)?;
+    let run = Running {
+        addr: listener.local_addr()?,
+        base: opts.base.clone(),
+        token_file: opts.token_file.clone(),
+    };
+    if let Err(e) = run.save(sock) {
+        eprintln!(
+            "mdeck app: could not write {}: {e}",
+            Running::path(sock).display()
+        );
+    }
     let vapid = std::env::var_os("MDECK_APP_VAPID_KEY_FILE")
         .map(PathBuf::from)
         .unwrap_or_else(|| app_dir(sock).join("vapid.pem"));
@@ -1760,40 +1978,40 @@ mod tests {
         assert!(get("/secret.txt", None).starts_with("HTTP/1.1 404"));
     }
 
-    /// tailscale serve --set-path /deck は頭を外して渡す。/deck (末尾の / 無し) も / として来る
+    /// tailscale serve --set-path /mdeck は頭を外して渡す。/mdeck (末尾の / 無し) も / として来る
     #[test]
     fn serves_under_a_base_path() {
         let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        assert_eq!(parse_base("/deck/").unwrap(), "/deck");
+        assert_eq!(parse_base("/mdeck/").unwrap(), "/mdeck");
         assert_eq!(parse_base("/").unwrap(), "");
         assert_eq!(parse_base("/a/b-c").unwrap(), "/a/b-c");
         for ng in ["deck", "/../x", "/a//b", "/a b", "/a?b"] {
             assert!(parse_base(ng).is_err(), "{ng}");
         }
-        let args = ["--base", "/deck"].map(String::from);
-        assert_eq!(parse_opts("/tmp/s.sock", &args).unwrap().base, "/deck");
+        let args = ["--base", "/mdeck"].map(String::from);
+        assert_eq!(parse_opts("/tmp/s.sock", &args).unwrap().base, "/mdeck");
         assert_eq!(
             pair_link("https://h.ts.net", "ab"),
             "https://h.ts.net/#token=ab"
         );
         assert_eq!(
-            pair_link("https://h.ts.net/deck", "ab"),
-            "https://h.ts.net/deck/#token=ab"
+            pair_link("https://h.ts.net/mdeck", "ab"),
+            "https://h.ts.net/mdeck/#token=ab"
         );
         assert_eq!(
-            pair_link("https://h.ts.net/deck/#", "ab"),
-            "https://h.ts.net/deck/#token=ab"
+            pair_link("https://h.ts.net/mdeck/#", "ab"),
+            "https://h.ts.net/mdeck/#token=ab"
         );
         assert_eq!(
             pair_link("http://127.0.0.1:8765/index.html", "ab"),
             "http://127.0.0.1:8765/index.html#token=ab"
         );
 
-        // 画面の参照は /deck/ からの絶対パス。相対のままの参照や、置き換え忘れが無い
-        let page = index_html("/deck");
+        // 画面の参照は /mdeck/ からの絶対パス。相対のままの参照や、置き換え忘れが無い
+        let page = index_html("/mdeck");
         assert!(!page.contains("{{BASE}}"));
         for asset in ["app.js", "app.css", "icon.svg", "manifest.webmanifest"] {
-            assert!(page.contains(&format!("\"/deck/{asset}\"")), "{asset}");
+            assert!(page.contains(&format!("\"/mdeck/{asset}\"")), "{asset}");
             assert!(!page.contains(&format!("\"{asset}\"")), "{asset}");
         }
         assert!(index_html("").contains("src=\"app.js\""));
@@ -1802,7 +2020,7 @@ mod tests {
         let (sock, _) = fake_server(&d, |_| json!({"ok": true, "tabs": []}));
         let ctx = Arc::new(Ctx {
             sock,
-            base: "/deck".into(),
+            base: "/mdeck".into(),
             token: "a".repeat(64),
             chats: Arc::new(Chats::new(d.join("chats"))),
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
@@ -1825,24 +2043,132 @@ mod tests {
             out
         };
         // tailscale から (頭が外れて) 来たときと、直に来たときの両方
-        for p in ["/", "/deck", "/deck/", "/deck/index.html"] {
+        for p in ["/", "/mdeck", "/mdeck/", "/mdeck/index.html"] {
             let r = get(p);
             assert!(
-                r.starts_with("HTTP/1.1 200") && r.contains("src=\"/deck/app.js\""),
+                r.starts_with("HTTP/1.1 200") && r.contains("src=\"/mdeck/app.js\""),
                 "{p}"
             );
         }
         for p in [
             "/sw.js",
-            "/deck/sw.js",
+            "/mdeck/sw.js",
             "/manifest.webmanifest",
-            "/deck/manifest.webmanifest",
+            "/mdeck/manifest.webmanifest",
         ] {
             assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
         }
-        for p in ["/api/tabs", "/deck/api/tabs", "/deck/api/push"] {
+        for p in ["/api/tabs", "/mdeck/api/tabs", "/mdeck/api/push"] {
             assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
         }
-        assert!(get("/decks/api/tabs").starts_with("HTTP/1.1 404"));
+        assert!(get("/mdeckx/api/tabs").starts_with("HTTP/1.1 404"));
+    }
+
+    /// pair は、動いている mdeck app が使っているトークンとパスを使う (別の既定のファイルを新しく作らない)
+    #[test]
+    fn pair_follows_the_running_app() {
+        let d = tmp("pair");
+        let sock = d.join("mdeck.sock").to_string_lossy().into_owned();
+        let default = d.join("app/token");
+        assert_eq!(Running::load(&sock), None);
+        let (run, file) = pair_source(None, None, &default);
+        assert_eq!(
+            (run.base.as_str(), file.as_path()),
+            ("/mdeck", default.as_path())
+        );
+        let saved = Running {
+            addr: "127.0.0.1:18765".parse().unwrap(),
+            base: "/x".into(),
+            token_file: d.join("elsewhere/secret"),
+        };
+        saved.save(&sock).unwrap();
+        assert_eq!(Running::load(&sock).as_ref(), Some(&saved));
+        let (run, file) = pair_source(Running::load(&sock), None, &default);
+        assert_eq!((run, file), (saved.clone(), saved.token_file.clone()));
+        let (_, file) = pair_source(Some(saved), Some("/given".into()), &default);
+        assert_eq!(file, Path::new("/given"));
+    }
+
+    /// 動いていない・トークンが違う・合っている、を見分ける
+    #[test]
+    fn probe_tells_a_wrong_token_from_a_stopped_app() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut rd = BufReader::new(c.try_clone().unwrap());
+                let r = read_request(&mut rd);
+                let ok = r.is_ok_and(|r| {
+                    r.path == "/mdeck/api/tabs"
+                        && r.headers
+                            .get("authorization")
+                            .is_some_and(|a| a == "Bearer good")
+                });
+                let code = if ok { "200 OK" } else { "401 Unauthorized" };
+                let _ = write!(c, "HTTP/1.1 {code}\r\nContent-Length: 0\r\n\r\n");
+            }
+        });
+        assert_eq!(probe(addr, "/mdeck", "good"), Probe::Accepted);
+        assert_eq!(probe(addr, "/mdeck", "bad"), Probe::Rejected);
+        let closed = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        assert_eq!(probe(closed, "/mdeck", "good"), Probe::Down);
+    }
+
+    #[test]
+    fn finds_the_tailscale_serve_address() {
+        let st = json!({
+            "TCP": {"443": {"HTTPS": true}, "8443": {"HTTPS": true}},
+            "Web": {
+                "m.t.ts.net:443": {"Handlers": {
+                    "/": {"Proxy": "http://127.0.0.1:3000"},
+                    "/files": {"Path": "/srv"},
+                    "/old": {"Proxy": "http://127.0.0.1:8765"},
+                    "/mdeck": {"Proxy": "http://127.0.0.1:8765"}}},
+                "m.t.ts.net:8443": {"Handlers": {"/": {"Proxy": "http://localhost:9000/"}}}}
+        });
+        let url = |port, base| serve_url(&st, port, base);
+        assert_eq!(
+            url(8765, "/mdeck").as_deref(),
+            Some("https://m.t.ts.net/mdeck/")
+        );
+        assert_eq!(url(9000, "").as_deref(), Some("https://m.t.ts.net:8443/"));
+        assert_eq!(url(3000, "/mdeck"), None, "別のサービス");
+        assert_eq!(url(8765, "/other"), None);
+        assert_eq!(serve_url(&json!({}), 8765, "/mdeck"), None);
+    }
+
+    /// QR は白地に黒で、四隅のうち 3 つの目印と 4 マスの余白がある
+    #[test]
+    fn qr_is_square_with_a_quiet_zone() {
+        let t = qr_text(&format!(
+            "https://m.t.ts.net/mdeck/#token={}",
+            "a".repeat(64)
+        ))
+        .unwrap();
+        let rows: Vec<String> = t
+            .lines()
+            .map(|l| {
+                l.split('m')
+                    .nth(1)
+                    .unwrap()
+                    .trim_end_matches("\x1b[0")
+                    .to_string()
+            })
+            .collect();
+        let w = rows[0].chars().count();
+        assert!(
+            w <= 80 && rows.len() == w.div_ceil(2),
+            "{w} x {}",
+            rows.len()
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r.chars().count() == w && r.starts_with("    "))
+        );
+        assert!(rows[0].trim().is_empty() && rows[1].trim().is_empty());
+        assert!(rows[2].starts_with("    █▀▀▀▀▀█") && rows[2].ends_with("█▀▀▀▀▀█    "));
     }
 }

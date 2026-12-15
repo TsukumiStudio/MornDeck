@@ -280,24 +280,18 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 
 ## Chat app (preview)
 
-`mdeck app` (MornDeckApp) serves a page that shows each tab as a chat, for browsers on a Mac, Windows or a phone: tabs on the left, the conversation in bubbles on the right, options as buttons. It is a preview and is not in a release yet. The design is in [app-design.ja.md](app-design.ja.md) (Japanese).
+`mdeck app` (MornDeckApp) serves a page that shows each tab as a chat, for browsers on a Mac, Windows or a phone: tabs on the left, the conversation in bubbles on the right, options as buttons. It is a preview. The design is in [app-design.ja.md](app-design.ja.md) (Japanese).
 
 ```bash
-mdeck app                      # serve on http://127.0.0.1:8765 (Ctrl+C stops it; the server and tabs keep running)
-tailscale serve --bg 8765      # HTTPS for phones and other computers, inside your tailnet only
-mdeck app pair https://<machine>.<tailnet>.ts.net/   # print a link to open once on a device
+mdeck app                      # serve on http://127.0.0.1:8765/mdeck/ (Ctrl+C stops it; the server and tabs keep running)
+tailscale serve --bg --set-path /mdeck http://127.0.0.1:8765   # once: HTTPS for phones and other computers, inside your tailnet only
+mdeck app pair                 # print a QR code and a link to open once on a device
 ```
 
-To put it under a path next to other services, tell `mdeck app` the same path with `--base`; tailscale serve strips the path before passing the request on.
-
-```bash
-mdeck app --base /deck
-tailscale serve --bg --set-path /deck http://127.0.0.1:8765
-mdeck app pair https://<machine>.<tailnet>.ts.net/deck
-```
+`pair` finds the address from `tailscale serve` and uses the token of the `mdeck app` that is running. If there is no such address, or the token does not match, it says what to run. To use another address, pass it: `mdeck app pair https://…`. To serve under another path, give the same one to both: `mdeck app --base /path` and `tailscale serve --set-path /path` (`--base /` for none).
 
 - It listens only on loopback or a Tailscale address (`--bind` refuses `0.0.0.0` and LAN addresses).
-- The API needs a token, read from `--token-file`, `MDECK_APP_TOKEN_FILE` or `~/.mdeck/app/token` (created if missing). The `pair` link carries it after `#`. Do not share it.
+- The API needs a token, read from `--token-file`, `MDECK_APP_TOKEN_FILE` or `~/.mdeck/app/token` (created if missing). `~/.mdeck/app/running.json` records which file the running app uses, not the token itself, so `pair` reads the same one. The `pair` link carries the token after `#`. Do not share it.
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
 - "+" opens a new tab (AutoYes is on by default). A tab with another `owner` closes only after you type its name.
 - Notifications (Web Push) arrive when an agent replies or shows options. They need `openssl`; the key is created at `~/.mdeck/app/vapid.pem` (`MDECK_APP_VAPID_KEY_FILE` changes it). On an iPhone or iPad, add the page to the Home Screen first.
