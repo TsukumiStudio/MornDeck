@@ -2,6 +2,21 @@
 
 WSL を使わずに Windows で直接動く `mdeck.exe` を、配る前に実機で確かめる手順です。
 
+## 今の進み具合 (2026-12-15、0.5.42)
+
+- 0.5.24 から、配る Windows の zip はネイティブ版 (x64・arm64、署名済み)。WSL 版 (`win/`) は消した。
+- 動くように作ってあるもの: PowerShell のタブ (ConPTY)、`cd` の追跡 (OSC 7)、claude・codex・copilot のフック、トースト通知、使用量、`restart` での会話の再開、Install update での自動更新、ssh から起動したサーバーの継続。
+- CI (windows-latest と windows-11-arm) は clippy とテスト、リリース時は zip の exe でのタブの起動と `cd` の追跡を確かめる。通しテスト (`ci/e2e.sh`) は Windows では動かしていない。
+- Windows に無いもの: 補完のプレビュー (zsh だけ)、完了音、ファイルのパスのリンク (macOS だけ)、`mdeck recover install` (macOS の LaunchAgent)。
+- 入力の記録は、Windows では入力が表示されない状態 (パスワードの入力など) を見分けられない (`no_echo` が常に偽)。伏せるのは秘密らしい形の値だけ。
+- 下の「確かめること」を全部通した記録は、このリポジトリには無い。
+
+## matsuDesk で試す (メンテナー用)
+
+- Windows の実機 matsuDesk には `ssh matsuDesk` で入れる。
+- Rust は入っていない。下の「入手」のとおり、CI でビルドした exe を置いて試す。
+- 既存のファイルや設定は消さない。再起動もしない。
+
 ## 用意
 
 - Windows 10 1803 以降か Windows 11 (x64 か ARM)
@@ -99,3 +114,13 @@ Get-Content $env:USERPROFILE\.mdeck\events.log -Tail 50
 
 - Copilot を npm で入れたもの (中身が node.exe) は、フックが届くまで Copilot のタブだと分かりません
 - Copilot の使用量のトークンは、資格情報マネージャーの `copilot-cli` で始まる名前のものを読みます。名前の付け方は推測なので、8 で Copilot に数字が出なければ教えてください
+
+## winget (メンテナー用)
+
+- 初回の登録は [microsoft/winget-pkgs#483023](https://github.com/microsoft/winget-pkgs/pull/483023) (2026-11-18 提出、WSL 版の 0.5.8)。2026-12-15 の時点で未マージ。自動検証は通り (`Validation-Completed`)、11-21 からモデレーターの承認待ち。
+- 新規パッケージの PR は、提出からマージまでの中央値が約 38.7 日。
+- 審査中は、この PR とマニフェストを触らない。ネイティブ版に書き換えず、マージ後に更新として出す。
+- マージ後の手順:
+  1. リポジトリの secret に `WINGET_TOKEN` を設定する (今は未設定)。
+  2. 次のリリースから、`release.yml` の「Submit the winget update」が `wingetcreate` で更新の PR を出す。ネイティブ版はここで初めて winget に入る。
+  3. README と説明書の「審査中」を直す。
