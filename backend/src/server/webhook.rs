@@ -187,12 +187,14 @@ pub(super) fn post_webhook(sock: &str, hook: &Value, body: &Value) -> Value {
         }
         Err(e) => (0, Some(format!("curl: {e}"))),
     };
+    // server_started はタブを持たず、owner は通知の直下にある。
+    let owner = body["tab"].get("owner").unwrap_or(&body["owner"]);
     append_log(
         &std::path::Path::new(sock).with_file_name("webhook.log"),
         &format!(
             "tab={} owner={} event={} state={} seq={} url={shown} http={http} err={}",
             body["tab"]["id"],
-            body["tab"]["owner"],
+            owner,
             body["event"],
             body["state"],
             body["seq"],
@@ -203,7 +205,7 @@ pub(super) fn post_webhook(sock: &str, hook: &Value, body: &Value) -> Value {
     log_event(
         sock,
         "webhook",
-        &json!({"tab": body["tab"]["id"], "owner": body["tab"]["owner"], "event": body["event"], "state": body["state"], "result": r}),
+        &json!({"tab": body["tab"]["id"], "owner": owner, "event_id": body["event_id"], "seq": body["seq"], "event": body["event"], "state": body["state"], "result": r}),
     );
     r
 }

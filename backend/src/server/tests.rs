@@ -3321,6 +3321,18 @@ fn server_start_is_announced_with_reason_and_each_owners_tabs() {
     assert_eq!(all["tabs"].as_array().unwrap().len(), 2);
     assert_eq!(bot["tabs"].as_array().unwrap().len(), 1);
     assert_eq!(bot["tabs"][0]["owner"], "bot");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let hook = json!({"url": format!("http://{}/", listener.local_addr().unwrap())});
+    drop(listener);
+    super::post_webhook(&sock, &hook, bot);
+    let log = std::fs::read_to_string(dir.join("webhook.log")).unwrap();
+    assert!(log.contains(r#"owner="bot" event="server_started""#));
+    let events = std::fs::read_to_string(dir.join("events.log")).unwrap();
+    assert!(
+        events
+            .lines()
+            .any(|l| l.contains("server_started") && l.contains(r#""owner":"bot""#))
+    );
     for t in super::lock(&s).tabs.iter() {
         let _ = std::process::Command::new("kill")
             .arg(t.child.process_id().unwrap().to_string())
