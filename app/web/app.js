@@ -555,6 +555,7 @@ function askCard() {
       const v = await api("api/answer", { tab: current, text, question: title, decline: !ask });
       if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
       await loadChat(true);
+      settleLater();
     } catch (err) {
       onError(err);
     }
@@ -563,12 +564,19 @@ function askCard() {
   return card;
 }
 
+// No を選んだときなどは画面が変わってもフックが来ず、知らせが届かない。少し後に読み直す
+function settleLater() {
+  const id = current;
+  for (const ms of [1500, 4000]) setTimeout(() => current === id && loadChat().catch(onError), ms);
+}
+
 async function choose(o, question, list) {
   for (const b of list.querySelectorAll("button")) b.disabled = true;
   try {
     const v = await api("api/choose", { tab: current, n: o.n, label: o.label, question });
     if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
     await loadChat(true);
+    settleLater();
   } catch (e) {
     onError(e);
   }
