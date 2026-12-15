@@ -480,7 +480,15 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 t.writer
                     .write_all(b"\r")
                     .map_err(|e| format!("failed: {e}"))?;
-                if t.agent.is_some() {
+                if t.agent.as_deref() == Some("codex") && text.trim() == "/clear" {
+                    // /clear は Stop が来ない。新しい入力欄が落ち着くまで起動時と同じように待つ。
+                    t.session = None;
+                    t.answer = None;
+                    t.codex_prompt = None;
+                    t.starting = true;
+                    set_state(s, &mut st, id, None);
+                    mark(s, &mut st);
+                } else if t.agent.is_some() {
                     set_state(s, &mut st, id, Some("working"));
                 }
             }

@@ -2073,6 +2073,8 @@ fn codex_hooks_find_their_tab_by_session_and_cwd() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-codex-{}", std::process::id()));
+    super::lock(&s).cols = 100;
+    super::lock(&s).rows = 30;
     let (da, db) = (dir.join("a"), dir.join("b"));
     std::fs::create_dir_all(&da).unwrap();
     std::fs::create_dir_all(&db).unwrap();
@@ -2170,6 +2172,24 @@ fn codex_hooks_find_their_tab_by_session_and_cwd() {
             && v["received"]["codex"]["ignored"].as_u64() > Some(0),
         "{v}"
     );
+    // /clear 自体に Stop は来ない。入力欄が落ち着いたら次の会話を受け付ける。
+    codex_runs(&[a, b]);
+    let r = api(json!({"cmd":"send", "tab": b, "text":"/clear", "wait":false}));
+    assert_eq!(r["tab"]["state"], "starting");
+    {
+        let mut st = super::lock(&s);
+        let t = st.tab(b).unwrap();
+        assert!(t.session.is_none() && t.answer.is_none());
+        t.parser
+            .advance(&mut t.term, "\x1b[2J\x1b[H› Ask".as_bytes());
+        super::settle_codex(&s, &mut st, b);
+        st.tab(b).unwrap().codex_prompt.as_mut().unwrap().0 -= std::time::Duration::from_secs(2);
+        super::settle_codex(&s, &mut st, b);
+    }
+    assert_eq!(api(json!({"cmd":"get_answer","tab":b}))["state"], "idle");
+    hook("", "UserPromptSubmit", "s-b3", &db);
+    hook("", "Stop", "s-b3", &db);
+    assert_eq!((now(b).1, now(b).2), (Some("done"), Some("s-b3".into())));
     for id in [a, b, shell, c, d] {
         let _ = api(json!({"cmd": "close_tab", "tab": id}));
     }
