@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.41
+
+### Changed
+
+- The usage gauge fills in eighths of a character, so a 1% change shows. Before, it moved one character at a time (about 4.5% at the default sidebar width).
+
 ## 0.5.40
 
 ### Changed
