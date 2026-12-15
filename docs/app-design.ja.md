@@ -11,7 +11,7 @@ mdeck のタブを 1 人ずつのチャットの相手として、Mac・Windows�
                  tailnet の中だけ                         別プロセス。API を中継し、会話を記録する
 ```
 
-- `mdeck app` は mdeck の同じバイナリのサブコマンド (`src/app.rs`)。画面 (`app/web/`) は `include_str!` で埋め込み、ビルドの道具 (Node など) は要らない。
+- `mdeck app` は mdeck の同じバイナリのサブコマンド (`backend/src/app.rs`)。画面 (`backend/ios-web/`) は `include_str!` で埋め込み、ビルドの道具 (Node など) は要らない。
 - サーバーとは別のプロセスにした。既存のソケット API (`list_tabs`・`send`・`choose`・`get_answer`・`list_inputs`・`press_keys`・`subscribe`) だけを使うので、動いているサーバー (0.5.37) を起動し直さずに足せる。
 - 依存は増やしていない。HTTP は std の `TcpListener` で、1 接続 1 スレッド、同時に 64 本まで。
 
@@ -68,25 +68,9 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 - アプリの記録は `~/.mdeck/app/chats/<タブの id>.jsonl` (本人だけが読める)。1 ファイル 2 MB を超えたら古い半分を捨てる。閉じたタブのファイルは、最後に書いてから 7 日で消す。
 - 返事は `seq` ごとに 1 回だけ残す。アプリから送ったものは入力の記録にも残るので、5 秒以内の同じ種類のものは片方だけ出す。
 
-## API (`mdeck app`)
+## API
 
-| メソッドとパス | 中身 |
-| --- | --- |
-| `GET /api/tabs` | `list_tabs` に、各タブの最後の発言 `last` を足したもの |
-| `GET /api/chat?tab=<id>` | 今の状態・質問・選択肢と `messages`。`get_answer` を呼ぶのでタブは既読になる |
-| `POST /api/send` `{tab, text}` | `send` (待たない) |
-| `POST /api/choose` `{tab, n, label?, question?}` | `choose` (待たない)。`label` と `question` は記録に使う |
-| `POST /api/interrupt` `{tab}` | Esc を送る。任意のキーを送る口は開けない |
-| `POST /api/answer` `{tab, text, question?}` | 選択肢に自由記述で答える。`press_keys` で文字、続けて Enter。1 行だけ |
-| `GET /api/folders` | 新しいタブのフォルダの候補 (開いているタブのフォルダを新しい順) と `home` |
-| `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `true` |
-| `POST /api/close` `{tab, confirm?}` | `close_tab`。`owner` が `morndeck-app` でも空でもないタブ (ほかの bot のもの) は、`confirm` にタブの名前か id が無いと 409 |
-| `GET /api/push` | 通知が使えるか (`enabled`)、公開鍵 (`key`)、登録した端末の数 |
-| `POST /api/push/subscribe`・`/unsubscribe` `{endpoint}` | 端末の push の窓口を登録・削除する。https だけ |
-| `GET /api/push/notices?since=<unix 秒>` | Service Worker が通知に出す中身 (タブ・名前・種類・伏せた要約 140 文字)。直近 50 件 |
-| `GET /api/events` | `subscribe` を 1 行 1 JSON で流す。20 秒おきに空行 |
-
-失敗はソケット API と同じ `{"ok": false, "error": {code, message}}`。HTTP の状態は `busy`・`tab_waiting` などが 409、タブが無いと 404、サーバーが止まっていると 503。
+[api/README.md](../api/README.md) にあります。
 
 ## 画面
 
@@ -111,16 +95,16 @@ PWA にしたので、スマホでは「ホーム画面に追加」で全画面�
 - iPhone・iPad は、ホーム画面に追加した PWA だけが通知を受け取れる (iOS 16.4 以降)。Safari のタブのままではボタンが出ない。
 - 通知を押すと、そのタブの会話を開く。
 
-## iOS 版 (ios/)
+## iOS 版 (app/ios/)
 
 スマホは TestFlight で配る。中身は Web 版と同じ画面で、アプリは殻だけ持つ。
 
-- SwiftUI と WKWebView。`ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
+- SwiftUI と WKWebView。`app/ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
 - 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/mdeck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
 - 画面の読み込みの前に、つないだ先の場所でだけ `localStorage` にトークンを入れる (WKUserScript)。画面がログインの欄を出す (トークンが合わない) と `webkit.messageHandlers.morndeck` で知らせ、アプリはつなぎ直しの画面に戻る。
 - /mdeck の外へのリンクは Safari で開く。つながらないときは理由 (Mac の名前が見つからない、届いたが `mdeck app` が止まっている (tailscale serve の 502)、など) を出し、もう一度・つなぎ直しを選べる。
 - 通知 (Web Push) は WKWebView では使えない (ベルのボタンは出ない)。iOS 版で通知を出すには APNs が要る: Apple Developer で APNs の鍵 (.p8) を作り、`mdeck app` が端末のトークンを受けて APNs へ送る口を足す。鍵の作成はブラウザでのログインが要るので、まだしていない。
-- TestFlight へは MornTestFlight の `upload.sh ios/MornDeckApp.xcodeproj MornDeckApp` で送る (Jenkins が未署名で Archive し、App Store Connect の API キーでクラウド署名する)。その前に App Store Connect でアプリを作る必要がある (API では作れない)。
+- TestFlight へは MornTestFlight の `upload.sh app/ios/MornDeckApp.xcodeproj MornDeckApp` で送る (Jenkins が未署名で Archive し、App Store Connect の API キーでクラウド署名する)。その前に App Store Connect でアプリを作る必要がある (API では作れない)。
 - シミュレーター (iOS 26.3) で、本物の `mdeck app` に `/deck` を通してつなぎ、会話・作業中・選択肢のカード・返事が出て、知らせで画面が更新されることを確かめた。シミュレーターでは画面を押せなかった (UI テストのランナーがつながらなかった) ので、つなぐのは Debug ビルドだけの環境変数 `MORNDECK_PAIR_LINK`・`MORNDECK_TAB` で行い、選択肢はソケットから答えた。カードを押す・自由記述・QR を読むは実機で確かめる。
 - iOS の WebKit は `-apple-system` と `ui-monospace` から日本語へ字体を切り替えず、豆腐 (□) になった (Safari でも同じ)。`app.css` で日本語の範囲だけをヒラギノに受け持たせる字体 `Deck JP` を先頭に置いて直した。
 
