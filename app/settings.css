@@ -57,3 +57,18 @@
   width: 100%;
   margin-top: var(--gap);
 }
+.group-toggle {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.group-toggle::before { content: '▾ '; }
+.group-toggle[aria-expanded=false]::before { content: '▸ '; }
+.group-toggle:hover { color: var(--accent); }
+@media (pointer: coarse) { .group-toggle { min-height: 44px; } }

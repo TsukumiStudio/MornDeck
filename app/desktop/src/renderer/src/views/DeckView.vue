@@ -18,6 +18,11 @@ const preferences = navigator.language.startsWith('ja') ? 'MornDeck の設定' :
 function configure(): void {
   openSettings((body) => window.morndeck.call('/api/settings', body))
 }
+const folded = ref(new Set<string>())
+function toggle(key: string): void {
+  if (folded.value.has(key)) folded.value.delete(key)
+  else folded.value.add(key)
+}
 const creating = ref(false)
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -86,8 +91,33 @@ function openFirst(): void {
         <p v-else-if="!tabs.length" class="notice">{{ tr('noTabs') }}</p>
         <p v-else-if="!groups.length" class="notice">{{ tr('noMatch', { q: query.trim() }) }}</p>
         <section v-for="g in groups" :key="g.key">
-          <h2 v-if="g.label" :title="g.key">{{ g.label }}</h2>
-          <TabRow v-for="t in g.tabs" :key="t.id" :tab="t" :current="route.params['id'] === t.id" />
+          <h2 v-if="g.label" :title="g.key">
+            <button
+              class="group-toggle"
+              type="button"
+              :aria-expanded="!folded.has(g.key)"
+              @click="toggle(g.key)"
+            >
+              {{ g.label
+              }}<span v-if="folded.has(g.key)">
+                ({{ g.tabs.length }}){{
+                  g.tabs.some((t) => t.state === 'waiting')
+                    ? ' ?'
+                    : g.tabs.some((t) => t.unread)
+                      ? ' ●'
+                      : ''
+                }}</span
+              >
+            </button>
+          </h2>
+          <TabRow
+            v-for="t in g.tabs.filter(
+              (item) => !g.label || !folded.has(g.key) || route.params.id === item.id,
+            )"
+            :key="t.id"
+            :tab="t"
+            :current="route.params['id'] === t.id"
+          />
         </section>
       </nav>
     </aside>

@@ -80,6 +80,14 @@ test('URL を入れるだけでつながり、次からは覚えている', asyn
   await expect(page.locator('.side h2')).toHaveText(['infra', 'shop'])
 })
 
+test('フォルダを開閉する', async () => {
+  const group = page.locator('.group-toggle').first()
+  await group.click()
+  await expect(page.locator('.tab')).toHaveCount(4)
+  await group.click()
+  await expect(page.locator('.tab')).toHaveCount(6)
+})
+
 test('設定画面からゲージを切り替える', async () => {
   await page.locator('.preferences-button').click()
   await page.locator('.preferences summary').first().click()

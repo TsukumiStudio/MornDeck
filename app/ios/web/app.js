@@ -291,6 +291,7 @@ function sortedTabs() {
   return [{ list: singles }, ...multi];
 }
 
+const folded = new Set();
 function renderTabs() {
   const ul = $("tabs");
   ul.textContent = "";
@@ -298,11 +299,22 @@ function renderTabs() {
     if (g.label) {
       const h = document.createElement("li");
       h.className = "group-head";
-      h.textContent = g.label;
+      const toggle = document.createElement("button");
+      toggle.className = "group-toggle";
+      toggle.type = "button";
+      toggle.setAttribute("aria-expanded", String(!folded.has(g.key)));
+      const mark = g.list.some(t=>t.state==="waiting") ? " ?" : g.list.some(t=>t.unread) ? " ●" : "";
+      toggle.textContent = g.label + (folded.has(g.key) ? " (" + g.list.length + ")" + mark : "");
+      toggle.onclick = () => {
+        if (folded.has(g.key)) folded.delete(g.key);
+        else folded.add(g.key);
+        renderTabs();
+      };
+      h.append(toggle);
       h.title = g.key;
       ul.append(h);
     }
-    for (const t of g.list) renderTab(ul, t);
+    for (const t of g.list) if (!g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
   }
   if (!tabs.length) {
     const li = document.createElement("li");
