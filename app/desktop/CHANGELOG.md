@@ -2,6 +2,12 @@
 
 Mac 用のアプリの版。MornDeck (`mdeck`) の版は [CHANGELOG.md](../../CHANGELOG.md)。
 
+## 0.1.4
+
+- Check for updates 30 seconds after launch and every hour after that.
+- Show progress when you check during a download. If macOS takes time to prepare the update, check for an authorization prompt.
+- Offer to restart only after macOS confirms the update is ready.
+
 ## 0.1.3
 
 - Set question and completion notifications separately on each device in MornDeckApp settings.
