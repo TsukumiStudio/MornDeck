@@ -2,6 +2,12 @@
 
 Mac 用のアプリの版。MornDeck (`mdeck`) の版は [CHANGELOG.md](../../CHANGELOG.md)。
 
+## 0.1.2
+
+- Use the app settings and tab settings directly. The shared terminal has been removed.
+- Answer agent questions in chat and collapse folders in the sidebar.
+- Use MornDeck 0.5.47 or later. Run `mdeck app` to connect.
+
 ## 0.1.1
 
 - Follow shell output and send another message while an agent is working.
