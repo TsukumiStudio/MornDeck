@@ -160,6 +160,12 @@ private struct DeckWebView: UIViewRepresentable {
 
         func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
             parent.onLoad(nil)
+            UNUserNotificationCenter.current().getNotificationSettings { [weak web] settings in
+                let allowed = settings.authorizationStatus != .denied
+                DispatchQueue.main.async {
+                    web?.evaluateJavaScript("window.mornNotifications = \(allowed); window.dispatchEvent(new Event('mornPermission'))")
+                }
+            }
         }
 
         func webView(_ web: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

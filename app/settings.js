@@ -23,6 +23,7 @@ export async function openSettings(call, language, mobile = false) {
         );
       }
     };
+    permission();
     window.addEventListener("mornPermission", permission);
     dialog.addEventListener("close", () =>
       window.removeEventListener("mornPermission", permission),
