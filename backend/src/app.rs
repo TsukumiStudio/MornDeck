@@ -1,8 +1,8 @@
 //! `mdeck app`: 別のアプリ (MornDeckApp) から、タブを 1 人ずつのチャットの相手として使うための HTTP の窓口。
 //!
 //! 動いている mdeck サーバーにソケットでつなぎ、API (list_tabs・send・choose・get_answer・list_inputs・subscribe) を中継する。
-//! サーバーが別のプロセスとして起動し、サーバーと一緒に終わる (gateway.rs)。待ち受けるのはループバックだけで、ほかの端末からは `tailscale serve` を通る。
-//! 通すのは Tailscale の身元が持ち主のものか、今の iPhone 版が使うトークン (`mdeck app` をしたときだけある) を持つもの。
+//! サーバーが別のプロセスとして起動し、サーバーと一緒に終わる (gateway.rs)。Tailscale 用のループバックと、初回接続後の LAN 用 TLS を分ける。
+//! 通すのは Tailscale の身元が持ち主のものか、ペアリング用のトークン を持つもの。
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::sys::{self, UnixStream};
 
 pub(crate) mod gateway;
+mod lan;
 mod transcript;
 
 const DEFAULT_PORT: u16 = 8765;
@@ -39,9 +40,9 @@ const APP_CSS: &str = include_str!("../../app/ios/web/app.css");
 const ICON_SVG: &str = include_str!("../../app/ios/web/icon.svg");
 
 pub const HELP: &str = "\
-usage: mdeck app
+usage: mdeck app [--copy]
 
-  Configure the private Tailscale connection and show the Mac URL.
+  Connect on Wi-Fi or via Tailscale. --copy copies a private Mac pairing link.
   Run in a terminal to display the iPhone QR code. Keep the QR code private.
 ";
 
@@ -51,7 +52,8 @@ pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
         return Ok(());
     }
     match args.first().map(String::as_str) {
-        None => return connect_app(sock),
+        None => return connect_app(sock, false),
+        Some("--copy") => return connect_app(sock, true),
         // サーバーが自分と一緒に起動する (利用者は使わない)
         Some("gateway") => return run_gateway(sock),
         _ => {}
@@ -154,7 +156,7 @@ fn probe(addr: SocketAddr, token: &str) -> Probe {
     }
 }
 
-fn connect_app(sock: &str) -> std::io::Result<()> {
+fn connect_app(sock: &str, copy: bool) -> std::io::Result<()> {
     let (run, file) = pair_source(Running::load(sock), &token_file(sock, None));
     let token = load_or_create_token(&file)?;
     match probe(run.addr, &token) {
@@ -168,26 +170,54 @@ fn connect_app(sock: &str) -> std::io::Result<()> {
             )));
         }
     }
-    let who = gateway::read_who()
-        .filter(|w| w.owner.is_some() && !w.funnel)
-        .ok_or_else(|| {
-            std::io::Error::other("Sign in to Tailscale and disable Funnel before connecting")
-        })?;
-    gateway::ensure_private_route(sock, run.addr.port())?;
-    let url = serve_url(&gateway::serve_status()?, run.addr.port())
-        .filter(|url| {
-            who.host
-                .as_ref()
-                .is_some_and(|host| url.trim_end_matches('/') == format!("https://{host}{BASE}"))
-        })
-        .ok_or_else(|| {
-            std::io::Error::other("Tailscale HTTPS is not ready. Check Tailscale and try again")
-        })?;
+    let local = (run.addr.port() == 8765)
+        .then(|| lan::endpoint(sock))
+        .flatten();
+    let remote = (|| -> std::io::Result<String> {
+        let who = gateway::read_who()
+            .filter(|w| w.owner.is_some() && !w.funnel)
+            .ok_or_else(|| {
+                std::io::Error::other("Sign in to Tailscale and disable Funnel before connecting")
+            })?;
+        gateway::ensure_private_route(sock, run.addr.port())?;
+        let url = serve_url(&gateway::serve_status()?, run.addr.port())
+            .filter(|url| {
+                who.host.as_ref().is_some_and(|host| {
+                    url.trim_end_matches('/') == format!("https://{host}{BASE}")
+                })
+            })
+            .ok_or_else(|| {
+                std::io::Error::other("Tailscale HTTPS is not ready. Check Tailscale and try again")
+            })?;
+        Ok(url)
+    })();
+    let url = match (remote, &local) {
+        (Ok(url), _) => url,
+        (Err(_), Some((addr, _))) => format!("https://{addr}{BASE}/"),
+        (Err(e), None) => return Err(e),
+    };
+    let mut link = pair_link(&url, &token);
+    if let Some((addr, pin)) = local {
+        link.push_str(&format!("&lan={addr}&pin={pin}"));
+        println!("Wi-Fi: mdeck app --copy (private Mac pairing link)");
+    } else if copy {
+        return Err(std::io::Error::other("No private LAN available"));
+    }
+    if copy {
+        let mut child = std::process::Command::new("/usr/bin/pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn()?;
+        child.stdin.take().unwrap().write_all(link.as_bytes())?;
+        if !child.wait()?.success() {
+            return Err(std::io::Error::other("Clipboard unavailable"));
+        }
+        return Ok(());
+    }
     println!("url        {}", url.trim_end_matches('/'));
     use std::io::IsTerminal;
     if std::io::stdout().is_terminal() {
-        let qr = qr_text(&pair_link(&url, &token))
-            .ok_or_else(|| std::io::Error::other("Cannot encode iPhone QR code"))?;
+        let qr =
+            qr_text(&link).ok_or_else(|| std::io::Error::other("Cannot encode iPhone QR code"))?;
         println!("iPhone: scan in MornDeckApp. Do not share this code.\n{qr}");
     }
     Ok(())
@@ -1062,7 +1092,7 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
 
 /// subscribe の流れを 1 行 1 JSON のまま流す (fetch で読む。EventSource はヘッダーにトークンを載せられない)。
 /// 何も起きなくても 20 秒おきに空の行を送り、切れた接続に気付けるようにする
-fn stream_events(sock: &str, w: &mut TcpStream) -> std::io::Result<()> {
+fn stream_events(sock: &str, w: &mut impl Write) -> std::io::Result<()> {
     let Ok(mut c) = UnixStream::connect(sock) else {
         return respond_json(
             w,
@@ -1142,16 +1172,19 @@ fn decline_with(ctx: &Ctx, tab: &str, text: &str, t: f64) -> (u16, Value) {
     relay(r)
 }
 
-fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
+fn handle_conn(ctx: &Ctx, conn: TcpStream) -> std::io::Result<()> {
     conn.set_read_timeout(Some(Duration::from_secs(15)))?;
     conn.set_write_timeout(Some(Duration::from_secs(30)))?;
-    let mut rd = BufReader::new(conn.try_clone()?);
+    handle_stream(ctx, conn, false)
+}
+fn handle_stream(ctx: &Ctx, mut conn: impl Read + Write, lan: bool) -> std::io::Result<()> {
+    let mut rd = BufReader::new(&mut conn);
     let mut req = match read_request(&mut rd) {
         Ok(r) => r,
         Err((status, msg)) => return respond_json(&mut conn, status, &err("invalid", msg)),
     };
     // 秘密のパスは tailscale serve だけが付ける。ここを通ったものだけ、身元のヘッダーを信じる
-    let gate = ctx.gate.as_deref().filter(|g| {
+    let gate = ctx.gate.as_deref().filter(|_| !lan).filter(|g| {
         let (head, rest) = match req.path[1..].split_once('/') {
             Some((h, r)) => (h, format!("/{r}")),
             None => (&req.path[1..], "/".into()),
@@ -1179,7 +1212,7 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
     if !req.path.starts_with("/api/") {
         return respond_json(&mut conn, 404, &err("not_found", "not found"));
     }
-    // トークンを付けてくるのは今の iOS アプリ。ほかは Tailscale の身元で通す
+    // LAN はトークン必須。Tailscale 経由では所有者の身元も使える
     let owner = gate
         .filter(|_| !req.headers.contains_key("authorization"))
         .map(|g| g.check(&req.headers));
@@ -1196,7 +1229,6 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
         );
     }
     if req.path == "/api/events" {
-        conn.set_read_timeout(None)?;
         return stream_events(&ctx.sock, &mut conn);
     }
     let (status, v) = handle_api(ctx, &req);
@@ -1236,6 +1268,9 @@ fn serve(sock: &str, listener: TcpListener, gate: Arc<gateway::Gate>) -> std::io
             crate::hooks::agent_dir("codex"),
         ),
     });
+    if ctx.token.is_some() && run.addr.port() == 8765 {
+        lan::start(ctx.clone());
+    }
     let conns = Arc::new(AtomicUsize::new(0));
     for c in listener.incoming() {
         let Ok(c) = c else { continue };
