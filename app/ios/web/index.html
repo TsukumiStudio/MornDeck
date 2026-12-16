@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="{{BASE}}icon.svg">
 <link rel="stylesheet" href="{{BASE}}app.css">
 <script src="{{BASE}}app.js" defer></script>
-<link rel="stylesheet" href="{{BASE}}console.css">
+
 </head>
 <body>
 <div id="signin" class="signin" hidden>
@@ -23,9 +23,6 @@
     <header class="list-head">
       <h1 data-i18n="tabs">Tabs</h1>
       <span id="conn" class="conn" role="status"></span>
-      <button id="console" class="icon-btn" type="button" data-i18n-label="console">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l7 7-7 7M12 19h8"/></svg>
-      </button>
       <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
@@ -47,6 +44,7 @@
           <p id="chat-sub"></p>
         </div>
         <span id="chat-state" class="state"></span>
+        <button id="edit-tab" class="icon-btn" type="button" data-i18n-label="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h5m4 0h9M3 17h10m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></button>
         <button id="close-tab" class="icon-btn" type="button" data-i18n-label="closeTab">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>
         </button>
@@ -82,6 +80,27 @@
     <div class="actions">
       <button type="button" class="secondary" data-close data-i18n="cancel"></button>
       <button type="submit" class="primary" data-i18n="open"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="edit-dialog" class="sheet">
+  <form id="edit-form">
+    <h2 data-i18n="settings"></h2>
+    <label for="edit-name" data-i18n="nameOptional"></label>
+    <input id="edit-name" maxlength="32" autocapitalize="off" autocomplete="off">
+    <label for="edit-owner">Webhook (owner)</label>
+    <input id="edit-owner" list="owners" maxlength="32" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <datalist id="owners"></datalist>
+    <label class="check"><input id="edit-auto" type="checkbox"><span data-i18n="autoYes"></span></label>
+    <p class="hint" data-i18n="autoYesHint"></p>
+    <div id="edit-foreign" hidden>
+      <label for="edit-confirm" id="edit-label"></label>
+      <input id="edit-confirm" autocomplete="off" autocapitalize="off">
+    </div>
+    <p id="edit-error" class="form-error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="secondary" data-close data-i18n="cancel"></button>
+      <button type="submit" class="primary" data-i18n="save"></button>
     </div>
   </form>
 </dialog>

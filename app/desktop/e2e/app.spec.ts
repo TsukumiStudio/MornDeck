@@ -130,7 +130,7 @@ test('タブを絞り込み、開き、閉じる', async () => {
   await filter.press('Enter')
   await expect(page.locator('.chat-title h1')).toHaveText('payments')
   // ほかの持ち主のタブは名前を打つまで閉じられない
-  await page.locator('.chat-head .icon').click()
+  await page.locator('.chat-head .icon').last().click()
   const close = page.locator('.dialog .danger')
   await expect(close).toBeDisabled()
   await shot('close')
@@ -143,6 +143,17 @@ test('タブを絞り込み、開き、閉じる', async () => {
   await shot('new-tab')
   await page.locator('.dialog .primary').click()
   await expect(page.locator('.chat-title h1')).toHaveText('fresh')
+})
+
+test('画面共有なしでタブ設定を保存する', async () => {
+  await page.locator('.chat-head .icon').first().click()
+  await page.locator('#edit-name').fill('renamed')
+  await page.locator('#edit-owner').fill('work')
+  await page.locator('.dialog input[type=checkbox]').uncheck()
+  await page.locator('.dialog .primary').click()
+  await expect(page.locator('.chat-title h1')).toHaveText('renamed')
+  expect(deck.calls.at(-1)?.body).toMatchObject({ tab: 't9', owner: 'work', auto_yes: false })
+  expect(deck.calls.some((c) => c.path === '/api/console')).toBe(false)
 })
 
 test('切れたら知らせ、つながったら戻る', async () => {

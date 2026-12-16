@@ -692,14 +692,6 @@ fn err(code: &str, message: &str) -> Value {
 fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
     Some(match path {
         "/" | "/index.html" => ("text/html; charset=utf-8", INDEX_HTML),
-        "/console.js" => (
-            "text/javascript; charset=utf-8",
-            include_str!("../../app/terminal/console.js"),
-        ),
-        "/console.css" => (
-            "text/css; charset=utf-8",
-            include_str!("../../app/terminal/console.css"),
-        ),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS),
         "/app.css" => ("text/css; charset=utf-8", APP_CSS),
         "/icon.svg" => ("image/svg+xml", ICON_SVG),
@@ -793,16 +785,6 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             200,
             json!({"ok": true, "name": "MornDeck", "version": env!("CARGO_PKG_VERSION"), "api": 1}),
         ),
-        ("POST", "/api/console") => {
-            let v = match body_json(req) {
-                Ok(v) => v,
-                Err(e) => return (400, e),
-            };
-            relay(call(
-                sock,
-                &json!({"cmd":"console","keys":v["keys"],"active":v["active"]}),
-            ))
-        }
         ("GET", "/api/tabs") => relay(call(sock, &json!({"cmd": "list_tabs"})).map(|mut v| {
             if let Some(tabs) = v["tabs"].as_array_mut() {
                 for t in tabs {
@@ -1014,7 +996,7 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             relay(call(sock, &open))
         }
         // タブを閉じる。ほかの持ち主 (owner) のタブは、画面で名前を打って確かめたときだけ (confirm に名前か id)
-        ("POST", "/api/close") => {
+        ("POST", action @ ("/api/close" | "/api/update")) => {
             let v = match body_json(req) {
                 Ok(v) => v,
                 Err(e) => return (400, e),
@@ -1048,12 +1030,25 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
                     ),
                 );
             }
+            if action == "/api/update" {
+                let (Some(name), Some(owner), Some(auto_yes)) = (
+                    v["name"].as_str(),
+                    v["owner"].as_str(),
+                    v["auto_yes"].as_bool(),
+                ) else {
+                    return (400, err("invalid", "name, owner and auto_yes are required"));
+                };
+                return relay(call(
+                    sock,
+                    &json!({"cmd":"update_tab","tab":tab,"name":name.trim(),"owner":owner.trim(),"auto_yes":auto_yes}),
+                ));
+            }
             relay(call(sock, &json!({"cmd": "close_tab", "tab": tab})))
         }
         (
             _,
             "/api/tabs" | "/api/chat" | "/api/send" | "/api/choose" | "/api/interrupt"
-            | "/api/answer" | "/api/folders" | "/api/open" | "/api/close",
+            | "/api/answer" | "/api/folders" | "/api/open" | "/api/close" | "/api/update",
         ) => (405, err("invalid", "method not allowed")),
         _ => (404, err("not_found", "no such endpoint")),
     }
@@ -1554,6 +1549,21 @@ mod tests {
             finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
         };
         let last = || seen.lock().unwrap().last().unwrap().clone();
+        assert_eq!(
+            handle_api(&ctx, &req("POST", "/api/console", json!({}))).0,
+            404
+        );
+        let mut change = json!({"tab":"bot00001","name":"new","owner":"work","auto_yes":false});
+        assert_eq!(
+            handle_api(&ctx, &req("POST", "/api/update", change.clone())).0,
+            409
+        );
+        change["confirm"] = json!("bot-work");
+        assert_eq!(handle_api(&ctx, &req("POST", "/api/update", change)).0, 200);
+        assert_eq!(
+            last(),
+            json!({"cmd":"update_tab","tab":"bot00001","name":"new","owner":"work","auto_yes":false})
+        );
         let dir = d.to_string_lossy().into_owned();
         assert_eq!(
             handle_api(

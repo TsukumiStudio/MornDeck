@@ -45,7 +45,7 @@ const STRINGS = {
     cannotChoose: "Could not choose.",
     cannotSend: "Could not send.",
     reconnecting: "Reconnecting…",
-    console: "Shared terminal",
+
     newTab: "New tab",
     folder: "Folder",
     agent: "Agent",
@@ -55,6 +55,8 @@ const STRINGS = {
     autoYesHint: "Also says Yes to deleting files and pushing. Turn it off for tabs you do not trust with that.",
     cancel: "Cancel",
     open: "Open",
+    settings: "Tab settings",
+    save: "Save",
     closeTab: "Close tab",
     closeTitle: "Close {name}?",
     closeBody: "The agent in this tab stops. This cannot be undone.",
@@ -103,7 +105,7 @@ const STRINGS = {
     cannotChoose: "選べませんでした。",
     cannotSend: "送れませんでした。",
     reconnecting: "つなぎ直しています…",
-    console: "共有端末",
+
     newTab: "新しいタブ",
     folder: "フォルダ",
     agent: "エージェント",
@@ -113,6 +115,8 @@ const STRINGS = {
     autoYesHint: "ファイルの削除や push の確認にも Yes と答えます。任せられないタブではオフにしてください。",
     cancel: "やめる",
     open: "開く",
+    settings: "タブの設定",
+    save: "保存",
     closeTab: "タブを閉じる",
     closeTitle: "{name} を閉じますか？",
     closeBody: "このタブのエージェントは止まります。元に戻せません。",
@@ -831,10 +835,7 @@ $("composer").addEventListener("submit", async (e) => {
 
 for (const b of document.querySelectorAll("dialog [data-close]")) b.addEventListener("click", () => b.closest("dialog").close());
 
-$("console").addEventListener("click", async () => {
-  const { openConsole } = await import("./console.js");
-  openConsole(body => api("api/console", body));
-});
+
 
 $("new-tab").addEventListener("click", async () => {
   $("open-error").hidden = true;
@@ -883,6 +884,45 @@ $("open-form").addEventListener("submit", async (e) => {
 });
 
 // ほかの持ち主 (bot) のタブは、名前を打たないと閉じられない
+let editing;
+$("edit-tab").addEventListener("click", () => {
+  editing = tabs.find(t => t.id === current);
+  if (!editing) return;
+  $("edit-name").value = editing.name || "";
+  $("edit-owner").value = editing.owner || "";
+  $("owners").replaceChildren(...Array.from(new Set(tabs.map(t => t.owner).filter(Boolean)), o => new Option(o, o)));
+  $("edit-auto").checked = !!editing.auto_yes;
+  $("edit-foreign").hidden = !editing.owner || editing.owner === "morndeck-app";
+  $("edit-label").textContent = tr("closeConfirm", { name: editing.name || editing.id });
+  $("edit-confirm").value = "";
+  $("edit-error").hidden = true;
+  $("edit-dialog").showModal();
+});
+
+$("edit-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const submit = $("edit-form").querySelector("[type=submit]");
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    const v = await api("api/update", {
+      tab: editing.id, name: $("edit-name").value.trim(), owner: $("edit-owner").value.trim(),
+      auto_yes: $("edit-auto").checked, confirm: $("edit-confirm").value.trim()
+    });
+    if (!v.ok) {
+      $("edit-error").textContent = v.error?.code === "confirm" ? $("edit-label").textContent : v.error?.message;
+      $("edit-error").hidden = false;
+      return;
+    }
+    $("edit-dialog").close();
+    await loadTabs();
+  } catch (err) {
+    onError(err);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
 let closing = null;
 $("close-tab").addEventListener("click", () => {
   const tab = tabs.find((x) => x.id === current);

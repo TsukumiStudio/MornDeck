@@ -1914,7 +1914,6 @@ fn relayout(s: &Shared, st: &mut State) {
 }
 
 mod api;
-mod console;
 mod groups;
 mod input;
 mod inputlog;

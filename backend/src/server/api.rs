@@ -14,9 +14,6 @@ pub(super) fn handle_conn(s: Shared, conn: UnixStream) -> std::io::Result<()> {
         Ok(v) => v,
         Err(e) => return writeln!(w, "{}", err_json(&invalid(format!("not valid JSON: {e}")))),
     };
-    if req["cmd"] == "console" {
-        return writeln!(w, "{}", console::frame(&s, &req)?);
-    }
     if req["cmd"] == "attach" {
         return attach(s, rd, w, &req);
     }
@@ -382,6 +379,10 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             let mut st = lock(s);
             let i = st.find(&req["tab"])?;
             let id = st.tabs[i].id;
+            let owner = owner_arg(req)?;
+            if !req["auto_yes"].is_null() && !req["auto_yes"].is_boolean() {
+                return Err(invalid("auto_yes must be true or false"));
+            }
             if let Some(n) = req["name"].as_str() {
                 if !n.is_empty() {
                     st.check_name(n, Some(id)).map_err(invalid)?;
@@ -389,12 +390,10 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 st.tabs[i].name = (!n.is_empty()).then(|| n.to_string());
             }
             if req["owner"].is_string() {
-                st.tabs[i].owner = owner_arg(req)?;
+                st.tabs[i].owner = owner;
             }
-            match &req["auto_yes"] {
-                Value::Bool(b) => st.tabs[i].auto_yes = *b,
-                Value::Null => {}
-                _ => return Err(invalid("auto_yes must be true or false")),
+            if let Some(value) = req["auto_yes"].as_bool() {
+                st.tabs[i].auto_yes = value;
             }
             mark(s, &mut st);
             Ok(json!({"ok": true, "tab": st.tab_json(i)}))

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AskCard from '../components/AskCard.vue'
 import ChatMessage from '../components/ChatMessage.vue'
+import TabSettings from '../components/TabSettings.vue'
 import CloseTabDialog from '../components/CloseTabDialog.vue'
 import MessageBox from '../components/MessageBox.vue'
 import StateChip from '../components/StateChip.vue'
@@ -55,6 +56,7 @@ const rows = computed(() => {
 
 const failure = ref('')
 const stopping = ref(false)
+const editing = ref(false)
 const closing = ref(false)
 const list = ref<HTMLElement>()
 /** 下に付いている間だけ、新しい発言に合わせて下へ送る */
@@ -88,6 +90,19 @@ async function stop(): Promise<void> {
         <p :title="tab.cwd ?? ''">{{ sub }}</p>
       </div>
       <StateChip :state="tab.state" />
+      <button
+        type="button"
+        class="icon"
+        :title="tr('settings')"
+        :aria-label="tr('settings')"
+        @click="editing = true"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 7h5m4 0h9M3 17h10m4 0h4" />
+          <circle cx="10" cy="7" r="2" />
+          <circle cx="15" cy="17" r="2" />
+        </svg>
+      </button>
       <button
         type="button"
         class="icon"
@@ -142,6 +157,7 @@ async function stop(): Promise<void> {
       @failed="failure = $event"
       @sent="((failure = ''), toBottom())"
     />
+    <TabSettings v-if="editing" :key="tab.id" :tab="tab" @close="editing = false" />
     <CloseTabDialog v-if="closing" :tab="tab" @close="closing = false" />
   </div>
 </template>
