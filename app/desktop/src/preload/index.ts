@@ -11,6 +11,7 @@ const bridge: Bridge = {
   disconnect: () => ipcRenderer.invoke('disconnect'),
   call: (path, body) => ipcRenderer.invoke('call', path, body),
   onEvent: (f) => void ipcRenderer.on('event', (_e, v) => f(v)),
+  onUpdateProgress: (f) => void ipcRenderer.on('update-progress', (_e, text) => f(text)),
   onOnline: (f) => void ipcRenderer.on('online', (_e, v) => f(v)),
   onCommand: (f) => void ipcRenderer.on('command', (_e, v) => f(v)),
 }

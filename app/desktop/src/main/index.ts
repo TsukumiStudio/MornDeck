@@ -140,7 +140,12 @@ else {
             update(c)
             menu()
           },
-          checkForUpdates: () => void checkForUpdates(true),
+          checkForUpdates: () => {
+            if (!win) createWindow()
+            if (win?.isMinimized()) win.restore()
+            win?.show()
+            void checkForUpdates(true, (text) => win?.webContents.send('update-progress', text))
+          },
         }),
       )
     ipcMain.handle('notifications', (_event, change) => {

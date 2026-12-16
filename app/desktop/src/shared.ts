@@ -35,6 +35,7 @@ export interface Bridge {
   /** MornDeck の API。body があれば POST */
   call(path: string, body?: unknown): Promise<unknown>
   onEvent(f: (e: DeckEvent) => void): void
+  onUpdateProgress(f: (text: string) => void): void
   onOnline(f: (online: boolean) => void): void
   /** 通知を押した・メニューを選んだ */
   onCommand(f: (c: Command) => void): void

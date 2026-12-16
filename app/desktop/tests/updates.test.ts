@@ -25,8 +25,12 @@ test('macOS の準備が終わるまで再起動を勧めない', async () => {
   const old = process.platform
   Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
   try {
-    const job = checkForUpdates(true)
+    const progress = vi.fn()
+    const job = checkForUpdates(true, progress)
+    expect(progress).toHaveBeenLastCalledWith('更新を確認中…')
     await new Promise((resolve) => setImmediate(resolve))
+    expect(progress).toHaveBeenCalledWith('更新をダウンロード中…')
+    expect(progress).toHaveBeenLastCalledWith(expect.stringContaining('認証'))
     expect(mocks.show).not.toHaveBeenCalled()
     await checkForUpdates(true)
     expect(mocks.show).toHaveBeenCalledWith(
@@ -35,6 +39,7 @@ test('macOS の準備が終わるまで再起動を勧めない', async () => {
     expect(mocks.install).not.toHaveBeenCalled()
     native.emit('update-downloaded')
     await job
+    expect(progress).toHaveBeenLastCalledWith('')
     expect(mocks.install).toHaveBeenCalledOnce()
     expect(native.listenerCount('error')).toBe(0)
   } finally {

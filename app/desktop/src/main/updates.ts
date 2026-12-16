@@ -16,7 +16,10 @@ const authHint = () =>
  * 新しい版を探し、あれば裏で落として、次に終わるときに入れ替える。
  * 配布口は build/app-update.yml (GitHub の Latest は MornDeck 本体のものなので使わない)
  */
-export async function checkForUpdates(byUser = false): Promise<void> {
+export async function checkForUpdates(
+  byUser = false,
+  progress: (text: string) => void = () => {},
+): Promise<void> {
   if (!app.isPackaged) return
   if (busy) {
     if (byUser)
@@ -43,14 +46,23 @@ export async function checkForUpdates(byUser = false): Promise<void> {
   let deadline: ReturnType<typeof setTimeout> | undefined
   busy = true
   try {
+    progress(t('Checking for updates…', '更新を確認中…'))
     const r = await autoUpdater.checkForUpdates()
     const found = r?.isUpdateAvailable
+    if (!found) progress('')
     if (byUser && !found)
       await dialog.showMessageBox({ message: t('You have the latest version.', '最新の版です。') })
     if (!found) return
+    progress(t('Downloading the update…', '更新をダウンロード中…'))
     await r.downloadPromise
     if (mac) {
       preparing = true
+      progress(
+        t(
+          'Preparing the update. Check for a macOS authorization prompt.',
+          '更新を準備中です。macOS の認証画面をご確認ください。',
+        ),
+      )
       hint = setTimeout(() => {
         void dialog.showMessageBox({ message: authHint() })
       }, 30000)
@@ -59,6 +71,7 @@ export async function checkForUpdates(byUser = false): Promise<void> {
       clearTimeout(deadline)
       clearTimeout(hint)
       preparing = false
+      progress('')
       if (!ok) {
         await dialog.showMessageBox({
           type: 'warning',
@@ -86,6 +99,7 @@ export async function checkForUpdates(byUser = false): Promise<void> {
     })
     if (response === 0) autoUpdater.quitAndInstall()
   } catch (e) {
+    progress('')
     if (byUser)
       await dialog.showMessageBox({
         type: 'warning',
@@ -101,6 +115,7 @@ export async function checkForUpdates(byUser = false): Promise<void> {
     clearTimeout(deadline)
     preparing = false
     busy = false
+    progress('')
   }
 }
 
