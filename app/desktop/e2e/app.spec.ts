@@ -80,6 +80,18 @@ test('URL を入れるだけでつながり、次からは覚えている', asyn
   await expect(page.locator('.side h2')).toHaveText(['infra', 'shop'])
 })
 
+test('設定画面からゲージを切り替える', async () => {
+  await page.locator('.preferences-button').click()
+  await page.locator('.preferences summary').first().click()
+  const usage = page.locator('[name=usage]')
+  await expect(usage).toBeChecked()
+  await usage.uncheck()
+  await expect
+    .poll(() => deck.calls.at(-1)?.body)
+    .toMatchObject({ action: 'set', field: 'usage', value: false })
+  await page.locator('.preferences header button').click()
+})
+
 test('許可の確認に答える', async () => {
   await page.locator('.tab', { hasText: 'payments' }).click()
   await expect(page.locator('.ask')).toContainText('git push origin main')

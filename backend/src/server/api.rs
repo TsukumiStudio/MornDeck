@@ -63,7 +63,7 @@ pub(super) fn api(s: &Shared, req: &Value) -> Result<Value, String> {
     let sock = lock(s).sock.clone();
     // codex のフックは MornDeck の外の会話からも届く。どのタブのものか決まるまで中身は残さない
     let outside = req["cmd"] == "hook" && req["agent"] == "codex";
-    if !outside {
+    if !outside && req["cmd"] != "app_settings" {
         log_event(&sock, "api", req);
     }
     let r = api_inner(s, req);
@@ -232,6 +232,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
         }
     }
     match cmd {
+        "app_settings" => super::settings::handle(s, req),
         // mdeck doctor が読む、サーバーの版とフックの様子
         "version" => {
             // ロックの外で確かめる (id を起動する)

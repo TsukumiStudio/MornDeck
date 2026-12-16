@@ -1,0 +1,59 @@
+.preferences {
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+.preferences header,
+.preferences label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+}
+.preferences header {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 1;
+}
+.preferences label.check {
+  justify-content: flex-start;
+  min-height: 44px;
+}
+.preferences details {
+  padding-block: var(--gap);
+  border-bottom: 1px solid var(--line);
+}
+.preferences summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 44px;
+}
+.preferences p {
+  margin-top: var(--panel);
+  overflow-wrap: anywhere;
+}
+.preferences progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.preferences button,
+.preferences select {
+  margin: var(--gap) var(--gap) 0 0;
+  min-height: 40px;
+}
+.preferences input[type="number"] {
+  width: 7em;
+}
+.preferences input:not([type="checkbox"]),
+.preferences select {
+  background: var(--bg);
+  color: inherit;
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--gap);
+  font: inherit;
+}
+.preferences input[type="password"] {
+  width: 100%;
+  margin-top: var(--gap);
+}

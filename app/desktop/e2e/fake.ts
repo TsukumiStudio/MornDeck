@@ -95,6 +95,15 @@ export async function fakeDeck() {
       if (raw) calls.push({ path, body })
       const t = find(url.searchParams.get('tab') ?? body['tab'])
       switch (path) {
+        case '/api/settings':
+          return reply({
+            version: '0.5.47',
+            meters: [],
+            sounds: [],
+            hooks: [],
+            destinations: [],
+            usage: body['value'] ?? true,
+          })
         case '/api/info':
           return reply({ name: 'MornDeck', version: '0.6.0', api: 1 })
         case '/api/tabs':

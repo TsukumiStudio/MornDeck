@@ -1919,6 +1919,7 @@ mod input;
 mod inputlog;
 mod persist;
 mod screen;
+mod settings;
 mod shell_chat;
 #[cfg(test)]
 mod tests;

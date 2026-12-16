@@ -884,6 +884,12 @@ $("open-form").addEventListener("submit", async (e) => {
 });
 
 // ほかの持ち主 (bot) のタブは、名前を打たないと閉じられない
+$("preferences").setAttribute("aria-label", LANG === "ja" ? "MornDeck の設定" : "MornDeck settings");
+$("preferences").addEventListener("click", async () => {
+  const { openSettings } = await import("./settings.js");
+  openSettings(body => api("api/settings", body));
+});
+
 let editing;
 $("edit-tab").addEventListener("click", () => {
   editing = tabs.find(t => t.id === current);

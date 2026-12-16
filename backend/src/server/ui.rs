@@ -1553,17 +1553,16 @@ fn show_report(s: &Shared, report: Vec<String>) {
 }
 
 /// claude の CLI を呼ぶので、ロックを持たずに別のスレッドで行う
-fn hook_job(s: &Shared, agent: &'static str, what: &'static str) {
-    let s2 = s.clone();
-    std::thread::spawn(move || {
-        // claude plugin を並べて走らせない (Enter の連打など)
-        static JOB: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _job = JOB.lock().unwrap_or_else(|e| e.into_inner());
-        let r = match what {
+pub(super) fn change_hook(agent: &str, what: &str) -> Result<String, String> {
+    // claude plugin を並べて走らせない (Enter の連打など)
+    static JOB: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _job = JOB.lock().unwrap_or_else(|e| e.into_inner());
+    match what {
             "plugin" => hooks::choose_settings(false)
                 .and_then(|_| hooks::install_plugin())
                 .map(|_| "installed as plugin. Running claude tabs report again after a restart (or /reload-plugins)".to_string()),
-            "default" => hooks::install_claude(),
+            "default" if agent=="claude" => hooks::install_claude(),
+"default" => hooks::install(agent).map(|_| format!("Restart {agent}")) ,
             // settings.json に入れてからプラグインを外す (どちらも無い状態にしない)
             "settings" => hooks::choose_settings(true)
                 .and_then(|_| hooks::install("claude"))
@@ -1575,7 +1574,13 @@ fn hook_job(s: &Shared, agent: &'static str, what: &'static str) {
                 let settings = hooks::uninstall_agent(agent);
                 plugin.and(settings).map(|_| format!("removed. Restart {agent} to apply"))
             }
-        };
+        }
+}
+
+fn hook_job(s: &Shared, agent: &'static str, what: &'static str) {
+    let s2 = s.clone();
+    std::thread::spawn(move || {
+        let r = change_hook(agent, what);
         let mut st = lock(&s2);
         st.hooks = hooks::status();
         if let Some(m) = st.menu.as_mut() {

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { openSettings } from '../../../../../settings.js'
+import '../../../../../settings.css'
 import { bus } from '../bus'
 import NewTabDialog from '../components/NewTabDialog.vue'
 import TabRow from '../components/TabRow.vue'
@@ -12,6 +14,10 @@ const route = useRoute()
 const router = useRouter()
 const query = ref('')
 const search = ref<HTMLInputElement>()
+const preferences = navigator.language.startsWith('ja') ? 'MornDeck の設定' : 'MornDeck settings'
+function configure(): void {
+  openSettings((body) => window.morndeck.call('/api/settings', body))
+}
 const creating = ref(false)
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -52,6 +58,15 @@ function openFirst(): void {
           @click="creating = true"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+        <button
+          type="button"
+          class="icon preferences-button"
+          :title="preferences"
+          :aria-label="preferences"
+          @click="configure"
+        >
+          ⚙
         </button>
       </header>
       <div class="filter">

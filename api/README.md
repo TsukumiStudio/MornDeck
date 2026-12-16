@@ -25,6 +25,7 @@ MornDeck (`backend/`) が出し、MornDeckApp (`app/`) が使う HTTP の API �
 | `GET /api/folders` | 新しいタブのフォルダの候補 (開いているタブのフォルダを新しい順) と `home` |
 | `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `true` |
 | `POST /api/close` `{tab, confirm?}` | `close_tab`。`owner` が `morndeck-app` でも空でもないタブ (ほかの bot のもの) は、`confirm` にタブの名前か id が無いと 409 |
+| `POST /api/settings` `{action, ...}` | 設定の取得・変更、フック、通知先、更新の操作。Webhook の URL はホストまでを返す |
 | `POST /api/update` `{tab, name, owner, auto_yes, confirm?}` | タブ設定を更新する。別の owner の場合は元の名前か ID を confirm に指定する |
 | `GET /api/events` | `subscribe` を 1 行 1 JSON で流す。20 秒おきに空行 |
 
