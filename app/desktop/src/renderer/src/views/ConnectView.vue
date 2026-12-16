@@ -38,7 +38,7 @@ async function submit(): Promise<void> {
       <img :src="icon" alt="" width="56" height="56" />
       <h1>{{ tr('connectTitle') }}</h1>
       <p>{{ tr('connectHint') }}</p>
-      <pre><code>mdeck app on</code></pre>
+      <pre><code>mdeck app</code></pre>
       <label for="url">{{ tr('url') }}</label>
       <input
         id="url"
@@ -49,7 +49,7 @@ async function submit(): Promise<void> {
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
-        placeholder="https://name.tailnet.ts.net/mdeck"
+        placeholder="https://name.network.ts.net/mdeck"
         :aria-invalid="!!message"
         :aria-describedby="message ? 'connect-error' : undefined"
       />

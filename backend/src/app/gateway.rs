@@ -1,6 +1,6 @@
 //! MornDeckApp 向けの待ち受け (`mdeck app gateway`)。サーバーが自分と一緒に起動し、サーバーが終われば終わる。
 //!
-//! 待ち受けるのは 127.0.0.1 だけで、ほかの端末からは `tailscale serve` が tailnet の中だけに HTTPS で出す。
+//! 待ち受けるのは 127.0.0.1 だけで、ほかの端末からは `tailscale serve` が 自分の端末間だけに HTTPS で出す。
 //! トークンは使わず、`tailscale serve` が付ける身元 (Tailscale-User-Login) がこのマシンの持ち主と同じものだけを通す。
 //! - 身元のヘッダーはこのマシンの中からなら偽れるので、`tailscale serve` の転送先に秘密のパスを入れ、そこを通ったものだけ信じる
 //! - 身元は持ち主のブラウザで開いた別のサイトからの送信にも付くので、アプリだけが付けるヘッダーを求め、Origin のあるものは断る
@@ -300,7 +300,7 @@ fn set_entry(port: u16, secret: &str) -> std::io::Result<()> {
 }
 
 /// 定期の見回り: 持ち主と Funnel を読み直し、古い /mdeck の設定 (秘密のパスの無いもの) を直す。
-/// 設定が無いときは足さない。on または pair で設定する。
+/// 設定が無いときは足さない。mdeck app で設定する。
 pub(super) fn watch(gate: &Gate, port: u16) {
     loop {
         gate.refresh();
@@ -311,12 +311,6 @@ pub(super) fn watch(gate: &Gate, port: u16) {
         }
         std::thread::sleep(EVERY);
     }
-}
-
-/// `mdeck app on`: tailnet に出す
-pub(super) fn on(sock: &str) -> std::io::Result<()> {
-    ensure_private_route(sock, port())?;
-    status(sock)
 }
 
 fn check_route(serve: &Value, port: u16, secret: &str) -> std::io::Result<Entry> {
@@ -345,10 +339,10 @@ pub(super) fn ensure_private_route(sock: &str, port: u16) -> std::io::Result<()>
     Ok(())
 }
 
-/// `mdeck app off`: tailnet から下げる。ほかのものが使っていれば触らない
-pub(super) fn off(sock: &str) -> std::io::Result<()> {
+/// アンインストール時に接続を解除する。ほかのものが使っていれば触らない
+fn off(sock: &str) -> std::io::Result<()> {
     match entry(&serve_status()?, port(), &secret(sock)?) {
-        Entry::Missing | Entry::Other => println!("MornDeck is not on the tailnet"),
+        Entry::Missing | Entry::Other => println!("Already disconnected"),
         Entry::Ready | Entry::Stale => {
             let out = tailscale(&["serve", "--set-path", BASE, "off"])?;
             if !out.status.success() {
@@ -357,52 +351,20 @@ pub(super) fn off(sock: &str) -> std::io::Result<()> {
                     String::from_utf8_lossy(&out.stderr).trim()
                 )));
             }
-            println!("taken off the tailnet");
+            println!("Disconnected");
         }
     }
     Ok(())
 }
 
-/// `mdeck uninstall`: tailnet に出していれば下げる。tailscale が無ければ何もしない
+/// `mdeck uninstall`: 接続済みなら下げる。tailscale が無ければ何もしない
 pub(crate) fn forget(sock: &str) {
     let Ok(secret) = secret(sock) else { return };
     if serve_status().is_ok_and(|s| entry(&s, port(), &secret) == Entry::Ready)
         && let Err(e) = off(sock)
     {
-        eprintln!("mdeck: cannot take MornDeck off the tailnet: {e}");
+        eprintln!("mdeck: cannot disconnect MornDeck: {e}");
     }
-}
-
-/// `mdeck app`: アプリに入れる URL と、つながらないときの理由を出す
-pub(super) fn status(sock: &str) -> std::io::Result<()> {
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port()));
-    if std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_err() {
-        println!(
-            "listening  no (it starts with the mdeck server; run `mdeck restart` after an update)"
-        );
-    } else {
-        println!("listening  http://{addr} (this computer only)");
-    }
-    let serve = serve_status()?;
-    let w = read_who().unwrap_or_default();
-    match entry(&serve, port(), &secret(sock)?) {
-        _ if w.funnel => println!(
-            "tailnet    refused: Tailscale Funnel is on for this address. Turn it off with `tailscale funnel --https=443 off`"
-        ),
-        Entry::Ready => match (&w.host, &w.owner) {
-            (Some(h), Some(_)) => println!(
-                "tailnet    on, for your own Tailscale account only\nurl        https://{h}{BASE}\n\nEnter the url in MornDeckApp."
-            ),
-            _ => println!(
-                "tailnet    refused: this computer has no Tailscale user (signed out, or a tagged device)"
-            ),
-        },
-        Entry::Missing | Entry::Stale => println!("tailnet    off. Run `mdeck app on`"),
-        Entry::Other => {
-            println!("tailnet    off: tailscale serve uses {BASE} for something else")
-        }
-    }
-    Ok(())
 }
 
 /// サーバーから呼ぶ: `mdeck app gateway` を動かし続ける。標準入力のパイプが閉じる (サーバーが終わる) と子も終わる
@@ -430,7 +392,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn tailnet() -> (Value, Value) {
+    fn private_network() -> (Value, Value) {
         (
             json!({"Self": {"UserID": 7, "DNSName": "Mac.t.ts.net."}, "User": {"7": {"LoginName": "me@example.com"}, "8": {"LoginName": "x@example.com"}}}),
             json!({"Web": {"mac.t.ts.net:443": {"Handlers": {"/mdeck": {"Proxy": "http://127.0.0.1:8765/s3"}}}}}),
@@ -447,7 +409,7 @@ mod tests {
 
     #[test]
     fn reads_the_owner_and_funnel() {
-        let (st, mut sv) = tailnet();
+        let (st, mut sv) = private_network();
         let w = who(&st, &sv);
         assert_eq!(w.owner.as_deref(), Some("me@example.com"));
         assert_eq!(w.host.as_deref(), Some("mac.t.ts.net"));
@@ -479,7 +441,7 @@ mod tests {
     #[test]
     fn lets_only_the_owners_app_in() {
         fn me() -> Option<Who> {
-            let (a, b) = tailnet();
+            let (a, b) = private_network();
             Some(who(&a, &b))
         }
         fn funneled() -> Option<Who> {

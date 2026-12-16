@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// `mdeck app pair` が出すリンク (`https://<host>/mdeck/#token=<16 進 64 文字>`) の中身。
+/// `mdeck app` が出すリンク (`https://<host>/mdeck/#token=<16 進 64 文字>`) の中身。
 /// `morndeckapp://pair?link=<そのリンク>` (QR をカメラで読んだときにアプリで開く形) も受ける
 struct Pairing: Equatable, Codable {
     let url: URL

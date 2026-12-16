@@ -4,7 +4,7 @@ MornDeck (`backend/`) が出し、MornDeckApp (`app/`) が使う HTTP の API �
 
 ## つなぎ方
 
-- 土台の URL は `https://<マシン名>.<tailnet>.ts.net/mdeck` (利用者が入れるもの)。その後ろに下の表のパスを付ける。
+- 土台の URL は `https://<マシン名>.<network>.ts.net/mdeck` (利用者が入れるもの)。その後ろに下の表のパスを付ける。
 - リクエストには必ず `X-MornDeck-App: 1` を付ける。`Origin` の付いたリクエストは断るので、Electron では画面 (renderer) からでなく main プロセスから呼ぶ。
 - 本人の確認は Tailscale に任せる。`tailscale serve` の付ける身元が MornDeck のマシンの持ち主と同じなら通る。アプリは何も送らない。
 - 通らないときは 403 で、`error.code` が理由: `app_only` (ヘッダーが無い・Origin がある)、`no_identity` (タグ付きの端末など)、`not_owner` (別のアカウント)、`funnel` (インターネットに公開されている)、`wrong_host` (名前が違う)。

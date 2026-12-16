@@ -195,7 +195,7 @@ cat > "$T/bin/tailscale" <<S
 case "\$*" in
 "status --json") echo '{"Self":{"UserID":7,"DNSName":"e2e.t.ts.net."},"User":{"7":{"LoginName":"me@example.com"}}}';;
 "serve status --json") cat "$T/serve.json" 2>/dev/null || echo '{}';;
-"serve --bg --set-path /mdeck "*) echo "{\"Web\":{\"e2e.t.ts.net:443\":{\"Handlers\":{\"/mdeck\":{\"Proxy\":\"\$5\"}}}}}" > "$T/serve.json";;
+"serve --bg --set-path /mdeck "*) echo "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"e2e.t.ts.net:443\":{\"Handlers\":{\"/mdeck\":{\"Proxy\":\"\$5\"}}}}}" > "$T/serve.json";;
 "serve --set-path /mdeck off") rm -f "$T/serve.json";;
 *) exit 1;;
 esac
@@ -204,8 +204,12 @@ chmod +x "$T/bin/tailscale"
 export MDECK_APP_PORT=$P
 "$M" tabs >/dev/null
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$P/" && break; sleep 0.2; done
-"$M" app | grep -q 'mdeck app on'
-"$M" app on | grep -q 'https://e2e.t.ts.net/mdeck'
+for old in on off pair; do
+  if "$M" app "$old" >/dev/null 2>&1; then exit 1; fi
+done
+"$M" app > "$T/app-output"
+grep -q 'https://e2e.t.ts.net/mdeck' "$T/app-output"
+if grep -q '#token=' "$T/app-output"; then exit 1; fi
 S=$(cat "$T/.mdeck/app/serve-path")
 code() { curl -s -o /dev/null -w '%{http_code}' -H 'Host: e2e.t.ts.net' "$@"; }
 me=(-H 'X-MornDeck-App: 1' -H 'Tailscale-User-Login: me@example.com')
@@ -217,7 +221,8 @@ test "$(code -H 'X-MornDeck-App: 1' -H 'Tailscale-User-Login: you@example.com' "
 "$M" restart >/dev/null
 for _ in $(seq 50); do [ "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/info")" = 200 ] && break; sleep 0.2; done
 test "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/info")" = 200
-"$M" app off | grep -q 'taken off'
+"$M" app > "$T/app-again"
+cmp "$T/app-output" "$T/app-again"
 "$M" kill >/dev/null
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$P/" || break; sleep 0.2; done
 if curl -s -o /dev/null "http://127.0.0.1:$P/"; then echo "the gateway outlived the server"; exit 1; fi

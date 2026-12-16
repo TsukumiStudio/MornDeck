@@ -6,7 +6,7 @@ mdeck のタブを 1 人ずつのチャットの相手として使うアプリ�
 
 ```
 MornDeckApp ──HTTPS──▶ tailscale serve ──HTTP──▶ mdeck app gateway (127.0.0.1:8765) ──Unix ソケット──▶ mdeck サーバー
-             tailnet の中だけ                     別プロセス。API を中継し、会話を記録する
+             自分の端末間だけ                     別プロセス。API を中継し、会話を記録する
 ```
 
 - 中継は mdeck の同じバイナリ (`backend/src/app.rs`)。既存のソケット API だけを使う。HTTP は std の `TcpListener` で、1 接続 1 スレッド、同時に 64 本まで。依存は増やしていない。
@@ -18,7 +18,7 @@ MornDeckApp ──HTTPS──▶ tailscale serve ──HTTP──▶ mdeck app g
 利用者は URL を入れるだけにする。トークンとペアリングは使わない (今の iPhone 版を除く)。実装は `backend/src/app/gateway.rs`。
 
 - mdeck サーバーが `mdeck app gateway` を子として起動し、落ちたら 5 秒後に起動し直す。子は標準入力のパイプが閉じると終わるので、サーバーより長生きしない。別プロセスなので、HTTP の側が落ちてもタブは止まらない。
-- 待ち受けは `127.0.0.1:8765` だけ。ほかの端末へは `tailscale serve` が `/mdeck` を tailnet の中だけに HTTPS で出す。出すのは `mdeck app on` をしたときだけで、更新しただけで勝手に公開しない。
+- 待ち受けは `127.0.0.1:8765` だけ。ほかの端末へは `tailscale serve` が `/mdeck` を 自分の端末間だけに HTTPS で出す。出すのは `mdeck app` をしたときだけで、更新しただけで勝手に公開しない。
 - 通す条件 (全部要る):
   1. 秘密のパスを通った。`tailscale serve` の転送先は `http://127.0.0.1:8765/<秘密>` で、秘密は `~/.mdeck/app/serve-path` (本人だけが読める) と tailscale の設定にだけある。`tailscale serve` は外から来た身元のヘッダーを消して付け直すが、マシンの中から直に来るものは偽れるため。
   2. `Tailscale-User-Login` が、`tailscale status` の言うこのマシンの持ち主と同じ。このマシン自身から `.ts.net` を開いたときにも付くことを確かめた (1.102)。
@@ -31,7 +31,7 @@ MornDeckApp ──HTTPS──▶ tailscale serve ──HTTP──▶ mdeck app g
 
 ### 今の iPhone 版 (トークン)
 
-`mdeck app pair` の出すリンクのトークンと、`app/ios/web/` の画面を使う。iPhone 版が画面を同梱し URL だけでつなぐようになったら、どちらも消す。トークンは `~/.mdeck/app/token` (256 bit) にあり、無ければトークンでは通さない。
+`mdeck app` の出すリンクのトークンと、`app/ios/web/` の画面を使う。iPhone 版が画面を同梱し URL だけでつなぐようになったら、どちらも消す。トークンは `~/.mdeck/app/token` (256 bit) にあり、無ければトークンでは通さない。
 
 ## 会話の記録
 
@@ -71,7 +71,7 @@ Electron・Vue 3 (Composition API)・Vue Router・SCSS・electron-vite。
 - 一覧の並びは mdeck のサイドバーと同じ (`src/renderer/src/tabs.ts`)。状態は色だけでなく形でも分ける。
 - 返事は Markdown の一部だけを描き、HTML は文字のまま出す。
 - `/api/chat` は既読にするので、窓が見えている間だけ読む。書きかけの文はタブごとに残す。
-- つながらない理由を見分けて、直し方を出す (名前が見つからない、届いたが tailnet に出ていない、MornDeck が止まっている、別のアカウント、Funnel、版が合わない)。
+- つながらない理由を見分けて、直し方を出す (名前が見つからない、届いたが 接続が未設定、MornDeck が止まっている、別のアカウント、Funnel、版が合わない)。
 - 通知は OS のもの。回答が必要なときは既定でオン、返事は既定でオフ。通知センターに残るので、出すのはタブの名前と種類だけ。
 - 文言は日本語と英語で、OS の言語に従う。明るい・暗いも OS に従う。
 - 設定 (URL・窓の位置・通知) は `userData` の `settings.json`。`--user-data-dir` で置き場を変えられる。
@@ -85,10 +85,10 @@ Electron・Vue 3 (Composition API)・Vue Router・SCSS・electron-vite。
 
 ## iOS 版 (app/ios/)
 
-TestFlight で配る。まだ前の作りで、`app/ios/web/` の画面を読む殻。デスクトップ版と同じく画面を同梱し URL だけでつなぐ形に変えたら、トークン・`mdeck app pair`・QR・`app/ios/web/` を消す。この画面は、トークンを作ってあるときだけ出す。
+TestFlight で配る。まだ前の作りで、`app/ios/web/` の画面を読む殻。デスクトップ版と同じく画面を同梱し URL だけでつなぐ形に変えたら、トークン・`mdeck app`・QR・`app/ios/web/` を消す。この画面は、トークンを作ってあるときだけ出す。
 
 - SwiftUI と WKWebView。`app/ios/project.yml` から XcodeGen で `MornDeckApp.xcodeproj` を作る (作ったものもコミットする)。Bundle ID は `com.matsufriends.MornDeckApp`、iOS 17 以上、iPhone と iPad。
-- 最初の起動で `mdeck app pair` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<tailnet>.ts.net/mdeck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
+- 最初の起動で `mdeck app` のリンクを受ける。アプリの中で QR を読む (VisionKit)、貼り付ける、`morndeckapp://pair?link=<リンク>` で開く、のどれか。リンクの URL (`https://<マシン名>.<network>.ts.net/mdeck/`) とトークンは端末のキーチェーン (`AfterFirstUnlockThisDeviceOnly`、iCloud へは同期しない) にだけ置く。
 - 画面の読み込みの前に、つないだ先の場所でだけ `localStorage` にトークンを入れる (WKUserScript)。画面がログインの欄を出す (トークンが合わない) と `webkit.messageHandlers.morndeck` で知らせ、アプリはつなぎ直しの画面に戻る。
 - /mdeck の外へのリンクは Safari で開く。つながらないときは理由 (Mac の名前が見つからない、届いたが `mdeck app` が止まっている (tailscale serve の 502)、など) を出し、もう一度・つなぎ直しを選べる。
 - iOS 版で通知を出すには APNs が要る: Apple Developer で APNs の鍵 (.p8) を作り、`mdeck app` が端末のトークンを受けて APNs へ送る口を足す。鍵の作成はブラウザでのログインが要るので、まだしていない。

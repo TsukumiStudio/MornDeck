@@ -2,7 +2,7 @@
 //!
 //! 動いている mdeck サーバーにソケットでつなぎ、API (list_tabs・send・choose・get_answer・list_inputs・subscribe) を中継する。
 //! サーバーが別のプロセスとして起動し、サーバーと一緒に終わる (gateway.rs)。待ち受けるのはループバックだけで、ほかの端末からは `tailscale serve` を通る。
-//! 通すのは Tailscale の身元が持ち主のものか、今の iPhone 版が使うトークン (`mdeck app pair` をしたときだけある) を持つもの。
+//! 通すのは Tailscale の身元が持ち主のものか、今の iPhone 版が使うトークン (`mdeck app` をしたときだけある) を持つもの。
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -39,17 +39,10 @@ const APP_CSS: &str = include_str!("../../app/ios/web/app.css");
 const ICON_SVG: &str = include_str!("../../app/ios/web/icon.svg");
 
 pub const HELP: &str = "\
-usage: mdeck app [on | off]
+usage: mdeck app
 
-  (none)   show the url to enter in MornDeckApp, and whether it can be reached
-  on       let your other devices reach MornDeck over Tailscale (runs `tailscale serve` for /mdeck once).
-           Only devices signed in to the same Tailscale account as this computer get in; nothing is open to the internet
-  off      take it off the tailnet
-
-The mdeck server starts and stops the listener by itself (127.0.0.1:8765).
-
-For the current iPhone app, which still uses a token:
-  mdeck app pair [--token-file PATH] [url]   set up Tailscale Serve and print the iPhone QR code. Do not share it
+  Configure the private Tailscale connection and show the Mac URL.
+  Run in a terminal to display the iPhone QR code. Keep the QR code private.
 ";
 
 pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
@@ -58,10 +51,7 @@ pub fn main(sock: &str, args: &[String]) -> std::io::Result<()> {
         return Ok(());
     }
     match args.first().map(String::as_str) {
-        None => return gateway::status(sock),
-        Some("on") => return gateway::on(sock),
-        Some("off") => return gateway::off(sock),
-        Some("pair") => return pair(sock, &args[1..]),
+        None => return connect_app(sock),
         // サーバーが自分と一緒に起動する (利用者は使わない)
         Some("gateway") => return run_gateway(sock),
         _ => {}
@@ -164,21 +154,8 @@ fn probe(addr: SocketAddr, token: &str) -> Probe {
     }
 }
 
-/// 端末で一度開くリンクと QR を出す
-fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
-    let (mut url, mut given) = (None, None);
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match a.as_str() {
-            "--token-file" => given = it.next().map(PathBuf::from),
-            u if u.starts_with("https://") || u.starts_with("http://") => url = Some(u.to_string()),
-            _ => {
-                eprint!("{HELP}");
-                std::process::exit(2);
-            }
-        }
-    }
-    let (run, file) = pair_source(Running::load(sock), given, &token_file(sock, None));
+fn connect_app(sock: &str) -> std::io::Result<()> {
+    let (run, file) = pair_source(Running::load(sock), &token_file(sock, None));
     let token = load_or_create_token(&file)?;
     match probe(run.addr, &token) {
         Probe::Accepted => {}
@@ -191,42 +168,38 @@ fn pair(sock: &str, args: &[String]) -> std::io::Result<()> {
             )));
         }
     }
-    let url = match url {
-        Some(u) => u,
-        None => {
-            gateway::ensure_private_route(sock, run.addr.port())?;
-            let status = gateway::serve_status()?;
-            serve_url(&status, run.addr.port())
-                .filter(|u| u.starts_with("https://"))
-                .ok_or_else(|| {
-                    std::io::Error::other(
-                        "Tailscale HTTPS is not ready. Check Tailscale and try again",
-                    )
-                })?
-        }
-    };
-    let link = pair_link(&url, &token);
+    let who = gateway::read_who()
+        .filter(|w| w.owner.is_some() && !w.funnel)
+        .ok_or_else(|| {
+            std::io::Error::other("Sign in to Tailscale and disable Funnel before connecting")
+        })?;
+    gateway::ensure_private_route(sock, run.addr.port())?;
+    let url = serve_url(&gateway::serve_status()?, run.addr.port())
+        .filter(|url| {
+            who.host
+                .as_ref()
+                .is_some_and(|host| url.trim_end_matches('/') == format!("https://{host}{BASE}"))
+        })
+        .ok_or_else(|| {
+            std::io::Error::other("Tailscale HTTPS is not ready. Check Tailscale and try again")
+        })?;
+    println!("url        {}", url.trim_end_matches('/'));
     use std::io::IsTerminal;
-    if std::io::stdout().is_terminal()
-        && let Some(qr) = qr_text(&link)
-    {
-        println!("{qr}");
+    if std::io::stdout().is_terminal() {
+        let qr = qr_text(&pair_link(&url, &token))
+            .ok_or_else(|| std::io::Error::other("Cannot encode iPhone QR code"))?;
+        println!("iPhone: scan in MornDeckApp. Do not share this code.\n{qr}");
     }
-    println!("{link}");
     Ok(())
 }
 
 /// pair が使う mdeck app とトークンのファイル。動かしたときの記録があればそれに合わせる
-fn pair_source(
-    run: Option<Running>,
-    given: Option<PathBuf>,
-    fallback: &Path,
-) -> (Running, PathBuf) {
+fn pair_source(run: Option<Running>, fallback: &Path) -> (Running, PathBuf) {
     let run = run.unwrap_or_else(|| Running {
         addr: SocketAddr::from(([127, 0, 0, 1], DEFAULT_PORT)),
         token_file: fallback.into(),
     });
-    let file = given.unwrap_or_else(|| run.token_file.clone());
+    let file = run.token_file.clone();
     (run, file)
 }
 
@@ -1982,7 +1955,7 @@ mod tests {
         let sock = d.join("mdeck.sock").to_string_lossy().into_owned();
         let default = d.join("app/token");
         assert_eq!(Running::load(&sock), None);
-        let (run, file) = pair_source(None, None, &default);
+        let (run, file) = pair_source(None, &default);
         assert_eq!(
             (run.addr.port(), file.as_path()),
             (DEFAULT_PORT, default.as_path())
@@ -1993,10 +1966,8 @@ mod tests {
         };
         saved.save(&sock).unwrap();
         assert_eq!(Running::load(&sock).as_ref(), Some(&saved));
-        let (run, file) = pair_source(Running::load(&sock), None, &default);
+        let (run, file) = pair_source(Running::load(&sock), &default);
         assert_eq!((run, file), (saved.clone(), saved.token_file.clone()));
-        let (_, file) = pair_source(Some(saved), Some("/given".into()), &default);
-        assert_eq!(file, Path::new("/given"));
     }
 
     /// 動いていない・トークンが違う・合っている、を見分ける

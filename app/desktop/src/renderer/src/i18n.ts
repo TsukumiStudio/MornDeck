@@ -10,10 +10,10 @@ const en = {
     'Both computers need Tailscale, signed in to the same account. Nothing is open to the internet.',
   back: 'Back',
   retry: 'Try again',
-  'err.bad_url': 'Enter the address shown by mdeck app, such as https://name.tailnet.ts.net/mdeck.',
+  'err.bad_url': 'Enter the address shown by mdeck app, such as https://name.network.ts.net/mdeck.',
   'err.dns': 'That computer was not found. Check that Tailscale is on here, and the spelling.',
   'err.refused':
-    'The computer answered, but MornDeck is not on your tailnet. Run mdeck app on there.',
+    'The computer answered, but MornDeck is unavailable. Run mdeck app there.',
   'err.timeout': 'No answer. The computer may be asleep or offline.',
   'err.tls': 'The secure connection failed. Use the full ….ts.net address.',
   'err.down':
@@ -104,11 +104,11 @@ const jp: Record<Key, string> = {
   back: '戻る',
   retry: 'もう一度',
   'err.bad_url':
-    'mdeck app が出した URL を入れてください (例: https://name.tailnet.ts.net/mdeck)。',
+    'mdeck app が出した URL を入れてください (例: https://name.network.ts.net/mdeck)。',
   'err.dns':
     'そのパソコンが見つかりません。ここで Tailscale がオンか、つづりが合っているか確かめてください。',
   'err.refused':
-    'パソコンには届きましたが、MornDeck が tailnet に出ていません。そちらで mdeck app on を実行してください。',
+    'パソコンには届きましたが、MornDeck に接続できません。そちらで mdeck app を実行してください。',
   'err.timeout': '応答がありません。パソコンがスリープ中かオフラインかもしれません。',
   'err.tls': '安全な接続ができませんでした。….ts.net の完全な名前を使ってください。',
   'err.down':

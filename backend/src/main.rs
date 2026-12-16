@@ -237,7 +237,7 @@ usage: mdeck [command]
   hooks settings      use settings.json for the claude hooks instead of the plugin
   mcp install   register the MCP server with claude, codex and copilot (mcp uninstall removes it)
   guide         print the guide for AI agents that control mdeck
-  app           show the url for MornDeckApp; app on / app off put it on your tailnet (see mdeck app --help)
+  app           connect MornDeckApp and show the Mac URL and iPhone QR code
   kill          stop the server and every tab
   restart       restart the server on the installed version (tabs resume their agents).
                 If the server or the codex daemon was left in an ended login session (macOS, after logging in again), this moves them to the current one

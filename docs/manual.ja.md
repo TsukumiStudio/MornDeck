@@ -283,9 +283,7 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 MornDeckApp は、タブを 1 人ずつのチャットの相手として見せる別のアプリです。左にタブの一覧、右に会話を出し、選択肢はボタンで選べます。MornDeck へは URL だけでつなぎます。
 
 ```bash
-mdeck app on     # 1 回だけ。自分のほかの端末から Tailscale で届くようにし、URL を出す
-mdeck app        # URL と、つながらないときの理由を出す
-mdeck app off    # tailnet から下げる
+mdeck app
 ```
 
 アプリは使う側のパソコンに入れます。今は macOS 13 以降用だけです。
@@ -294,9 +292,9 @@ mdeck app off    # tailnet から下げる
 brew install --cask tsukumistudio/tap/morndeckapp
 ```
 
-`mdeck app on` が出した URL (`https://….ts.net/mdeck`) をアプリに入れます。MornDeck と同じ Mac でも同じ URL を使います。トークンやペアリングはありません。
+`mdeck app` が出した URL (`https://….ts.net/mdeck`) をアプリに入れます。MornDeck と同じ Mac でも同じ URL を使います。
 
-- 待ち受けは mdeck サーバーが自分と一緒に起動し、止めます。待ち受けるのは `127.0.0.1:8765` だけで、`mdeck app on` が `tailscale serve` に `/mdeck` を任せ、tailnet の中だけに HTTPS で出します。インターネットには出しません。Tailscale Funnel が有効なら、すべて断ります。
+- 待ち受けは mdeck サーバーが自分と一緒に起動し、止めます。待ち受けるのは `127.0.0.1:8765` だけで、`mdeck app` が `tailscale serve` に `/mdeck` を任せ、自分の端末間だけに HTTPS で出します。インターネットには出しません。Tailscale Funnel が有効なら、すべて断ります。
 - 通すのは、このマシンと同じ Tailscale アカウントの端末だけです。別のアカウント、タグ付きの端末、Web ページからの送信は断ります。**自分のアカウントでログインした端末は、どれもこのマシンであなたとして何でも実行できます**。なくした端末は Tailscale の管理画面から外してください。
 - claude と codex のタブの会話は、エージェント自身の会話の記録 (`~/.claude/projects/`・`~/.codex/sessions/`) から全文を読みます (読むだけで書き換えません。秘密らしい値は[入力の記録](#入力の記録)と同じ規則で伏せます)。ほかのタブは `~/.mdeck/app/chats/` に残した分と入力の記録から出します。
 - 回答が必要なときは通知します。返事が来たときの通知は、メニューの「通知」でオンにできます。
@@ -304,8 +302,8 @@ brew install --cask tsukumistudio/tap/morndeckapp
 - ほかの持ち主 (`owner`) のタブは、名前を打たないと閉じられません。
 - 一覧の「＋」から新しいタブを開けます。シェルの実行結果は会話に表示し、タブごとに直近20件、1件につき約32 KiBまでメモリに保持します。再起動すると消えます。
 - 作業中でも追加の指示を送れます。質問や確認が出ているときは選択肢に答えてください。
-- 「共有端末」は Mac の端末と同じ画面を操作します。F12 でメニューを開けます。表示中の内容は伏せ字にならず、操作はほかの画面にも反映されます。
-- iPhone と Mac で Tailscale にログインします。ペアリング時に Serve を自動設定します。初回に HTTPS の許可を求められる場合があります。`mdeck app pair` が、iPhone で一度開く QR コードとリンクを出します。リンクは人に見せないでください。
+- タブの設定で名前、Webhook の owner、AutoYes を変更できます。
+- iPhone と Mac で Tailscale にログインします。ペアリング時に Serve を自動設定します。初回に HTTPS の許可を求められる場合があります。`mdeck app` が、iPhone で一度開く QR コードを出します。QR コードは人に見せないでください。
 
 HTTP の API は [api/README.md](../api/README.md) にあります。
 
@@ -334,7 +332,7 @@ mdeck api '{"cmd":"add_webhook","owner":"mytool","url":"https://example.com/hook
 
 ## セキュリティ
 
-- 待ち受けるのは、`~/.mdeck/mdeck.sock` (本人だけが読み書きできる Unix ソケット) と `127.0.0.1:8765` ([MornDeckApp](#morndeckapp) 向け) です。後者は、`mdeck app on` をした Tailscale 経由の自分のアカウントか、iPhone 版のトークンが無ければ断ります。どちらも、通った人はそのマシンであなたとして何でも実行できます。
+- 待ち受けるのは、`~/.mdeck/mdeck.sock` (本人だけが読み書きできる Unix ソケット) と `127.0.0.1:8765` ([MornDeckApp](#morndeckapp) 向け) です。後者は、`mdeck app` をした Tailscale 経由の自分のアカウントか、iPhone 版のトークンが無ければ断ります。どちらも、通った人はそのマシンであなたとして何でも実行できます。
 - このソケット・API・MCP を使える人は、その Mac であなたとして何でも実行できます (`open_tab` の `run`、`send`、`press_keys`)。ssh 越しに MCP を使わせる鍵は、シェルを渡すのと同じです。
 - Webhook は返事の本文を送り先へ送ります。`http://` の送り先には、本文もヘッダーの鍵も暗号化されずに流れます。
 - `~/.mdeck/events.log` に、API の呼び出し・返事・フックの内容が残ります (文字列の値はそれぞれ 300 文字で切ります)。`mcp.log` には MCP の接続ごとの `SSH_CONNECTION` (接続元のアドレス) が残ります。通知先のヘッダーの値はログに残さず、URL はホストまでしか残しません。

@@ -1,7 +1,7 @@
 import SwiftUI
 import VisionKit
 
-/// 最初の起動とつなぎ直しの画面。QR を読むか、`mdeck app pair` のリンクを貼る
+/// 最初の起動とつなぎ直しの画面。QR を読むか、`mdeck app` のリンクを貼る
 struct PairView: View {
     @Binding var notice: String?
     let onPaired: (Pairing) -> Void
