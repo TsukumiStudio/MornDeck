@@ -25,6 +25,10 @@ export interface Bridge {
   platform: string
   language: string
   /** 覚えている URL */
+  notifications(change?: {
+    field: 'notifyAsk' | 'notifyDone'
+    value: boolean
+  }): Promise<{ notifyAsk: boolean; notifyDone: boolean }>
   savedUrl(): Promise<string | null>
   connect(url: string): Promise<ConnectResult>
   disconnect(): Promise<void>

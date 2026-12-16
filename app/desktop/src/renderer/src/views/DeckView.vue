@@ -14,9 +14,10 @@ const route = useRoute()
 const router = useRouter()
 const query = ref('')
 const search = ref<HTMLInputElement>()
-const preferences = navigator.language.startsWith('ja') ? 'MornDeck の設定' : 'MornDeck settings'
+const preferences =
+  window.morndeck.language === 'ja' ? 'MornDeckApp の設定' : 'MornDeckApp settings'
 function configure(): void {
-  openSettings((body) => window.morndeck.call('/api/settings', body))
+  openSettings(window.morndeck.notifications, window.morndeck.language)
 }
 const folded = ref(new Set<string>())
 function toggle(key: string): void {

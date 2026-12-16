@@ -88,16 +88,20 @@ test('フォルダを開閉する', async () => {
   await expect(page.locator('.tab')).toHaveCount(6)
 })
 
-test('設定画面からゲージを切り替える', async () => {
-  await page.locator('.preferences-button').click()
-  await page.locator('.preferences summary').first().click()
-  const usage = page.locator('[name=usage]')
-  await expect(usage).toBeChecked()
-  await usage.uncheck()
-  await expect
-    .poll(() => deck.calls.at(-1)?.body)
-    .toMatchObject({ action: 'set', field: 'usage', value: false })
+test('アプリ通知を本体の設定に触れず保存する', async () => {
+  const open = page.locator('.preferences-button')
+  await open.click()
+  await expect(page.locator('.preferences h2')).toContainText('MornDeckApp')
+  const done = page.locator('[name=notifyDone]')
+  await expect(done).not.toBeChecked()
+  await done.check()
+  await expect(done).toBeEnabled()
   await page.locator('.preferences header button').click()
+  await open.click()
+  await expect(done).toBeChecked()
+  await done.uncheck()
+  await page.locator('.preferences header button').click()
+  expect(deck.calls.some((c) => c.path === '/api/settings')).toBe(false)
 })
 
 test('許可の確認に答える', async () => {

@@ -297,7 +297,7 @@ Enter the url that `mdeck app` shows (`https://….ts.net/mdeck`) in the app. Th
 - The mdeck server starts and stops the listener by itself. It listens on `127.0.0.1:8765` only; `mdeck app` has `tailscale serve` forward `/mdeck` to it between your devices, over HTTPS. It is never open to the internet: if Tailscale Funnel is on for the address, every request is refused.
 - Only devices signed in to the same Tailscale account as this computer get in. Other accounts and tagged devices are refused, and so are requests sent by web pages. **Any device signed in to your account can run anything on this computer as you**, so remove a lost device in the Tailscale admin console.
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
-- It notifies you when an answer is needed. Notifications for replies can be turned on in the Notifications menu.
+- Choose question and completion alerts in MornDeckApp settings on each device. The Mac app notifies you when unfocused. The iPhone app alerts you to events it receives while running. Alerts stop while the app is suspended or closed.
 - The app checks for new versions by itself and installs them when you quit.
 - Before closing another owner’s tab, check the owner shown in the dialog.
 - Use + to open a tab. Shell output appears in chat. Each tab holds up to 20 results of about 32 KiB each in memory until restart.

@@ -1,7 +1,19 @@
 import SwiftUI
+import UserNotifications
+
+private final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = AppNotifications()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+}
 
 @main
 struct MornDeckApp: App {
+    init() {
+        UNUserNotificationCenter.current().delegate = AppNotifications.shared
+    }
     var body: some Scene {
         WindowGroup {
             RootView()

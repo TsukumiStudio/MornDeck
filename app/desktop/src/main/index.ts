@@ -143,6 +143,17 @@ else {
           checkForUpdates: () => void checkForUpdates(true),
         }),
       )
+    ipcMain.handle('notifications', (_event, change) => {
+      if (
+        change &&
+        (change.field === 'notifyAsk' || change.field === 'notifyDone') &&
+        typeof change.value === 'boolean'
+      ) {
+        update({ [change.field]: change.value })
+        menu()
+      }
+      return { notifyAsk: conf.notifyAsk, notifyDone: conf.notifyDone }
+    })
     menu()
     createWindow()
     watchForUpdates()

@@ -1,4 +1,6 @@
-.preferences {
+.preferences.dialog {
+  width: min(760px, calc(100vw - 2 * var(--panel)));
+  max-width: none;
   max-height: 88dvh;
   overflow-y: auto;
 }
@@ -68,7 +70,26 @@
   text-align: left;
   cursor: pointer;
 }
-.group-toggle::before { content: '▾ '; }
-.group-toggle[aria-expanded=false]::before { content: '▸ '; }
-.group-toggle:hover { color: var(--accent); }
-@media (pointer: coarse) { .group-toggle { min-height: 44px; } }
+.group-toggle::before {
+  content: "▾ ";
+}
+.group-toggle[aria-expanded="false"]::before {
+  content: "▸ ";
+}
+.group-toggle:hover {
+  color: var(--accent);
+}
+@media (pointer: coarse) {
+  .group-toggle {
+    min-height: 44px;
+  }
+}
+
+#app-notice {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + var(--gap));
+  left: var(--panel);
+  right: var(--panel);
+  z-index: 10;
+  overflow-wrap: anywhere;
+}

@@ -894,10 +894,39 @@ $("open-form").addEventListener("submit", async (e) => {
   }
 });
 
-$("preferences").setAttribute("aria-label", LANG === "ja" ? "MornDeck の設定" : "MornDeck settings");
+const appBridge = window.webkit?.messageHandlers?.morndeck;
+function appNotifications(change) {
+  if (change) {
+    localStorage.setItem("morndeck." + change.field, String(change.value));
+    if (change.value && window.mornNotifications) appBridge.postMessage("allowNotifications");
+  }
+  return Object.fromEntries(["notifyAsk","notifyDone"].map(field => [field, localStorage.getItem("morndeck." + field) === "true"]));
+}
+
+function notifyApp(ev) {
+  if (!ev.tab || (ev.tab.id === current && !document.hidden)) return;
+  const ask = ev.event === "choices" && (!ev.tab.auto_yes || ["AskUserQuestion", "request_user_input"].includes(ev.question?.tool));
+  if (!ask && !(ev.event === "state" && ev.state === "done")) return;
+  const field = ask ? "notifyAsk" : "notifyDone";
+  if (!appNotifications()[field]) return;
+  if (window.mornNotifications) {
+    appBridge.postMessage(field);
+    return;
+  }
+  document.getElementById("app-notice")?.remove();
+  const notice = document.createElement("button");
+  notice.id = "app-notice";
+  notice.className = "primary";
+  notice.textContent = tabTitle(ev.tab) + " · " + (ask ? tr("needsAnswer") : tr("state.done"));
+  notice.onclick = () => { notice.remove(); openTab(ev.tab.id, true); };
+  document.body.append(notice);
+  setTimeout(() => notice.remove(), 6000);
+}
+
+$("preferences").setAttribute("aria-label", LANG === "ja" ? "MornDeckApp の設定" : "MornDeckApp settings");
 $("preferences").addEventListener("click", async () => {
   const { openSettings } = await import("./settings.js");
-  openSettings(body => api("api/settings", body));
+  openSettings(appNotifications, LANG, true);
 });
 
 let editing;
@@ -1036,6 +1065,7 @@ async function listen() {
             scheduleRefresh(true);
             continue;
           }
+          notifyApp(ev);
           if (ev.event === "state" && ev.tab?.id) stopped.delete(ev.tab.id);
           scheduleRefresh(ev.tab?.id === current);
         }

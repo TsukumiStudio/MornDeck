@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import UserNotifications
 
 /// Mac の mdeck app の画面 (tailscale serve の /mdeck) を出す殻。画面と API は Web 版と同じものを使う
 struct DeckView: View {
@@ -77,6 +78,7 @@ private struct DeckWebView: UIViewRepresentable {
         content.addUserScript(WKUserScript(
             source: """
             if (location.origin === \(js(origin(pairing.url)))) {
+              window.mornNotifications = true;
               try { localStorage.setItem("morndeck.token", \(js(pairing.token))); } catch (e) {}
             }
             """,
@@ -176,8 +178,27 @@ private struct DeckWebView: UIViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            if message.body as? String == "signin" {
+            guard message.frameInfo.isMainFrame, let url = message.webView?.url, isDeck(url),
+                  let key = message.body as? String else { return }
+            let center = UNUserNotificationCenter.current()
+            switch key {
+            case "signin":
                 parent.onSignin()
+            case "allowNotifications":
+                center.requestAuthorization(options: [.alert, .sound]) { [weak web = message.webView] granted, _ in
+                    DispatchQueue.main.async {
+                        web?.evaluateJavaScript("window.mornNotifications = \(granted); window.dispatchEvent(new Event('mornPermission'))")
+                    }
+                }
+            case "notifyAsk", "notifyDone":
+                let content = UNMutableNotificationContent()
+                content.title = "MornDeckApp"
+                content.body = key == "notifyAsk"
+                    ? (L.ja ? "回答が必要です" : "An agent needs your answer")
+                    : (L.ja ? "作業が完了しました" : "An agent finished working")
+                content.sound = .default
+                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { _ in }
+            default: break
             }
         }
     }

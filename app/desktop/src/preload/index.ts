@@ -5,6 +5,7 @@ const env = ipcRenderer.sendSync('env') as { platform: string; language: string 
 
 const bridge: Bridge = {
   ...env,
+  notifications: (change) => ipcRenderer.invoke('notifications', change),
   savedUrl: () => ipcRenderer.invoke('saved-url'),
   connect: (url) => ipcRenderer.invoke('connect', url),
   disconnect: () => ipcRenderer.invoke('disconnect'),
