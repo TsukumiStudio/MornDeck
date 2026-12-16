@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.47
+
+- Run `mdeck app` for the Mac URL and iPhone QR code. Tailscale Serve is configured automatically. The on, off and pair subcommands have been removed.
+- Manage tabs, hooks, webhooks and preferences in the app. The shared terminal and its API have been removed.
+- Answer Claude and Codex questions using buttons, including successive questions. Update the Mac app to 0.1.2.
+
 ## 0.5.46
 
 - MornDeckApp shows shell results in chat, refreshes the open conversation as output arrives, and accepts follow-up messages during work. Agents launched from a shell appear before the first prompt.
