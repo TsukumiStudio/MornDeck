@@ -797,6 +797,23 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
                 Ok(v) => return (status_of(&v), v),
                 Err(e) => return (503, err("server_down", &e)),
             };
+            // フックのない質問でも、選択中の番号付きメニューならGUIから回答できる。
+            let mut ans = ans;
+            if ans["state"] == "working"
+                && ans["tab"]["agent"].is_string()
+                && ans["options"].as_array().is_some_and(|opts| {
+                    opts.len() >= 2
+                        && opts
+                            .iter()
+                            .any(|o| o["selected"] == true && o["numbered"] == true)
+                })
+            {
+                ans["state"] = json!("waiting");
+                ans["tab"]["state"] = json!("waiting");
+                if ans["question"].is_null() {
+                    ans["question"] = json!({"tool":"request_user_input"});
+                }
+            }
             if ans["state"] == "done" {
                 ctx.chats.record_answer(
                     &tab,
@@ -884,7 +901,7 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             let t = now();
             let r = call(
                 sock,
-                &json!({"cmd": "choose", "tab": tab, "n": n, "wait": false}),
+                &json!({"cmd": "choose", "tab": tab, "n": n, "expected_label": v["label"], "wait": false}),
             );
             if matches!(&r, Ok(v) if v["ok"] == true) {
                 ctx.chats.append(

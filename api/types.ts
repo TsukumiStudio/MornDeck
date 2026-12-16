@@ -82,6 +82,7 @@ export interface Folders {
 
 /** `GET /api/events` の 1 行 */
 export interface DeckEvent {
+  question?: Question
   tabs?: string[]
   event: 'hello' | 'state' | 'choices' | string
   state?: TabState

@@ -40,7 +40,9 @@ function command(c: Command): void {
 /** 見ていないときに知らせる。会話の中身は出さない (通知センターに残るため) */
 function notify(e: DeckEvent): void {
   if (!e.tab || win?.isFocused()) return
-  const ask = e.event === 'choices' && !e.tab.auto_yes
+  const ask =
+    e.event === 'choices' &&
+    (!e.tab.auto_yes || ['AskUserQuestion', 'request_user_input'].includes(e.question?.tool ?? ''))
   const done = e.event === 'state' && e.state === 'done'
   if (!(ask && conf.notifyAsk) && !(done && conf.notifyDone)) return
   const { id } = e.tab

@@ -88,6 +88,7 @@ export function questionText(q: Question | string | null | undefined): {
   const first = q.input?.questions?.[0]
   if (first) return { title: first.question || first.header || '', detail: '' }
   if (q.prompt) return { title: q.prompt, detail: (q.details ?? []).join('\n') }
+  if (q.tool === 'request_user_input') return { title: q.message || '', detail: '' }
   if (q.tool) {
     const i = q.input ?? {}
     const detail = i['command'] || i['file_path'] || i['plan'] || i['url'] || i['description'] || ''

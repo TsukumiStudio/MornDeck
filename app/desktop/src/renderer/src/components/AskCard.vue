@@ -12,7 +12,9 @@ const text = ref('')
 const busy = ref(false)
 const q = computed(() => questionText(props.chat.question))
 const isQuestion = computed(
-  () => typeof props.chat.question === 'object' && props.chat.question?.tool === 'AskUserQuestion',
+  () =>
+    typeof props.chat.question === 'object' &&
+    ['AskUserQuestion', 'request_user_input'].includes(props.chat.question?.tool ?? ''),
 )
 // 起動時の確認は Esc でエージェントが終わるので、自由記述を出さない
 const free = computed(() => props.chat.state !== 'blocked')

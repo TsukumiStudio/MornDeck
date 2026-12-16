@@ -12,8 +12,7 @@ const en = {
   retry: 'Try again',
   'err.bad_url': 'Enter the address shown by mdeck app, such as https://name.network.ts.net/mdeck.',
   'err.dns': 'That computer was not found. Check that Tailscale is on here, and the spelling.',
-  'err.refused':
-    'The computer answered, but MornDeck is unavailable. Run mdeck app there.',
+  'err.refused': 'The computer answered, but MornDeck is unavailable. Run mdeck app there.',
   'err.timeout': 'No answer. The computer may be asleep or offline.',
   'err.tls': 'The secure connection failed. Use the full ….ts.net address.',
   'err.down':

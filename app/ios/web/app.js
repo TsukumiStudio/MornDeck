@@ -529,6 +529,7 @@ function questionText(q) {
   const qs = q.input?.questions;
   if (Array.isArray(qs) && qs.length) return { title: qs[0].question || qs[0].header || "", detail: "" };
   if (q.prompt) return { title: q.prompt, detail: (q.details || []).join("\n") };
+  if (q.tool === "request_user_input") return { title: q.message || "", detail: "" };
   if (q.tool) {
     const i = q.input || {};
     const detail = i.command || i.file_path || i.plan || i.url || i.description || "";
@@ -561,7 +562,7 @@ function askCard() {
   // AskUserQuestion は「Type something」に打てる。ほかの確認 (許可など) は打っても答えにならないので、断って指示として送る。
   // 起動時の確認は Esc でエージェントが終わるので、自由記述を出さない
   const free = chat.state !== "blocked";
-  const ask = chat.question?.tool === "AskUserQuestion";
+  const ask = ["AskUserQuestion", "request_user_input"].includes(chat.question?.tool);
   const list = document.createElement("div");
   list.className = "options";
   for (const o of chat.options) {

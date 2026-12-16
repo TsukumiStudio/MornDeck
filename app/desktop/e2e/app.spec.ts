@@ -135,6 +135,17 @@ test('開いたまま出力を読み、作業中にも送れる', async () => {
   expect(deck.calls.at(-1)!.body).toMatchObject({ tab: 't3', follow_up: true })
 })
 
+test('Codexの質問に選択肢で答える', async () => {
+  await page.locator('.tab', { hasText: 'deploy' }).click()
+  await expect(page.locator('.ask-q')).toHaveText('Which target?')
+  await page.locator('.option', { hasText: 'Production' }).click()
+  await expect(page.locator('.busy')).toBeVisible()
+  expect(deck.calls.at(-1)).toMatchObject({
+    path: '/api/choose',
+    body: { tab: 't6', n: 2, label: 'Production' },
+  })
+})
+
 test('タブを絞り込み、開き、閉じる', async () => {
   const filter = page.locator('input[type=search]')
   await filter.fill('pay')

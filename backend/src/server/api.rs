@@ -122,6 +122,30 @@ pub(super) fn owner_arg(req: &Value) -> Result<Option<String>, String> {
     }
 }
 
+// 複数の質問を順番に描くエージェントでは、今表示されている選択肢で問いを特定する。
+fn active_question(question: &Value, options: &[Value]) -> Value {
+    let Some(questions) = question["input"]["questions"].as_array() else {
+        return question.clone();
+    };
+    let mut result = question.clone();
+    if let Some(q) = questions.iter().find(|q| {
+        q["options"].as_array().is_some_and(|labels| {
+            !labels.is_empty()
+                && labels.len() <= options.len()
+                && labels.iter().zip(options).all(|(l, o)| {
+                    l["label"].as_str().is_some_and(|label| {
+                        o["label"]
+                            .as_str()
+                            .is_some_and(|text| text.starts_with(label))
+                    })
+                })
+        })
+    }) {
+        result["input"]["questions"] = json!([q]);
+    }
+    result
+}
+
 /// 待つ系 (open_tab / send / choose / wait / get_answer) の返し方。確認画面で止まっても時間切れでも ok:true で、state と timed_out で表す
 pub(super) fn turn_json(st: &State, i: usize, timed_out: bool) -> Value {
     let t = &st.tabs[i];
@@ -142,7 +166,7 @@ pub(super) fn turn_json(st: &State, i: usize, timed_out: bool) -> Value {
     if matches!(state, Some("waiting" | "blocked" | "auth_required"))
         || options.iter().any(|o| o["selected"] == true)
     {
-        v["question"] = t.question.clone();
+        v["question"] = active_question(&t.question, &options);
         v["options"] = json!(options);
     }
     v
@@ -549,6 +573,11 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     .iter()
                     .position(|o| o["n"] == n)
                     .ok_or_else(|| format!("not_found: no option {n}"))?;
+                if req["expected_label"].is_string()
+                    && req["expected_label"] != options[target]["label"]
+                {
+                    return Err(invalid("choices changed; refresh and choose again"));
+                }
                 // カーソルの印を除いた画面。数字を押した後もこれが同じなら、同じメニューが残っている
                 let plain = |term: &Term<Listener>| -> Vec<String> {
                     screen_lines(term)
@@ -559,7 +588,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 let before = plain(&t.term);
                 press_choice(t, &options, target).map_err(|e| format!("failed: {e}"))?;
                 let logged = json!({
-                    "question": inputlog::question_text(&t.question),
+                    "question": inputlog::question_text(&active_question(&t.question,&options)),
                     "choice": options[target]["label"].as_str().map(inputlog::summary),
                 });
                 let hidden = inputlog::no_echo(t);
@@ -798,7 +827,10 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 req.clone()
             };
             let agent = req["agent"].as_str().unwrap_or("agent").to_string();
-            let ask = req["tool"] == "AskUserQuestion";
+            let ask = matches!(
+                req["tool"].as_str(),
+                Some("AskUserQuestion" | "request_user_input")
+            );
             let event = req["event"].as_str().unwrap_or("");
             let state = match event {
                 "SessionStart" => Some("idle"),
@@ -1441,7 +1473,7 @@ pub(super) fn wants_yes(t: &Tab) -> bool {
     t.auto_yes
         && !matches!(
             t.question["tool"].as_str(),
-            Some("AskUserQuestion" | "ExitPlanMode")
+            Some("AskUserQuestion" | "request_user_input" | "ExitPlanMode")
         )
 }
 
@@ -1594,8 +1626,25 @@ pub(super) fn screen_waits(s: &Shared, st: &mut State) {
             continue;
         }
         let lines = screen_lines(&t.term);
+        let is_question = lines
+            .iter()
+            .rev()
+            .find(|l| l.trim().starts_with("Field ") || l.trim().starts_with("Question "))
+            .is_some_and(|l| l.trim().starts_with("Question "));
         match (t.state, field_prompt(&lines)) {
             // 自動 Yes でも、答えられない確認と、押しても画面が変わらなかった確認は人に回す
+            (Some("working" | "waiting"), Some((q, details)))
+                if is_question
+                    && (t.state == Some("working")
+                        || t.screen_wait
+                        || t.question["tool"] == "request_user_input") =>
+            {
+                t.question = json!({"tool":"request_user_input","prompt":q,"details":details});
+                t.screen_wait = true;
+                if t.state != Some("waiting") {
+                    to.push((t.id, "waiting"));
+                }
+            }
             (Some("working"), Some((q, details)))
                 if !wants_yes(t)
                     || yes_choice(&parse_options(&lines)).is_none()

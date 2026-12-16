@@ -123,7 +123,8 @@ pub(super) fn unnumbered_options(lines: &[String]) -> Vec<Value> {
 pub(super) fn field_prompt(lines: &[String]) -> Option<(String, Vec<String>)> {
     let field = |t: &str| {
         t.strip_prefix("Field ")
-            .and_then(|r| r.split_once('/'))
+            .or_else(|| t.strip_prefix("Question "))
+            .and_then(|r| r.split_once('/').or_else(|| r.split_once(" of ")))
             .is_some_and(|(a, b)| {
                 let b = b.split_once(" (").map_or(b, |(n, _)| n);
                 [a, b]

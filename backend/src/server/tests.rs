@@ -3664,6 +3664,11 @@ printf '\033[2J\033[Hsubmitted\r\n'; sleep 30
     );
     assert_eq!(r["state"], "waiting", "{r}");
     assert_eq!(r["options"][1]["label"], "Blue", "{r}");
+    assert_eq!(
+        r["question"]["input"]["questions"][0]["question"],
+        "Second?"
+    );
+    assert!(api(json!({"cmd":"choose","tab":id,"n":1,"expected_label":"Apple"})).is_err());
     // 最後の問い。確かめの画面は mdeck が Submit する (返事は来ないので短く待つ)
     let _ = api(json!({"cmd": "choose", "tab": id, "n": 1, "timeout_ms": 1500}));
     let got = (0..30).find_map(|_| {
@@ -6008,4 +6013,20 @@ fn shell_detects_agents_before_the_first_turn_and_allows_follow_up() {
     send["follow_up"] = json!(true);
     assert_eq!(super::api(&s, &send).unwrap()["ok"], true);
     close_group_tabs(&s, &dir);
+}
+
+#[test]
+fn codex_question_requires_a_selected_menu() {
+    for header in ["Question 1/2", "Question 2 of 2"] {
+        let mut rows = vec![
+            header.to_owned(),
+            "Which folder?".into(),
+            "› 1. Work".into(),
+            "  2. Home".into(),
+            "enter to submit".into(),
+        ];
+        assert_eq!(super::field_prompt(&rows).unwrap().0, "Which folder?");
+        rows[2] = "  1. Work".into();
+        assert_eq!(super::field_prompt(&rows), None);
+    }
 }

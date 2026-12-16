@@ -50,7 +50,7 @@ export async function fakeDeck() {
     }),
     tab('t5', 'logs', 'infra', { agent: null, state: null, model: null, effort: null }),
     tab('t6', 'deploy', 'infra', {
-      state: 'idle',
+      state: 'waiting',
       last: say(90000, 'agent', 'Staging is on the new image.'),
     }),
   ]
@@ -110,6 +110,17 @@ export async function fakeDeck() {
           return reply({ tabs })
         case '/api/chat':
           t.unread = false
+          if (t.id === 't6' && t.state === 'waiting')
+            return reply({
+              tab: t,
+              state: t.state,
+              messages: [],
+              question: { tool: 'request_user_input', prompt: 'Which target?' },
+              options: [
+                { n: 1, label: 'Staging' },
+                { n: 2, label: 'Production' },
+              ],
+            })
           return reply({
             tab: t,
             state: t.state,
