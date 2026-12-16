@@ -2,6 +2,12 @@
 
 Mac 用のアプリの版。MornDeck (`mdeck`) の版は [CHANGELOG.md](../../CHANGELOG.md)。
 
+## 0.1.3
+
+- Set question and completion notifications separately on each device in MornDeckApp settings.
+- Manage webhook destinations from Tab settings in a wider dialog. Other server preferences stay in the terminal.
+- Save tab changes or confirm closing a tab without typing its name. Use MornDeck 0.5.48 with MornDeckApp 0.1.3 on Mac.
+
 ## 0.1.2
 
 - Use the app settings and tab settings directly. The shared terminal has been removed.

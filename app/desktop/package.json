@@ -1,7 +1,7 @@
 {
   "name": "morndeckapp",
   "productName": "MornDeckApp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Desktop app for MornDeck: each terminal tab as a chat",
   "author": "TsukumiStudio",
   "homepage": "https://github.com/TsukumiStudio/MornDeck",
