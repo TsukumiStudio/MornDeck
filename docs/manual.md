@@ -299,7 +299,7 @@ Enter the url that `mdeck app` shows (`https://….ts.net/mdeck`) in the app. Th
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
 - It notifies you when an answer is needed. Notifications for replies can be turned on in the Notifications menu.
 - The app checks for new versions by itself and installs them when you quit.
-- A tab with another `owner` closes only after you type its name.
+- Before closing another owner’s tab, check the owner shown in the dialog.
 - Use + to open a tab. Shell output appears in chat. Each tab holds up to 20 results of about 32 KiB each in memory until restart.
 - You can send follow-ups while an agent works. Answer any visible choices first.
 - In Tab settings, edit the name, webhook owner and AutoYes.

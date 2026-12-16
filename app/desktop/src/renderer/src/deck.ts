@@ -129,8 +129,8 @@ export async function updateTab(body: object): Promise<Reply<object>> {
   if (v.ok) await loadTabs()
   return v
 }
-export async function closeTab(id: string, confirm: string): Promise<Reply<object>> {
-  const v = await call<object>('/api/close', { tab: id, confirm })
+export async function closeTab(id: string): Promise<Reply<object>> {
+  const v = await call<object>('/api/close', { tab: id, confirm: id })
   if (v.ok) await loadTabs()
   return v
 }

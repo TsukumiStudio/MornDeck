@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { APP_OWNER, type Tab } from '@api/types'
+import type { Tab } from '@api/types'
 import { ref } from 'vue'
 import { tabs, updateTab } from '../deck'
 import { tr } from '../i18n'
@@ -11,9 +11,6 @@ const name = ref(tab.name ?? '')
 const owner = ref(tab.owner ?? '')
 const autoYes = ref(!!tab.auto_yes)
 const owners = [...new Set(tabs.value.map((t) => t.owner).filter(Boolean))]
-const foreign = tab.owner && tab.owner !== APP_OWNER
-const original = tab.name || tab.id
-const typed = ref('')
 const error = ref('')
 const busy = ref(false)
 
@@ -25,7 +22,7 @@ async function submit(): Promise<void> {
     name: name.value.trim(),
     owner: owner.value.trim(),
     auto_yes: autoYes.value,
-    confirm: typed.value.trim(),
+    confirm: tab.id,
   })
   busy.value = false
   if (result.ok) emit('close')
@@ -51,18 +48,10 @@ async function submit(): Promise<void> {
     </datalist>
     <label class="check"><input v-model="autoYes" type="checkbox" />{{ tr('autoYes') }}</label>
     <p class="hint">{{ tr('autoYesHint') }}</p>
-    <template v-if="foreign">
-      <label for="confirm">{{ tr('closeConfirm', { name: original }) }}</label>
-      <input id="confirm" v-model="typed" autocomplete="off" spellcheck="false" />
-    </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="actions">
       <button type="button" class="secondary" @click="emit('close')">{{ tr('cancel') }}</button>
-      <button
-        type="submit"
-        class="primary"
-        :disabled="busy || (!!foreign && typed.trim() !== original)"
-      >
+      <button type="submit" class="primary" :disabled="busy">
         {{ tr('save') }}
       </button>
     </div>

@@ -61,7 +61,6 @@ const STRINGS = {
     closeTitle: "Close {name}?",
     closeBody: "The agent in this tab stops. This cannot be undone.",
     closeForeign: "This tab belongs to {owner}. Another bot may be using it.",
-    closeConfirm: "Type {name} to confirm",
     otherAnswer: "Or type an answer",
     declineWith: "Or decline with new instructions",
     answer: "Answer",
@@ -121,7 +120,6 @@ const STRINGS = {
     closeTitle: "{name} を閉じますか？",
     closeBody: "このタブのエージェントは止まります。元に戻せません。",
     closeForeign: "このタブは {owner} のものです。ほかの bot が使っているかもしれません。",
-    closeConfirm: "確かめるため {name} と入力してください",
     otherAnswer: "または答えを入力",
     declineWith: "断って別の指示を入力",
     answer: "答える",
@@ -896,7 +894,6 @@ $("open-form").addEventListener("submit", async (e) => {
   }
 });
 
-// ほかの持ち主 (bot) のタブは、名前を打たないと閉じられない
 $("preferences").setAttribute("aria-label", LANG === "ja" ? "MornDeck の設定" : "MornDeck settings");
 $("preferences").addEventListener("click", async () => {
   const { openSettings } = await import("./settings.js");
@@ -911,9 +908,6 @@ $("edit-tab").addEventListener("click", () => {
   $("edit-owner").value = editing.owner || "";
   $("owners").replaceChildren(...Array.from(new Set(tabs.map(t => t.owner).filter(Boolean)), o => new Option(o, o)));
   $("edit-auto").checked = !!editing.auto_yes;
-  $("edit-foreign").hidden = !editing.owner || editing.owner === "morndeck-app";
-  $("edit-label").textContent = tr("closeConfirm", { name: editing.name || editing.id });
-  $("edit-confirm").value = "";
   $("edit-error").hidden = true;
   $("edit-dialog").showModal();
 });
@@ -926,10 +920,10 @@ $("edit-form").addEventListener("submit", async e => {
   try {
     const v = await api("api/update", {
       tab: editing.id, name: $("edit-name").value.trim(), owner: $("edit-owner").value.trim(),
-      auto_yes: $("edit-auto").checked, confirm: $("edit-confirm").value.trim()
+      auto_yes: $("edit-auto").checked, confirm: editing.id
     });
     if (!v.ok) {
-      $("edit-error").textContent = v.error?.code === "confirm" ? $("edit-label").textContent : v.error?.message;
+      $("edit-error").textContent = v.error?.message;
       $("edit-error").hidden = false;
       return;
     }
@@ -951,10 +945,6 @@ $("close-tab").addEventListener("click", () => {
   const foreign = tab.owner && tab.owner !== "morndeck-app";
   $("close-title").textContent = tr("closeTitle", { name });
   $("close-body").textContent = foreign ? tr("closeForeign", { owner: tab.owner }) + (LANG === "ja" ? "" : " ") + tr("closeBody") : tr("closeBody");
-  $("close-confirm-row").hidden = !foreign;
-  $("close-confirm-label").textContent = tr("closeConfirm", { name });
-  $("close-confirm").value = "";
-  $("close-confirm").required = !!foreign;
   $("close-error").hidden = true;
   $("close-dialog").showModal();
 });
@@ -963,9 +953,9 @@ $("close-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!closing) return;
   try {
-    const v = await api("api/close", { tab: closing.id, confirm: $("close-confirm").value.trim() });
+    const v = await api("api/close", { tab: closing.id, confirm: closing.id });
     if (!v.ok) {
-      $("close-error").textContent = v.error?.code === "confirm" ? tr("closeConfirm", { name: tabTitle(closing) }) : v.error?.message || "";
+      $("close-error").textContent = v.error?.message || "";
       $("close-error").hidden = false;
       return;
     }

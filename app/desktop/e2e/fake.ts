@@ -165,7 +165,7 @@ export async function fakeDeck() {
           Object.assign(t, { name: body['name'], owner: body['owner'], auto_yes: body['auto_yes'] })
           return reply({ tab: t })
         case '/api/close':
-          if (t.owner && t.owner !== 'morndeck-app' && body['confirm'] !== t.name)
+          if (t.owner && t.owner !== 'morndeck-app' && body['confirm'] !== t.id)
             return reply({ error: { code: 'confirm', message: 'confirm' } }, 409)
           tabs.splice(tabs.indexOf(t), 1)
           return reply({})

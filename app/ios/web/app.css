@@ -527,8 +527,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   color: var(--text);
   width: 100%;
 }
-.sheet #open-cwd, .sheet #open-name, .sheet #close-confirm { font-family: var(--mono); font-size: 15px; }
-#close-confirm-row { display: grid; gap: var(--gap); margin-top: var(--gap); }
+.sheet #open-cwd, .sheet #open-name { font-family: var(--mono); font-size: 15px; }
 .sheet .actions { display: flex; justify-content: flex-end; gap: var(--gap); margin-top: var(--panel); }
 .sheet .actions .primary { margin-top: 0; padding: 0 var(--section); }
 .hint { color: var(--text-2); font-size: 0.8rem; }
