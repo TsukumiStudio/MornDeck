@@ -6,7 +6,7 @@ enum L {
 
     static var tagline: String { ja ? "Mac の mdeck のタブと、チャットで話す" : "Chat with the tabs of mdeck on your Mac" }
     static var stepsTitle: String { ja ? "はじめに" : "Before you start" }
-    static var step1: String { ja ? "この端末に Tailscale を入れ、Mac と同じアカウントでログインします。" : "Install Tailscale on this device and sign in to the same account as your Mac." }
+    static var step1: String { ja ? "Mac と同じ Wi-Fi につなぎます。外出先では Tailscale を使えます。" : "Use the same Wi-Fi as your Mac. For remote access, use Tailscale." }
     static var step2: String { ja ? "Mac で mdeck app を実行し、出た QR コードを用意します。" : "Run mdeck app on your Mac to get a QR code." }
     static var scan: String { ja ? "QR コードを読む" : "Scan QR code" }
     static var paste: String { ja ? "リンクを貼り付け" : "Paste the link" }

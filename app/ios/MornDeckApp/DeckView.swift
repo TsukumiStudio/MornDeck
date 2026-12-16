@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import WebKit
 import UserNotifications
@@ -14,22 +15,36 @@ struct DeckView: View {
     @State private var failure: String?
     @State private var reloads = 0
 
+    @State private var remote = false
+    private var route: Pairing {
+        var result = pairing
+        if !remote, let local = pairing.local { result.url = local }
+        return result
+    }
+
     private var start: URL {
-        guard let tab, var c = URLComponents(url: pairing.url, resolvingAgainstBaseURL: false) else { return pairing.url }
+        guard let tab, var c = URLComponents(url: route.url, resolvingAgainstBaseURL: false) else { return route.url }
         c.queryItems = [URLQueryItem(name: "tab", value: tab)]
-        return c.url ?? pairing.url
+        return c.url ?? route.url
     }
 
     var body: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             DeckWebView(
-                pairing: pairing,
+                pairing: route,
                 start: start,
                 reloads: reloads,
-                onLoad: { failure = $0 },
+                onLoad: { error in
+                    if error != nil && route.url != pairing.url {
+                        remote = true
+                        failure = nil
+                    } else { failure = error }
+                },
+                onDisconnect: { if route.url != pairing.url { remote = true } },
                 onSignin: { onUnpair(L.tokenRejected) }
             )
+            .id(route.url)
             .ignoresSafeArea()
             .opacity(failure == nil ? 1 : 0)
             if let failure {
@@ -46,7 +61,7 @@ struct DeckView: View {
                     HStack(spacing: 12) {
                         Button(L.unpair) { onUnpair(nil) }
                             .buttonStyle(.bordered)
-                        Button(L.retry) { reloads += 1 }
+                        Button(L.retry) { remote = false; reloads += 1 }
                             .buttonStyle(.borderedProminent)
                     }
                     .controlSize(.large)
@@ -65,6 +80,7 @@ private struct DeckWebView: UIViewRepresentable {
     let reloads: Int
     /// 読み込めたら nil、だめなら理由
     let onLoad: (String?) -> Void
+    let onDisconnect: () -> Void
     let onSignin: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -73,6 +89,7 @@ private struct DeckWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
+        if pairing.url == pairing.local { config.websiteDataStore = .nonPersistent() }
         let content = WKUserContentController()
         // 画面は localStorage のトークンを読む。読み込みの前に、つないだ先の場所でだけ入れておく
         content.addUserScript(WKUserScript(
@@ -96,7 +113,7 @@ private struct DeckWebView: UIViewRepresentable {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.allowsBackForwardNavigationGestures = true
-        web.load(URLRequest(url: start))
+        web.load(URLRequest(url: start, timeoutInterval: pairing.url == pairing.local ? 5 : 30))
         context.coordinator.loadedReloads = reloads
         return web
     }
@@ -105,7 +122,7 @@ private struct DeckWebView: UIViewRepresentable {
         context.coordinator.parent = self
         if context.coordinator.loadedReloads != reloads {
             context.coordinator.loadedReloads = reloads
-            web.load(URLRequest(url: start))
+            web.load(URLRequest(url: start, timeoutInterval: pairing.url == pairing.local ? 5 : 30))
         }
     }
 
@@ -158,6 +175,24 @@ private struct DeckWebView: UIViewRepresentable {
             return nil
         }
 
+        func webView(_ web: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            let space = challenge.protectionSpace
+            let pair = parent.pairing
+            guard pair.url == pair.local else { return completionHandler(.performDefaultHandling, nil) }
+            guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+                  space.host.lowercased() == pair.url.host?.lowercased(), space.port == pair.url.port,
+                  let trust = space.serverTrust,
+                  let cert = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
+                  SHA256.hash(data: SecCertificateCopyData(cert) as Data).map({ String(format: "%02x", $0) }).joined() == pair.pin
+            else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                parent.onLoad(L.networkFailure(NSURLErrorServerCertificateUntrusted))
+                return
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        }
+
         func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
             parent.onLoad(nil)
             UNUserNotificationCenter.current().getNotificationSettings { [weak web] settings in
@@ -188,6 +223,8 @@ private struct DeckWebView: UIViewRepresentable {
                   let key = message.body as? String else { return }
             let center = UNUserNotificationCenter.current()
             switch key {
+            case "offline":
+                if parent.pairing.url == parent.pairing.local { parent.onDisconnect() }
             case "signin":
                 parent.onSignin()
             case "allowNotifications":

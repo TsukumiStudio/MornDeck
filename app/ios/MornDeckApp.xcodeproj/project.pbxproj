@@ -270,6 +270,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = MornDeckApp;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Mac の mdeck app が出す QR コードを読むために使います。";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "同じ Wi-Fi 上の MornDeck に接続します。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -297,6 +298,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = MornDeckApp;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Mac の mdeck app が出す QR コードを読むために使います。";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "同じ Wi-Fi 上の MornDeck に接続します。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

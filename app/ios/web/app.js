@@ -1093,6 +1093,7 @@ async function listen() {
       }
     }
     setConn(false);
+    if (wait >= 2000) window.webkit?.messageHandlers?.morndeck?.postMessage("offline");
     await new Promise((res) => setTimeout(res, wait));
     wait = Math.min(wait * 2, 15000);
   }

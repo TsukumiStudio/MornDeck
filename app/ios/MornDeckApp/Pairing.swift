@@ -4,7 +4,9 @@ import Security
 /// `mdeck app` が出すリンク (`https://<host>/mdeck/#token=<16 進 64 文字>`) の中身。
 /// `morndeckapp://pair?link=<そのリンク>` (QR をカメラで読んだときにアプリで開く形) も受ける
 struct Pairing: Equatable, Codable {
-    let url: URL
+    var url: URL
+    var local: URL?
+    var pin: String?
     let token: String
 
     init(url: URL, token: String) {
@@ -24,12 +26,21 @@ struct Pairing: Equatable, Codable {
               let r = fragment.range(of: "token=[0-9a-fA-F]{64}", options: .regularExpression)
         else { return nil }
         token = String(fragment[r].dropFirst("token=".count))
+        let params = URLComponents(string: "?" + fragment)?.queryItems
+        if let addr = params?.first(where: { $0.name == "lan" })?.value {
+            guard let digest = params?.first(where: { $0.name == "pin" })?.value,
+                  digest.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil,
+                  addr.range(of: "^[A-Za-z0-9.-]+:8766$", options: .regularExpression) != nil,
+                  let endpoint = URL(string: "https://\(addr.lowercased())/mdeck/") else { return nil }
+            local = endpoint
+            pin = digest
+        }
         c.fragment = nil
         c.query = nil
         if c.path.hasSuffix("/index.html") { c.path.removeLast("index.html".count) }
         if !c.path.hasSuffix("/") { c.path += "/" }
         guard let u = c.url else { return nil }
-        url = u
+        url = (u.host?.lowercased() == local?.host && u.port == local?.port) ? (local ?? u) : u
     }
 
     /// 端末の中だけに置く (iCloud のキーチェーンへは同期しない)
