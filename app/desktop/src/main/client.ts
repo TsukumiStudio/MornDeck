@@ -1,3 +1,4 @@
+import { localRoute } from './lan'
 import { API_VERSION, type DeckEvent, type Info, type Reply } from '@api/types'
 import type { ConnectError, ConnectResult } from '../shared'
 import { normalizeUrl } from './url'
@@ -37,6 +38,13 @@ function reasonOfReply(status: number, code: string | undefined): ConnectError {
 
 /** MornDeck との通信。画面 (renderer) からの通信には Origin が付いて断られるので、main プロセスで行う */
 export class Client {
+  private local: ReturnType<typeof localRoute> = null
+  private remote: string | null = null
+
+  private request(url: string, path: string, init: RequestInit) {
+    return this.local?.base === url ? this.local.fetch(path, init) : fetch(url + path, init)
+  }
+
   private base: string | null = null
   private stream: AbortController | null = null
 
@@ -48,6 +56,31 @@ export class Client {
   async connect(raw: string): Promise<ConnectResult> {
     const url = normalizeUrl(raw)
     if (!url) return { ok: false, reason: 'bad_url' }
+    const local = localRoute(raw)
+    if (local) {
+      try {
+        const response = await local.fetch('/api/info', {
+          headers: HEADERS,
+          signal: AbortSignal.timeout(5000),
+        })
+        const info = (await response.json()) as Reply<Info>
+        if (info.ok && info.name === 'MornDeck' && info.api === API_VERSION) {
+          this.close()
+          this.local = local
+          this.remote = url
+          this.base = local.base
+          void this.listen(local.base)
+          return { ok: true, url, version: info.version }
+        }
+      } catch (e) {
+        if (url === local.base) {
+          void local.close()
+          return { ok: false, reason: reasonOf(e) }
+        }
+      }
+      void local.close()
+      if (url === local.base) return { ok: false, reason: 'not_morndeck' }
+    }
     let status: number
     let v: Reply<Info> | null
     try {
@@ -70,6 +103,8 @@ export class Client {
     if (v.api > API_VERSION) return { ok: false, reason: 'old_app', detail: v.version }
     if (v.api < API_VERSION) return { ok: false, reason: 'old_server', detail: v.version }
     this.close()
+    this.local = localRoute(raw)
+    this.remote = url
     this.base = url
     void this.listen(url)
     return { ok: true, url, version: v.version }
@@ -78,6 +113,9 @@ export class Client {
   close(): void {
     this.stream?.abort()
     this.stream = null
+    void this.local?.close()
+    this.local = null
+    this.remote = null
     this.base = null
   }
 
@@ -87,7 +125,7 @@ export class Client {
     // 画面から来る文字なので、API の外は呼ばせない
     if (!/^\/api\/[a-z/]+(\?[\w%=&.-]*)?$/.test(path)) return fail('invalid', 'bad path')
     try {
-      const r = await fetch(this.base + path, {
+      const r = await this.request(this.base, path, {
         method: body === undefined ? 'GET' : 'POST',
         headers: body === undefined ? HEADERS : { ...HEADERS, 'Content-Type': 'application/json' },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -112,12 +150,14 @@ export class Client {
         const quiet = new AbortController()
         let timer = setTimeout(() => quiet.abort(), 45_000)
         try {
-          const r = await fetch(`${url}/api/events`, {
+          const r = await this.request(url, '/api/events', {
             headers: HEADERS,
             redirect: 'error',
             signal: AbortSignal.any([abort.signal, quiet.signal]),
           })
           if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`)
+          if (abort.signal.aborted) return
+          this.base = url
           this.onOnline(true)
           wait = 1000
           const text = new TextDecoder()
@@ -145,6 +185,7 @@ export class Client {
       }
       if (abort.signal.aborted) return
       this.onOnline(false)
+      if (this.local && this.remote) url = url === this.local.base ? this.remote : this.local.base
       await new Promise((r) => setTimeout(r, wait))
       wait = Math.min(wait * 2, MAX_WAIT)
     }

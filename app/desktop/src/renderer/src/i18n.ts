@@ -7,7 +7,7 @@ const en = {
   connect: 'Connect',
   connecting: 'Connecting…',
   connectNeeds:
-    'Both computers need Tailscale, signed in to the same account. Nothing is open to the internet.',
+    'On Wi-Fi, use mdeck app --copy and paste the private link here. Tailscale is optional for remote access.',
   back: 'Back',
   retry: 'Try again',
   'err.bad_url': 'Enter the address shown by mdeck app, such as https://name.network.ts.net/mdeck.',
@@ -98,7 +98,7 @@ const jp: Record<Key, string> = {
   connect: 'つなぐ',
   connecting: 'つないでいます…',
   connectNeeds:
-    'どちらのパソコンも、同じアカウントで Tailscale にログインしている必要があります。インターネットには公開しません。',
+    '同じ Wi-Fi では mdeck app --copy でコピーした専用リンクを貼ってください。外出先では Tailscale が使えます。',
   back: '戻る',
   retry: 'もう一度',
   'err.bad_url':

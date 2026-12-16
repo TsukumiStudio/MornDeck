@@ -44,7 +44,7 @@ async function submit(): Promise<void> {
         id="url"
         ref="input"
         v-model="url"
-        type="text"
+        :type="url.includes('#') ? 'password' : 'text'"
         inputmode="url"
         autocomplete="off"
         autocapitalize="off"

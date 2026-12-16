@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 
 export interface Settings {
   url: string | null
+  pairing?: string
   bounds: { x?: number; y?: number; width: number; height: number }
   /** 回答が必要なときに知らせる */
   notifyAsk: boolean

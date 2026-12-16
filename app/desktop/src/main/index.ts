@@ -1,5 +1,15 @@
 import type { DeckEvent } from '@api/types'
-import { app, BrowserWindow, ipcMain, Menu, Notification, screen, session, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  Notification,
+  safeStorage,
+  screen,
+  session,
+  shell,
+} from 'electron'
 import { join } from 'node:path'
 import type { Command } from '../shared'
 import { Client } from './client'
@@ -122,13 +132,27 @@ else {
     })
     ipcMain.handle('saved-url', () => conf.url)
     ipcMain.handle('connect', async (_e, url: unknown) => {
-      const r = await client.connect(String(url))
-      if (r.ok && r.url !== conf.url) update({ url: r.url })
+      let input = String(url).trim()
+      if (input === conf.url && conf.pairing) {
+        try {
+          input = safeStorage.decryptString(Buffer.from(conf.pairing, 'base64'))
+        } catch {
+          /* 別の Mac の設定 */
+        }
+      }
+      const r = await client.connect(input)
+      if (r.ok) {
+        const pairing =
+          input.includes('&lan=') && safeStorage.isEncryptionAvailable()
+            ? safeStorage.encryptString(input).toString('base64')
+            : undefined
+        update({ url: r.url, pairing })
+      }
       return r
     })
     ipcMain.handle('disconnect', () => {
       client.close()
-      update({ url: null })
+      update({ url: null, pairing: undefined })
     })
     ipcMain.handle('call', (_e, path: unknown, body: unknown) => client.call(String(path), body))
     const menu = () =>
