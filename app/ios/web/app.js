@@ -929,6 +929,11 @@ $("preferences").addEventListener("click", async () => {
   openSettings(appNotifications, LANG, true);
 });
 
+$("manage-webhooks").addEventListener("click", async () => {
+  const { openWebhooks } = await import("./settings.js");
+  openWebhooks(body => api("api/settings", body), LANG, $("edit-owner").value);
+});
+
 let editing;
 $("edit-tab").addEventListener("click", () => {
   editing = tabs.find(t => t.id === current);

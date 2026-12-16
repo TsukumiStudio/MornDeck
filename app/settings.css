@@ -21,43 +21,37 @@
   justify-content: flex-start;
   min-height: 44px;
 }
-.preferences details {
-  padding-block: var(--gap);
-  border-bottom: 1px solid var(--line);
-}
-.preferences summary {
-  cursor: pointer;
-  font-weight: 600;
-  line-height: 44px;
-}
 .preferences p {
   margin-top: var(--panel);
   overflow-wrap: anywhere;
 }
-.preferences progress {
-  width: 100%;
-  accent-color: var(--accent);
-}
-.preferences button,
-.preferences select {
-  margin: var(--gap) var(--gap) 0 0;
+.preferences button {
   min-height: 40px;
+  margin: var(--gap) var(--gap) 0 0;
 }
-.preferences input[type="number"] {
-  width: 7em;
+.preferences.webhooks {
+  width: min(920px, calc(100vw - 2 * var(--panel)));
 }
-.preferences input:not([type="checkbox"]),
-.preferences select {
+.preferences.webhooks form,
+.preferences.webhooks form > div {
+  min-width: 0;
+}
+.preferences.webhooks input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
   background: var(--bg);
   color: inherit;
   padding: var(--gap);
   border: 1px solid var(--line);
   border-radius: var(--gap);
   font: inherit;
-}
-.preferences input[type="password"] {
-  width: 100%;
   margin-top: var(--gap);
+}
+.preferences.webhooks input[type="password"],
+.preferences.webhooks input[type="text"] {
+  font-family: monospace;
 }
 .group-toggle {
   display: block;

@@ -95,6 +95,10 @@ export async function fakeDeck() {
       if (raw) calls.push({ path, body })
       const t = find(url.searchParams.get('tab') ?? body['tab'])
       switch (path) {
+        case '/api/settings':
+          return reply({
+            destinations: [{ owner: 'release-bot', host: 'https://example.org/…', id: 'abcdef' }],
+          })
         case '/api/info':
           return reply({ name: 'MornDeck', version: '0.6.0', api: 1 })
         case '/api/tabs':

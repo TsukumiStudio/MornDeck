@@ -6,3 +6,8 @@ export function openSettings(
   }) => Promise<Notifications>,
   language: string,
 ): Promise<void>;
+export function openWebhooks(
+  call: (body: object) => Promise<unknown>,
+  language: string,
+  owner: string,
+): void;

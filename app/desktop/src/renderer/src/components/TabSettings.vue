@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Tab } from '@api/types'
+import { openWebhooks } from '../../../../../settings.js'
 import { ref } from 'vue'
 import { tabs, updateTab } from '../deck'
 import { tr } from '../i18n'
@@ -14,6 +15,13 @@ const owners = [...new Set(tabs.value.map((t) => t.owner).filter(Boolean))]
 const error = ref('')
 const busy = ref(false)
 
+function manage(): void {
+  openWebhooks(
+    (body) => window.morndeck.call('/api/settings', body),
+    window.morndeck.language,
+    owner.value,
+  )
+}
 async function submit(): Promise<void> {
   if (busy.value) return
   busy.value = true
@@ -43,6 +51,7 @@ async function submit(): Promise<void> {
       autocomplete="off"
       spellcheck="false"
     />
+    <button class="secondary manage-webhooks" type="button" @click="manage">Webhook…</button>
     <datalist id="owners">
       <option v-for="o in owners" :key="o ?? ''" :value="o ?? ''"></option>
     </datalist>
