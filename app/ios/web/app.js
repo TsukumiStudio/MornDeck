@@ -931,16 +931,27 @@ $("preferences").addEventListener("click", async () => {
 
 $("manage-webhooks").addEventListener("click", async () => {
   const { openWebhooks } = await import("./settings.js");
-  openWebhooks(body => api("api/settings", body), LANG, $("edit-owner").value);
+  openWebhooks(body => api("api/settings", body), LANG, $("edit-owner").value, refreshOwners);
 });
 
 let editing;
+async function refreshOwners(destinations) {
+  const tab = editing;
+  const { ownerOptions } = await import("./settings.js");
+  const result = destinations || (await api("api/settings", {action:"read"})).destinations;
+  if (editing !== tab || !result) return;
+  const select = $("edit-owner");
+  const value = select.value;
+  const options = ownerOptions(tab.owner, result);
+  select.replaceChildren(new Option(LANG === "ja" ? "指定なし" : "None",""), ...options.map(o=>new Option(o,o)));
+  select.value = !value || options.includes(value) ? value : tab.owner || "";
+}
 $("edit-tab").addEventListener("click", () => {
   editing = tabs.find(t => t.id === current);
   if (!editing) return;
   $("edit-name").value = editing.name || "";
-  $("edit-owner").value = editing.owner || "";
-  $("owners").replaceChildren(...Array.from(new Set(tabs.map(t => t.owner).filter(Boolean)), o => new Option(o, o)));
+  $("edit-owner").replaceChildren(new Option(editing.owner || (LANG === "ja" ? "指定なし" : "None"),editing.owner || ""));
+  refreshOwners().catch(onError);
   $("edit-auto").checked = !!editing.auto_yes;
   $("edit-error").hidden = true;
   $("edit-dialog").showModal();

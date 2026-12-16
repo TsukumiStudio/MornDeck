@@ -97,7 +97,10 @@ export async function fakeDeck() {
       switch (path) {
         case '/api/settings':
           return reply({
-            destinations: [{ owner: 'release-bot', host: 'https://example.org/…', id: 'abcdef' }],
+            destinations: [
+              { owner: 'work', host: 'https://example.org/…', id: 'abc123' },
+              { owner: 'release-bot', host: 'https://example.org/…', id: 'abcdef' },
+            ],
           })
         case '/api/info':
           return reply({ name: 'MornDeck', version: '0.6.0', api: 1 })

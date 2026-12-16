@@ -87,3 +87,14 @@
   z-index: 10;
   overflow-wrap: anywhere;
 }
+#edit-owner {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--gap);
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+}

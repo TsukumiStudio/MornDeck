@@ -195,7 +195,8 @@ test('タブを絞り込み、開き、閉じる', async () => {
 test('画面共有なしでタブ設定を保存する', async () => {
   await page.locator('.chat-head .icon').first().click()
   await page.locator('#edit-name').fill('renamed')
-  await page.locator('#edit-owner').fill('work')
+  await expect(page.locator('input#edit-owner')).toHaveCount(0)
+  await page.locator('select#edit-owner').selectOption('work')
   await page.locator('.dialog input[type=checkbox]').uncheck()
   await page.locator('.dialog .primary').click()
   await expect(page.locator('.chat-title h1')).toHaveText('renamed')

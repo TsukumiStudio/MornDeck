@@ -90,7 +90,17 @@ function popup(title, t) {
   return { el, dialog, status, content, button };
 }
 
-export function openWebhooks(call, language, initialOwner) {
+export function ownerOptions(current, destinations = []) {
+  return [
+    ...new Set(
+      ["morndeck-app", current, ...destinations.map((d) => d.owner)].filter(
+        Boolean,
+      ),
+    ),
+  ].sort();
+}
+
+export function openWebhooks(call, language, initialOwner, onChange) {
   const t = (ja, en) => (language === "ja" ? ja : en);
   const { el, dialog, status, content, button } = popup(
     t("Webhook の管理", "Manage webhooks"),
@@ -124,7 +134,10 @@ export function openWebhooks(call, language, initialOwner) {
         throw new Error(
           v.error?.message || t("設定を取得できません", "Settings unavailable"),
         );
-      if (v.destinations) render(v);
+      if (v.destinations) {
+        onChange?.(v.destinations);
+        render(v);
+      }
       status.textContent =
         "http" in v
           ? "HTTP " + (v.http || "—")
