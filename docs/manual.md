@@ -280,7 +280,7 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 
 ## MornDeckApp
 
-MornDeckApp shows each tab as a chat: tabs on the left, the conversation on the right, options as buttons. It is a separate app, and connects to MornDeck by its url alone.
+MornDeckApp shows each tab as a chat: tabs on the left, the conversation on the right, options as buttons. Use it on the same Wi-Fi or remotely with Tailscale.
 
 ```bash
 mdeck app
@@ -292,10 +292,10 @@ Install the app on the computer you use it from. It runs on macOS 13 or later fo
 brew install --cask tsukumistudio/tap/morndeckapp
 ```
 
-Enter the url that `mdeck app` shows (`https://….ts.net/mdeck`) in the app. The same url works on the Mac that runs MornDeck.
+On the same Wi-Fi, run `mdeck app --copy` on the host Mac and paste the private link in MornDeckApp. Allow local network access. Tailscale is optional.
 
-- The mdeck server starts and stops the listener by itself. It listens on `127.0.0.1:8765` only; `mdeck app` has `tailscale serve` forward `/mdeck` to it between your devices, over HTTPS. It is never open to the internet: if Tailscale Funnel is on for the address, every request is refused.
-- Only devices signed in to the same Tailscale account as this computer get in. Other accounts and tagged devices are refused, and so are requests sent by web pages. **Any device signed in to your account can run anything on this computer as you**, so remove a lost device in the Tailscale admin console.
+- `mdeck app` enables HTTPS on port 8766 for peers on the same private IPv4 subnet. The app checks the paired certificate. **Anyone with the private link or QR code can execute commands on this machine. Keep both private.**
+- For remote access, sign in to Tailscale on both devices before pairing. If the LAN is unavailable, the app tries Tailscale. Existing Tailscale URLs still work on Mac.
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
 - Choose question and completion alerts in MornDeckApp settings on each device. The Mac app notifies you when unfocused. The iPhone app alerts you to events it receives while running. Alerts stop while the app is suspended or closed.
 - The app checks for new versions by itself and installs them when you quit.
@@ -303,7 +303,7 @@ Enter the url that `mdeck app` shows (`https://….ts.net/mdeck`) in the app. Th
 - Use + to open a tab. Shell output appears in chat. Each tab holds up to 20 results of about 32 KiB each in memory until restart.
 - You can send follow-ups while an agent works. Answer any visible choices first.
 - In Tab settings, edit the name, webhook owner and AutoYes.
-- Sign in to Tailscale on both devices. On the Mac, pairing configures Serve automatically. Tailscale may ask you to enable HTTPS the first time. `mdeck app` prints a QR code to open once on the phone. Do not share the link.
+- On iPhone, scan the QR code from `mdeck app`. Scan again once to add LAN access to an older pairing.
 
 The HTTP API is described in [api/README.md](../api/README.md) (Japanese).
 
@@ -332,7 +332,7 @@ With `owner`, the webhook receives only the events of tabs with the same `owner`
 
 ## Security
 
-- MornDeck listens on `~/.mdeck/mdeck.sock`, a Unix socket that only you can read and write, and on `127.0.0.1:8765` for [MornDeckApp](#morndeckapp). The latter refuses everyone except your own Tailscale account (after `mdeck app`) and the token of the iPhone app. Whoever gets in can run anything on the computer as you.
+- MornDeck uses a private Unix socket, `127.0.0.1:8765` for Tailscale and TCP 8766 for [MornDeckApp](#morndeckapp) LAN access after pairing setup.
 - Anyone who can use this socket, the API or MCP can run anything on the Mac as you (`run` in `open_tab`, `send`, `press_keys`). An ssh key that may use MCP is as powerful as a shell.
 - Webhooks send the reply text to the receiver. To an `http://` URL, the text and the header secrets travel unencrypted.
 - `~/.mdeck/events.log` records API calls, replies and hook payloads; each string value is cut at 300 characters. `mcp.log` records the `SSH_CONNECTION` (client address) of each MCP session. Webhook header values are not logged, and webhook URLs are logged only up to the host.

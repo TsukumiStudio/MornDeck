@@ -4,12 +4,14 @@ MornDeck (`backend/`) が出し、MornDeckApp (`app/`) が使う HTTP の API �
 
 ## つなぎ方
 
-- 土台の URL は `https://<マシン名>.<network>.ts.net/mdeck` (利用者が入れるもの)。その後ろに下の表のパスを付ける。
-- リクエストには必ず `X-MornDeck-App: 1` を付ける。`Origin` の付いたリクエストは断るので、Electron では画面 (renderer) からでなく main プロセスから呼ぶ。
+- Tailscale 経由の土台の URL は `https://<マシン名>.<network>.ts.net/mdeck` (利用者が入れるもの)。その後ろに下の表のパスを付ける。
+- Tailscale の身元で通すリクエストには必ず `X-MornDeck-App: 1` を付ける。`Origin` の付いたリクエストは断るので、Electron では画面 (renderer) からでなく main プロセスから呼ぶ。
 - 本人の確認は Tailscale に任せる。`tailscale serve` の付ける身元が MornDeck のマシンの持ち主と同じなら通る。アプリは何も送らない。
 - 通らないときは 403 で、`error.code` が理由: `app_only` (ヘッダーが無い・Origin がある)、`no_identity` (タグ付きの端末など)、`not_owner` (別のアカウント)、`funnel` (インターネットに公開されている)、`wrong_host` (名前が違う)。
 - 最初に `GET /api/info` を呼ぶ。`name` が `MornDeck` なら相手は合っている。`api` は、前のアプリが使えなくなる変え方をしたときに上がる番号 (今は 1)。
-- 今の iPhone 版だけは `Authorization: Bearer <トークン>` を使う。
+- LAN 接続と iPhone 版は `Authorization: Bearer <トークン>` を使う。
+
+LAN では同じサブネットの HTTPS 8766 番ポートに接続し、QR または専用リンクで取得した SHA-256 とサーバー証明書のハッシュを照合してからトークンを送る。Tailscale の身元ヘッダーは使わない。
 
 ## 一覧
 
