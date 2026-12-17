@@ -18,7 +18,8 @@ export function localRoute(raw: string) {
   const base = 'https://' + host.toLowerCase() + '/mdeck'
   // HTTP の書き込みを許す前に QR と同じ証明書かを確認する。共有セッションは使わない。
   const dial = buildConnector({
-    family: 4,
+    // 同じ Mac の .local はループバックを先に返すことがある。次の候補も試す。
+    autoSelectFamily: true,
     rejectUnauthorized: false,
     maxCachedSessions: 0,
     timeout: 3500,

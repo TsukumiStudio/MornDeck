@@ -41,13 +41,16 @@ test('LAN の証明書が一致したときだけ認証付きの HTTP を送る'
     )
     const bad = localRoute(link + '0'.repeat(64))!
     const good = localRoute(link + pin)!
+    const named = localRoute(link.replaceAll('127.0.0.1', 'localhost') + pin)!
     try {
       await expect(bad.fetch('/api/info', {})).rejects.toThrow()
       expect(received).toBe(0)
       expect(await (await good.fetch('/api/info', {})).text()).toBe('ok')
-      expect(received).toBe(1)
+      // localhost が IPv6 も返す環境で IPv4 だけの待ち受けにつなぐ。
+      expect(await (await named.fetch('/api/info', {})).text()).toBe('ok')
+      expect(received).toBe(2)
     } finally {
-      await Promise.all([bad.close(), good.close()])
+      await Promise.all([bad.close(), good.close(), named.close()])
       server.close()
     }
   } finally {
