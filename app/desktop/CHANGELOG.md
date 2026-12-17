@@ -2,6 +2,10 @@
 
 Mac 用のアプリの版。MornDeck (`mdeck`) の版は [CHANGELOG.md](../../CHANGELOG.md)。
 
+## 0.1.5
+
+- 同じ Wi-Fi で MornDeck に直接接続できます。接続先の Mac で `mdeck app --copy` を実行して専用リンクを貼り付けると、次回から LAN を優先します。
+
 ## 0.1.4
 
 - Check for updates 30 seconds after launch and every hour after that.
