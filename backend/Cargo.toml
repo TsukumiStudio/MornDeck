@@ -19,7 +19,7 @@ ratatui = { version = "0.30.2", features = ["unstable-backend-writer"] }
 rcgen = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-sha2 = "0.10"
+sha2 = "0.11"
 
 # macOS の通知 (MornDeck.app の名前で出す)
 [target.'cfg(target_os = "macos")'.dependencies]
