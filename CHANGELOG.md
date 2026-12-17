@@ -2,7 +2,7 @@
 
 Releases use the section whose heading is the version number as their notes.
 
-## 0.5.49
+## 0.5.50
 
 - 同じ Wi-Fi で MornDeckApp に直接接続できます。iPhone は `mdeck app` の QR、Mac は `mdeck app --copy` の専用リンクで登録します。外出先では引き続き Tailscale を利用できます。
 
