@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# このコミットが main の Jenkins で合格していれば 0、記録が無い・途中・失敗・調べられないときは 1: ci/main-passed.sh <commit>
-# タグのビルドも同じ名前 (context) で記録を書くので、main のビルドを指すものだけを見る。新しい順に並ぶので、先頭が最後の結果
+# このコミットの macOS の検査 (Test の test ジョブ) が main で合格していれば 0、記録が無い・途中・失敗・調べられないときは 1: ci/main-passed.sh <commit>
+# main への push で動いた実行だけを見る。やり直した実行は最後の結果を見る
 set -euo pipefail
-state=$(gh api "repos/TsukumiStudio/MornDeck/commits/$1/statuses?per_page=100" --jq '[.[]
-  | select(.context == "continuous-integration/jenkins/branch")
-  | select(.creator.login == "TsukumiStudioDev")
-  | select(.target_url | startswith("https://jenkins.tsukumistudio.com/job/TsukumiStudio/job/MornDeck/job/main/"))
-  ][0].state // "none"') || state=unknown
-echo "main での Jenkins の結果: $state"
+repo=${GITHUB_REPOSITORY:-TsukumiStudio/MornDeck}
+state=$(
+  run=$(gh api "repos/$repo/actions/workflows/test.yml/runs?head_sha=$1&branch=main&event=push&per_page=1" --jq '.workflow_runs[0].id // empty') || exit 1
+  [ -n "$run" ] || { echo none; exit 0; }
+  gh api "repos/$repo/actions/runs/$run/jobs" --jq '[.jobs[] | select(.name == "test")][0].conclusion // "running"'
+) || state=unknown
+echo "main での macOS の検査: $state"
 [ "$state" = success ]
