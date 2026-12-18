@@ -43,9 +43,14 @@ jobs:
         run: cargo check --locked --target x86_64-apple-darwin
       - name: Cask template parses
         run: ruby -c packaging/morndeck.rb.in
+      # テストはタブでログインシェルを起動する。ランナーを動かすユーザーの ~/.zshrc を読むと起動が遅く、5 秒の待ちに間に合わないことがある。
+      # 履歴 (~/.zsh_history) にも書くので、HOME を空のフォルダにする
       - name: cargo test
         run: |
           set -o pipefail
+          export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
           cargo test --locked 2>&1 | tee test.log || { grep -E 'panicked|^    [a-z:_]+$' test.log | head -20 | sed 's/^/::error::/'; exit 1; }
       - name: end-to-end (server, hooks, send, restart)
         run: cargo build --locked && ci/e2e.sh target/debug/mdeck
