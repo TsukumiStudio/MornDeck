@@ -1,100 +1,174 @@
 name: Release
 
+# vN.N.N のタグで、mac 版の署名・GitHub Release・Homebrew tap の更新と、Windows 版・Linux 版の公開まで進む。
+# main での手動実行は、mac 版の手順を何も公開せずに試す (sign を付けたときだけ MornNotary に署名を依頼する)
 on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and notarize the mac app through MornNotary, and keep it as an artifact
+        type: boolean
+        default: false
   push:
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions: {}
 
 jobs:
-  # mac 版のリリース (署名・Release 作成・tap 更新) は Jenkins (Jenkinsfile) が行う。
-  # このジョブは変数 MORN_RELEASE_AUTOMATION を true にしたときだけ動く (Jenkins から戻すとき。Jenkins 側は MORN_RELEASE_DRY_RUN を true に)
+  # mac 版。セルフホストのランナーは、main と vN.N.N のタグ以外の ref のジョブを開始フックで断る。
+  # タグでは変数 MORN_RELEASE_AUTOMATION が true のときだけ動く (Jenkins のリリースを止めてから true にする)
   release:
-    if: vars.MORN_RELEASE_AUTOMATION == 'true'
-    runs-on: macos-latest
+    if: github.event_name == 'workflow_dispatch' || vars.MORN_RELEASE_AUTOMATION == 'true'
+    runs-on: [self-hosted, morndeck]
     timeout-minutes: 60
     permissions:
       contents: write
+      # ci/main-passed.sh が main の Test の結果を読む
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      PUBLISH: ${{ github.event_name == 'push' }}
+      SIGN: ${{ github.event_name == 'push' || inputs.sign }}
+      # ランナーを動かすユーザーは GitHub にログインしている。gh と git はそのログインを使わず、手順ごとのトークンだけを使う:
+      # 手順が自分のトークンを渡さなければこのリポジトリのトークンになり、git はキーチェーンでなく gh にトークンを聞く
+      GH_TOKEN: ${{ github.token }}
+      GIT_CONFIG_NOSYSTEM: 1
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: credential.https://github.com.helper
+      GIT_CONFIG_VALUE_0: '!gh auth git-credential'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ignore the gh and git settings of the runner's user
+        run: |
+          mkdir -p "$RUNNER_TEMP/gh"
+          echo "GH_CONFIG_DIR=$RUNNER_TEMP/gh" >> "$GITHUB_ENV"
+          echo "GIT_CONFIG_GLOBAL=$RUNNER_TEMP/gitconfig" >> "$GITHUB_ENV"
       - name: Check release secrets
         env:
           MORN_NOTARY_TOKEN: ${{ secrets.MORN_NOTARY_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          set -euo pipefail
           for name in MORN_NOTARY_TOKEN HOMEBREW_TAP_TOKEN; do
             if [ -z "${!name:-}" ]; then echo "::error::Set ${name} in Actions secrets."; exit 1; fi
           done
-      - name: Check version matches tag
+          # 期限の切れたトークンは、署名や公開の前にここで止める
+          test "$(GH_TOKEN=$MORN_NOTARY_TOKEN gh api repos/matsufriends/MornNotary --jq .permissions.push)" = true
+          test "$(GH_TOKEN=$HOMEBREW_TAP_TOKEN gh api repos/TsukumiStudio/homebrew-tap --jq .permissions.push)" = true
+      - name: Version and release notes from CHANGELOG.md
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          test "$(cargo pkgid -p mdeck | sed 's/.*[#@]//')" = "$VERSION"
+          VERSION=$(cargo pkgid -p mdeck | sed 's/.*[#@]//')
+          if [ "$GITHUB_EVENT_NAME" = push ]; then test "$VERSION" = "${GITHUB_REF_NAME#v}"; fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-      - name: Release notes from CHANGELOG.md
-        run: |
           awk -v v="$VERSION" '$0 == "## " v {on=1; next} /^## /{on=0} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "::error::CHANGELOG.md に ## ${VERSION} の節が無い"; exit 1; fi
-      - name: cargo test
+          cat "$RUNNER_TEMP/notes.md"
+      # 同じコミットが main で合格していれば、検査・テスト・E2E を繰り返さない。記録が無ければ全部通す
+      - name: Passed on main?
+        run: if ci/main-passed.sh "$GITHUB_SHA"; then echo "PASSED_ON_MAIN=true" >> "$GITHUB_ENV"; fi
+      - name: Lint
+        if: env.PASSED_ON_MAIN != 'true'
         run: |
-          set -o pipefail
-          cargo test --locked 2>&1 | tee test.log || { grep -E 'panicked|^    [a-z:_]+$' test.log | head -20 | sed 's/^/::error::/'; exit 1; }
-      - run: zsh build.sh
-      - name: Sign and notarize via MornNotary
+          python3 packaging/licenses.py --check
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo check --locked --target x86_64-apple-darwin
+          ruby -c packaging/morndeck.rb.in
+      - name: cargo test
+        if: env.PASSED_ON_MAIN != 'true'
+        run: cargo test --locked 2>&1 | tee test.log || { grep -E 'panicked|^    [a-z:_]+$' test.log | head -20 | sed 's/^/::error::/'; exit 1; }
+      - name: end-to-end (server, hooks, send, restart)
+        if: env.PASSED_ON_MAIN != 'true'
+        run: cargo build --locked && ci/e2e.sh target/debug/mdeck
+      - name: Build
+        run: |
+          zsh build.sh
+          ci/verify-app.sh dist/MornDeck.app "$VERSION"
+      - name: 'Sign: request'
+        if: env.SIGN == 'true'
         env:
           GH_TOKEN: ${{ secrets.MORN_NOTARY_TOKEN }}
         run: |
-          set -euo pipefail
-          gh auth setup-git
+          mkdir "$RUNNER_TEMP/notary-state"
           gh repo clone matsufriends/MornNotary "$RUNNER_TEMP/MornNotary" -- --depth 1
-          bash "$RUNNER_TEMP/MornNotary/sign.sh" dist/MornDeck.app
+          bash "$RUNNER_TEMP/MornNotary/sign.sh" request dist/MornDeck.app "$RUNNER_TEMP/notary-state"
+      - name: 'Sign: wait'
+        if: env.SIGN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MORN_NOTARY_TOKEN }}
+        run: bash "$RUNNER_TEMP/MornNotary/sign.sh" wait "$RUNNER_TEMP/notary-state"
+      - name: 'Sign: fetch'
+        if: env.SIGN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.MORN_NOTARY_TOKEN }}
+        run: |
+          bash "$RUNNER_TEMP/MornNotary/sign.sh" fetch "$RUNNER_TEMP/notary-state"
           mv dist/MornDeck-signed.zip dist/MornDeck.app.zip
       - name: Verify what will be published
+        if: env.SIGN == 'true'
         run: |
-          set -euo pipefail
-          ditto -x -k dist/MornDeck.app.zip "$RUNNER_TEMP/verify"
-          app="$RUNNER_TEMP/verify/MornDeck.app"
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          ditto -x -k dist/MornDeck.app.zip "$out"
+          app="$out/MornDeck.app"
           codesign --verify --strict --deep -vv "$app"
           assessed=$(spctl --assess --type execute -vv "$app" 2>&1) || true
           echo "$assessed"
           grep -q 'Notarized Developer ID' <<<"$assessed"
           xcrun stapler validate "$app"
-          test "$(lipo -archs "$app/Contents/MacOS/mdeck" | tr ' ' '\n' | sort | xargs)" = "arm64 x86_64"
-          test -s "$app/Contents/Resources/THIRD_PARTY_LICENSES"
-          test "$("$app/Contents/MacOS/mdeck" --version)" = "mdeck $VERSION"
+          ci/verify-app.sh "$app" "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGN == 'true' && env.PUBLISH != 'true'
+        with:
+          name: MornDeck
+          path: dist/MornDeck.app.zip
+          retention-days: 1
+          if-no-files-found: error
       - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: env.PUBLISH == 'true'
         run: |
-          set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/MornDeck.app.zip THIRD_PARTY_LICENSES --clobber
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/MornDeck.app.zip THIRD_PARTY_LICENSES --clobber -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$GITHUB_REF_NAME" dist/MornDeck.app.zip THIRD_PARTY_LICENSES --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$GITHUB_REF_NAME" dist/MornDeck.app.zip THIRD_PARTY_LICENSES --notes-file "$RUNNER_TEMP/notes.md" --verify-tag -R "$GITHUB_REPOSITORY"
           fi
       - name: Update Homebrew tap
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
-          set -euo pipefail
-          SHA=$(shasum -a 256 dist/MornDeck.app.zip | awk '{print $1}')
-          gh auth setup-git
-          gh repo clone TsukumiStudio/homebrew-tap tap -- --depth 1
-          mkdir -p tap/Casks
-          sed -e "s/@VERSION@/${VERSION}/g" -e "s/@SHA256@/${SHA}/g" packaging/morndeck.rb.in > tap/Casks/morndeck.rb
-          ruby -c tap/Casks/morndeck.rb
-          cd tap
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          sha=$(shasum -a 256 dist/MornDeck.app.zip | awk '{print $1}')
+          tap="$RUNNER_TEMP/tap"
+          gh repo clone TsukumiStudio/homebrew-tap "$tap" -- --depth 1
+          mkdir -p "$tap/Casks"
+          sed -e "s/@VERSION@/${VERSION}/g" -e "s/@SHA256@/${sha}/g" packaging/morndeck.rb.in > "$tap/Casks/morndeck.rb"
+          ruby -c "$tap/Casks/morndeck.rb"
+          cd "$tap"
+          git diff
+          # コミットの名義は、push するトークンの持ち主にする
+          login=$(gh api user --jq .login)
+          git config user.name "$login"
+          git config user.email "$(gh api user --jq .id)+${login}@users.noreply.github.com"
           git add Casks/morndeck.rb
-          if ! git diff --cached --quiet; then
-            git commit -m "morndeck ${VERSION}"
-            git pull --rebase origin main
-            git push origin HEAD:main
+          git diff --cached --quiet || git commit -m "morndeck ${VERSION}"
+          if [ "$PUBLISH" != true ]; then
+            # 手動実行はここまで。トークンが tap に push できなければ、この dry-run で落ちる
+            git push --dry-run origin HEAD:main
+            exit 0
           fi
+          # 同じ tap に push する別のリリース (MornRunner) が間に入ることがある
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep $((attempt * 5))
+          done
+          exit 1
 
   # mac 版の Release と tap の更新ができるまで待つ (Jenkins か上の release が作る)。下の publish はこれを待つ
   mac-release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -120,6 +194,7 @@ jobs:
   # Windows 版の zip。mdeck.exe は MornNotary で署名する
   # mac のリリースを待たずに並べて作る。リリースへ載せるところだけ mac-release を待つ
   windows-package:
+    if: github.event_name == 'push'
     uses: ./.github/workflows/windows-package.yml
     permissions:
       contents: read
@@ -165,7 +240,7 @@ jobs:
 
   # Linux 版の tar.gz。リポジトリの変数 LINUX_RELEASE を true にするまでは動かない (mac のリリースはそのまま)
   linux-package:
-    if: vars.LINUX_RELEASE == 'true'
+    if: github.event_name == 'push' && vars.LINUX_RELEASE == 'true'
     uses: ./.github/workflows/linux-package.yml
     permissions:
       contents: read
@@ -189,3 +264,16 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c ./*.sha256)
           gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz dist/*.tar.gz.sha256 --clobber -R "$GITHUB_REPOSITORY"
+
+  # 配った cask を使い捨ての Homebrew に入れて、起動できることを確かめる。
+  # Jenkins がリリースする間は Jenkins が行うので、変数 MORN_RELEASE_AUTOMATION が true のときだけ動く
+  install-check:
+    if: github.event_name == 'push' && vars.MORN_RELEASE_AUTOMATION == 'true'
+    needs: mac-release
+    runs-on: [self-hosted, morndeck]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/install-check.sh "${GITHUB_REF_NAME#v}"
