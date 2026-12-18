@@ -24,12 +24,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # macOS の検査は Jenkins (Jenkinsfile) が main と同じリポジトリの PR で行う。Jenkins が拾わない fork の PR だけここで行う
+  # macOS。PR (fork と Dependabot を含む) は GitHub のランナー、main はセルフホストのランナーで動かす。
+  # セルフホストのランナーは、PR と main 以外の ref のジョブを開始フックで断る
   test:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "morndeck"]') || 'macos-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: THIRD_PARTY_LICENSES is up to date
         run: python3 packaging/licenses.py --check
       - name: cargo fmt
@@ -38,12 +41,19 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Intel build compiles
         run: cargo check --locked --target x86_64-apple-darwin
+      - name: Cask template parses
+        run: ruby -c packaging/morndeck.rb.in
       - name: cargo test
         run: |
           set -o pipefail
           cargo test --locked 2>&1 | tee test.log || { grep -E 'panicked|^    [a-z:_]+$' test.log | head -20 | sed 's/^/::error::/'; exit 1; }
       - name: end-to-end (server, hooks, send, restart)
         run: cargo build --locked && ci/e2e.sh target/debug/mdeck
+      # 配るものと同じ組み立て (両アーキテクチャ・アドホック署名)。リリースでは署名し直したものを配る
+      - name: Build the app as released
+        run: |
+          zsh build.sh
+          ci/verify-app.sh dist/MornDeck.app "$(cargo pkgid -p mdeck | sed 's/.*[#@]//')"
 
   # Linux 版
   linux:
