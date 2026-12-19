@@ -114,6 +114,8 @@ final class Monitor {
             popover.performClose(nil)
         } else {
             refresh()
+            // 初期値 320×320 のまま位置を決めると、一覧の展開後に上端が画面からはみ出す。
+            if let view = popover.contentViewController?.view { popover.contentSize = view.fittingSize }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
