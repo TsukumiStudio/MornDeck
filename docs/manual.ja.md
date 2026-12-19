@@ -10,6 +10,15 @@
 
 新しい版が出るとサイドバーに出ます。更新は設定の「Check for updates」で行います。サーバーも新しい版で起動し直します。`brew upgrade --cask morndeck` だけで更新したときは、`mdeck restart` を実行するまで古い版のサーバーが動き続けます。どちらの場合もタブは戻り、エージェントは会話を再開します。
 
+### メニューバーでセッションを見る
+
+macOS 13 以降で、リポジトリのルートから `app/menubar/install.sh` を実行します。ビルドには Xcode または Command Line Tools が必要です。
+
+- ログイン中、標準の mdeck サーバーが動いている間だけ、メニューバーに「作業中／全タブ数」が出ます。シェルで実行中のコマンドも作業中に含みます。
+- アイコンを押すと、タブ名・エージェント・フォルダで検索できます。「要確認」には回答待ち、起動時の確認、ログインが必要なタブが出ます。
+- 2 秒間応答がないと警告に変わります。確認に使うのはローカルの `list_tabs` だけです。サーバーを起動したり、タブを既読にしたりしません。
+- `app/menubar/install.sh uninstall` で表示とログイン時の起動を解除できます。
+
 ## Windows
 
 `mdeck.exe` は Windows でそのまま動き、署名済みです (Azure Artifact Signing)。winget は登録の審査中で、まだ使えません。通ったら `winget install TsukumiStudio.MornDeck` で入れられるようになり、`mdeck` のコマンドが PATH に入ります (新しく開いた端末から)。

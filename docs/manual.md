@@ -10,6 +10,15 @@ Other tools are also called `mdeck` (Markdown slide tools on crates.io, npm and 
 
 The sidebar tells you when a new version is out. Update with "Check for updates" in the settings; it also restarts the server on the new version. After a plain `brew upgrade --cask morndeck`, the old server keeps running until you run `mdeck restart`. Either way the tabs come back and the agents resume their conversations.
 
+### Sessions in the menu bar
+
+On macOS 13 or later, run `app/menubar/install.sh` from the repository root. Building the helper requires Xcode or Command Line Tools.
+
+- At login the helper starts watching the default local mdeck server. While the server is running, the menu bar shows working tabs / total tabs. Running shell commands count as work.
+- Click the icon to search by tab name, agent or folder. “Needs input” includes questions, startup prompts and sign-in requests.
+- A warning replaces the count after two seconds without a response. The helper only requests `list_tabs` over the local socket. It never starts the server or marks a tab as read.
+- Run `app/menubar/install.sh uninstall` to remove the helper and its login item.
+
 ## Windows
 
 `mdeck.exe` runs natively and is signed (Azure Artifact Signing). winget is under review and does not work yet; once it is accepted, `winget install TsukumiStudio.MornDeck` will install it and add the `mdeck` command to PATH (in newly opened terminals).
