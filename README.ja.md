@@ -46,9 +46,9 @@ install -D -m 755 "mdeck-$v-linux-$a/mdeck" ~/.local/bin/mdeck   # ~/.local/bin 
 
 更新・設定・API・MCP・Webhook・セキュリティは[マニュアル](docs/manual.ja.md)にあります。MornDeck を操作するエージェント向けは[エージェント向けガイド](docs/agent-guide.md) (英語) です。
 
-## MornDeckApp
+## Web
 
-タブをチャットの相手として見せる、別の Mac 用アプリです。Tailscale でつながる自分のほかのパソコンからも使えます: [説明書](docs/manual.ja.md#morndeckapp)。
+このPCでは [localhost](http://localhost:8765/) を開きます。ほかのPCやスマホからは同じ Tailscale アカウントで接続します。[Web版の使い方](docs/manual.ja.md#web)
 
 ## アンインストール
 

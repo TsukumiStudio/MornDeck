@@ -1,17 +1,13 @@
-# MornDeckApp の API
+# MornDeck Web API
 
-MornDeck (`backend/`) が出し、MornDeckApp (`app/`) が使う HTTP の API です。型は [types.ts](types.ts)。
+`backend/src/web.rs` が配信し、`app/web/` が使う HTTP API。型は [types.ts](types.ts)。API バージョンは 2。
 
-## つなぎ方
+## 接続
 
-- Tailscale 経由の土台の URL は `https://<マシン名>.<network>.ts.net/mdeck` (利用者が入れるもの)。その後ろに下の表のパスを付ける。
-- Tailscale の身元で通すリクエストには必ず `X-MornDeck-App: 1` を付ける。`Origin` の付いたリクエストは断るので、Electron では画面 (renderer) からでなく main プロセスから呼ぶ。
-- 本人の確認は Tailscale に任せる。`tailscale serve` の付ける身元が MornDeck のマシンの持ち主と同じなら通る。アプリは何も送らない。
-- 通らないときは 403 で、`error.code` が理由: `app_only` (ヘッダーが無い・Origin がある)、`no_identity` (タグ付きの端末など)、`not_owner` (別のアカウント)、`funnel` (インターネットに公開されている)、`wrong_host` (名前が違う)。
-- 最初に `GET /api/info` を呼ぶ。`name` が `MornDeck` なら相手は合っている。`api` は、前のアプリが使えなくなる変え方をしたときに上がる番号 (今は 1)。
-- LAN 接続と iPhone 版は `Authorization: Bearer <トークン>` を使う。
-
-LAN では同じサブネットの HTTPS 8766 番ポートに接続し、QR または専用リンクで取得した SHA-256 とサーバー証明書のハッシュを照合してからトークンを送る。Tailscale の身元ヘッダーは使わない。
+- `/mdeck/` を基準に、下の表のパスを連結する。ローカルのトップページも同じ API を使う。
+- ページと同じオリジンから `X-MornDeck-Web: 1` を付けて呼ぶ。POST には一致する Origin と `Content-Type: application/json` が必要。CORS、Bearer 認証、別サイトからの操作は受け付けない。
+- ローカルでは接続元の利用者を照合する。Tailscale Serve 経由では、専用の転送パス・ホスト名・アカウントが一致し、Funnel が無効であることを確認する。
+- 403 の理由は `error.code` に入る。`wrong_origin`、`wrong_host`、`no_identity`、`not_owner`、`funnel` を区別する。
 
 ## 一覧
 
@@ -25,7 +21,7 @@ LAN では同じサブネットの HTTPS 8766 番ポートに接続し、QR ま�
 | `POST /api/interrupt` `{tab}` | Esc を送る。任意のキーを送る口は開けない |
 | `POST /api/answer` `{tab, text, question?}` | 選択肢に自由記述で答える。`press_keys` で文字、続けて Enter。1 行だけ |
 | `GET /api/folders` | 新しいタブのフォルダの候補 (開いているタブのフォルダを新しい順) と `home` |
-| `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `true` |
+| `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `false` |
 | `POST /api/close` `{tab, confirm?}` | `close_tab`。`owner` が `morndeck-app` でも空でもないタブ (ほかの bot のもの) は、`confirm` にタブの名前か id が無いと 409 |
 | `POST /api/settings` `{action, ...}` | Webhook の一覧・追加・変更・テスト・削除。Webhook の URL はホストまでを返す |
 | `POST /api/update` `{tab, name, owner, auto_yes, confirm?}` | タブ設定を更新する。別の owner の場合は元の名前か ID を confirm に指定する |

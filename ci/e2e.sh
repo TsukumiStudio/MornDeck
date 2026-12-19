@@ -187,7 +187,7 @@ keys '\t'
 see '^> echo Alpha_ *$'
 echo "ok: completion preview"
 
-# 7. サーバーと一緒に MornDeckApp 向けの待ち受けが動き、tailscale serve の身元で持ち主だけを通す (tailscale は偽物)
+# 7. サーバーと一緒に Web 画面の待ち受けが動き、tailscale serve の身元で持ち主だけを通す (tailscale は偽物)
 "$M" kill >/dev/null
 P=$((20000 + RANDOM % 20000))
 cat > "$T/bin/tailscale" <<S
@@ -201,30 +201,32 @@ case "\$*" in
 esac
 S
 chmod +x "$T/bin/tailscale"
-export MDECK_APP_PORT=$P
+export MDECK_WEB_PORT=$P
 "$M" tabs >/dev/null
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$P/" && break; sleep 0.2; done
 for old in on off pair; do
   if "$M" app "$old" >/dev/null 2>&1; then exit 1; fi
 done
-"$M" app > "$T/app-output"
+"$M" web on > "$T/app-output"
+curl -fsS -H 'X-MornDeck-Web: 1' "http://127.0.0.1:$P/mdeck/api/tabs" > "$T/tabs"
+grep -q '"tabs"' "$T/tabs"
 grep -q 'https://e2e.t.ts.net/mdeck' "$T/app-output"
 if grep -q '#token=' "$T/app-output"; then exit 1; fi
-S=$(cat "$T/.mdeck/app/serve-path")
+read -r S < "$T/.mdeck/app/serve-path"
 code() { curl -s -o /dev/null -w '%{http_code}' -H 'Host: e2e.t.ts.net' "$@"; }
-me=(-H 'X-MornDeck-App: 1' -H 'Tailscale-User-Login: me@example.com')
+me=(-H 'X-MornDeck-Web: 1' -H 'Tailscale-User-Login: me@example.com')
 test "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/tabs")" = 200
-test "$(code "${me[@]}" "http://127.0.0.1:$P/api/tabs")" = 401
+test "$(code "${me[@]}" "http://127.0.0.1:$P/api/tabs")" = 403
 test "$(code "${me[@]}" -H 'Origin: https://evil.example' "http://127.0.0.1:$P/$S/api/tabs")" = 403
-test "$(code -H 'X-MornDeck-App: 1' -H 'Tailscale-User-Login: you@example.com' "http://127.0.0.1:$P/$S/api/tabs")" = 403
+test "$(code -H 'X-MornDeck-Web: 1' -H 'Tailscale-User-Login: you@example.com' "http://127.0.0.1:$P/$S/api/tabs")" = 403
 # 再起動しても待ち受けが戻り、サーバーを止めると一緒に止まる
 "$M" restart >/dev/null
 for _ in $(seq 50); do [ "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/info")" = 200 ] && break; sleep 0.2; done
 test "$(code "${me[@]}" "http://127.0.0.1:$P/$S/api/info")" = 200
-"$M" app > "$T/app-again"
+"$M" web > "$T/app-again"
 cmp "$T/app-output" "$T/app-again"
 "$M" kill >/dev/null
 for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$P/" || break; sleep 0.2; done
 if curl -s -o /dev/null "http://127.0.0.1:$P/"; then echo "the gateway outlived the server"; exit 1; fi
-unset MDECK_APP_PORT
-echo "ok: MornDeckApp gateway"
+unset MDECK_WEB_PORT
+echo "ok: Web gateway"

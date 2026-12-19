@@ -1,4 +1,4 @@
-// MornDeck が出す HTTP の API の型。説明は README.md。変えるときは backend/src/app.rs と一緒に変える
+// MornDeck が出す HTTP の API の型。説明は README.md。変えるときは backend/src/web.rs と一緒に変える
 
 export type TabState =
   | 'starting'
@@ -63,7 +63,7 @@ export type Reply<T> = ({ ok: true } & T) | { ok: false; error: ApiError }
 export interface Info {
   name: string
   version: string
-  /** 前のアプリが使えなくなる変え方をしたときに上がる番号 */
+  /** 前の画面が使えなくなる変え方をしたときに上がる番号 */
   api: number
 }
 
@@ -92,4 +92,4 @@ export interface DeckEvent {
 /** アプリから開いたタブの owner */
 export const APP_OWNER = 'morndeck-app'
 /** このアプリが話せる API の番号 */
-export const API_VERSION = 1
+export const API_VERSION = 2

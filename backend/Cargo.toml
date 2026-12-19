@@ -10,16 +10,12 @@ license = "Unlicense"
 publish = false
 
 [dependencies]
+getrandom = "0.3"
 alacritty_terminal = "0.26.0"
-if-addrs = "0.13"
 libc = "0.2.191"
 portable-pty = "0.9.0"
-qrcode = { version = "0.15.0", default-features = false }
 ratatui = { version = "0.30.2", features = ["unstable-backend-writer"] }
-rcgen = "0.13"
-rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-sha2 = "0.10"
 
 # macOS の通知 (MornDeck.app の名前で出す)
 [target.'cfg(target_os = "macos")'.dependencies]

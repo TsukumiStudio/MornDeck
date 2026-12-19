@@ -1,6 +1,6 @@
-mod app;
 #[path = "../../app/terminal/client.rs"]
 mod terminal_client;
+mod web;
 use terminal_client::attach;
 #[cfg(test)]
 use terminal_client::terminal_app_from;
@@ -132,7 +132,7 @@ fn main() {
             Ok(())
         }
         Some("tabs") => tabs(&sock),
-        Some("app") => app::main(&sock, &args[1..]),
+        Some("web") => web::main(&sock, &args[1..]),
         Some("send") => {
             // --force は、作業中・質問で止まっているタブ・自分のタブにも送る
             let force = args.get(1).is_some_and(|a| a == "--force");
@@ -184,7 +184,7 @@ fn main() {
                     }
                 }
             }
-            app::gateway::forget(&sock);
+            web::gateway::forget(&sock);
             let r = kill(&sock);
             match recover::uninstall() {
                 Ok(true) => println!("removed the login agent (mdeck recover)"),
@@ -237,7 +237,7 @@ usage: mdeck [command]
   hooks settings      use settings.json for the claude hooks instead of the plugin
   mcp install   register the MCP server with claude, codex and copilot (mcp uninstall removes it)
   guide         print the guide for AI agents that control mdeck
-  app           connect MornDeckApp and show the Mac URL and iPhone QR code
+  web [on|off]  show the local Web URL or turn access via Tailscale on/off
   kill          stop the server and every tab
   restart       restart the server on the installed version (tabs resume their agents).
                 If the server or the codex daemon was left in an ended login session (macOS, after logging in again), this moves them to the current one

@@ -1,10 +1,5 @@
-//! MornDeckApp 向けの待ち受け (`mdeck app gateway`)。サーバーが自分と一緒に起動し、サーバーが終われば終わる。
-//!
-//! 待ち受けるのは 127.0.0.1 だけで、ほかの端末からは `tailscale serve` が 自分の端末間だけに HTTPS で出す。
-//! トークンは使わず、`tailscale serve` が付ける身元 (Tailscale-User-Login) がこのマシンの持ち主と同じものだけを通す。
-//! - 身元のヘッダーはこのマシンの中からなら偽れるので、`tailscale serve` の転送先に秘密のパスを入れ、そこを通ったものだけ信じる
-//! - 身元は持ち主のブラウザで開いた別のサイトからの送信にも付くので、アプリだけが付けるヘッダーを求め、Origin のあるものは断る
-//! - Funnel (インターネットへの公開) が有効なら、すべて断る
+//! localhost と Tailscale Serve から受ける。転送用の秘密のパスを通ったときだけ、
+//! Serve が付けた持ち主の身元を使う。Funnel とタグ付き端末は通さない。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -16,18 +11,16 @@ use serde_json::Value;
 
 use super::{BASE, DEFAULT_PORT, app_dir, load_or_create_token};
 
-/// アプリが必ず付けるヘッダー。ブラウザの別サイトからは、許可 (CORS) を返さない限り付けられない
-const APP_HEADER: &str = "x-morndeck-app";
 /// tailscale の状態を読み直す間隔
 const EVERY: Duration = Duration::from_secs(60);
 
-/// 待ち受けるポート。試すときは MDECK_APP_PORT で変える
+/// 待ち受けるポート。試すときは MDECK_WEB_PORT で変える
 pub(super) fn port() -> u16 {
     env_port().unwrap_or(DEFAULT_PORT)
 }
 
 fn env_port() -> Option<u16> {
-    std::env::var("MDECK_APP_PORT").ok()?.parse().ok()
+    std::env::var("MDECK_WEB_PORT").ok()?.parse().ok()
 }
 
 /// サーバーと一緒に起動するか。試すための別の置き場 (HOME や MDECK_SOCK を変えたもの) が、
@@ -141,16 +134,13 @@ impl Gate {
             _ => self.refresh(),
         }
     }
-    /// 秘密のパスを通ってきたリクエストを、持ち主のアプリからのものか確かめる
+    /// 秘密のパスを通ってきたリクエストを、持ち主からのものか確かめる
     pub(super) fn check(&self, headers: &HashMap<String, String>) -> Result<(), Refusal> {
         let get = |k: &str| headers.get(k).map(String::as_str);
-        if get("origin").is_some() || get(APP_HEADER).is_none() {
-            return Err((403, "app_only", "only MornDeckApp can use this address"));
-        }
         let funnel = (
             403,
             "funnel",
-            "Tailscale Funnel is on for this address. Turn it off to use MornDeckApp",
+            "Tailscale Funnel is on for this address. Turn it off to use MornDeck",
         );
         if get("tailscale-funnel-request").is_some() {
             return Err(funnel);
@@ -178,7 +168,7 @@ impl Gate {
             ));
         }
         let host = get("host").unwrap_or("").to_ascii_lowercase();
-        if w.host.as_deref() != Some(host.trim_end_matches(":443")) {
+        if w.host.as_deref() != Some(host.strip_suffix(":443").unwrap_or(&host)) {
             return Err((403, "wrong_host", "use the full https://….ts.net address"));
         }
         Ok(())
@@ -300,14 +290,14 @@ fn set_entry(port: u16, secret: &str) -> std::io::Result<()> {
 }
 
 /// 定期の見回り: 持ち主と Funnel を読み直し、古い /mdeck の設定 (秘密のパスの無いもの) を直す。
-/// 設定が無いときは足さない。mdeck app で設定する。
+/// 設定が無いときは足さない。mdeck web で設定する。
 pub(super) fn watch(gate: &Gate, port: u16) {
     loop {
         gate.refresh();
         if serve_status().is_ok_and(|s| entry(&s, port, &gate.secret) == Entry::Stale)
             && let Err(e) = set_entry(port, &gate.secret)
         {
-            eprintln!("mdeck app: {e}");
+            eprintln!("mdeck web: {e}");
         }
         std::thread::sleep(EVERY);
     }
@@ -340,7 +330,7 @@ pub(super) fn ensure_private_route(sock: &str, port: u16) -> std::io::Result<()>
 }
 
 /// アンインストール時に接続を解除する。ほかのものが使っていれば触らない
-fn off(sock: &str) -> std::io::Result<()> {
+pub(super) fn off(sock: &str) -> std::io::Result<()> {
     match entry(&serve_status()?, port(), &secret(sock)?) {
         Entry::Missing | Entry::Other => println!("Already disconnected"),
         Entry::Ready | Entry::Stale => {
@@ -367,11 +357,11 @@ pub(crate) fn forget(sock: &str) {
     }
 }
 
-/// サーバーから呼ぶ: `mdeck app gateway` を動かし続ける。標準入力のパイプが閉じる (サーバーが終わる) と子も終わる
+/// サーバーから呼ぶ: `mdeck web gateway` を動かし続ける。標準入力のパイプが閉じる (サーバーが終わる) と子も終わる
 pub(crate) fn supervise(exe: fn() -> PathBuf) {
     loop {
         let mut cmd = Command::new(exe());
-        cmd.args(["app", "gateway"])
+        cmd.args(["web", "gateway"])
             .env_remove("MDECK_TAB")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -400,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn pairing_never_adds_routes_on_a_public_port() {
+    fn web_never_adds_routes_on_a_public_port() {
         let mut serve = json!({"AllowFunnel":{"host:443":true}});
         assert!(check_route(&serve, 8765, "s").is_err());
         serve["AllowFunnel"] = json!({"host:8443":true});
@@ -439,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn lets_only_the_owners_app_in() {
+    fn lets_only_the_owner_in() {
         fn me() -> Option<Who> {
             let (a, b) = private_network();
             Some(who(&a, &b))
@@ -448,7 +438,6 @@ mod tests {
             me().map(|w| Who { funnel: true, ..w })
         }
         let ok = [
-            ("x-morndeck-app", "1"),
             ("tailscale-user-login", "me@example.com"),
             ("host", "mac.t.ts.net"),
         ];
@@ -470,9 +459,6 @@ mod tests {
         assert_eq!(run(me, &[]), Ok(()));
         assert_eq!(run(me, &[("host", Some("MAC.t.ts.net:443"))]), Ok(()));
         for (change, code) in [
-            (("x-morndeck-app", None), "app_only"),
-            (("origin", Some("https://evil.example")), "app_only"),
-            (("origin", Some("null")), "app_only"),
             (("tailscale-user-login", None), "no_identity"),
             (("tailscale-user-login", Some("")), "no_identity"),
             (("tailscale-user-login", Some("x@example.com")), "not_owner"),

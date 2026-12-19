@@ -1,15 +1,17 @@
-// MornDeck のチャット画面。mdeck app の /api を呼ぶ。トークンは localStorage にだけ置き、URL には載せない
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const TOKEN_KEY = "morndeck.token";
+const WEB_HEADERS = { "X-MornDeck-Web": "1" };
 // 画面の言葉。端末の言語が日本語なら日本語、ほかは英語
 const LANG = (navigator.languages?.[0] || navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en";
 const STRINGS = {
   en: {
     tabs: "Tabs",
-    select: "Select a tab to chat with its agent.",
-    tokenHint: "This page is for the MornDeckApp on iPhone. On a computer, use the MornDeckApp app.",
+    search: "Search tabs, agents or folders",
+    all: "All", running: "Working", attention: "Needs input",
+    recent: "Recent tabs", noResults: "No matching tabs",
+    denied: "Access denied. Use the server account on this computer or sign in to the same Tailscale account.",
+    confirmName: "Type the tab name to confirm",
     back: "Back to tabs",
     message: "Message",
     send: "Send",
@@ -67,8 +69,11 @@ const STRINGS = {
   },
   ja: {
     tabs: "タブ",
-    select: "話す相手のタブを選んでください。",
-    tokenHint: "この画面は iPhone の MornDeckApp 用です。パソコンでは MornDeckApp のアプリを使ってください。",
+    search: "タブ名・エージェント・フォルダで検索",
+    all: "すべて", running: "作業中", attention: "要確認",
+    recent: "最近使ったタブ", noResults: "該当するタブはありません",
+    denied: "このPCの利用者か、同じ Tailscale アカウントで開いてください。",
+    confirmName: "確認のためタブ名を入力してください",
     back: "タブの一覧へ戻る",
     message: "メッセージ",
     send: "送る",
@@ -133,11 +138,12 @@ function tr(key, vars) {
 // 送れない状態 (入力欄に理由を出す)
 const CANNOT_SEND = { waiting: "cannot.waiting", blocked: "cannot.waiting", starting: "cannot.starting", auth_required: "cannot.auth_required" };
 
-let token = localStorage.getItem(TOKEN_KEY) || "";
+let denied = false;
 let tabs = [];
 let current = new URLSearchParams(location.search).get("tab");
 let chat = null; // 開いている会話 (/api/chat の答え)
 let sending = false;
+const drafts = new Map();
 
 // ---------- API ----------
 
@@ -147,35 +153,26 @@ class AuthError extends Error {}
 const BASE = new URL(".", document.currentScript.src);
 
 async function api(path, body) {
-  const opts = { headers: { Authorization: `Bearer ${token}` } };
+  const opts = { mode: "same-origin", headers: { ...WEB_HEADERS } };
   if (body !== undefined) {
     opts.method = "POST";
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
   const r = await fetch(new URL(path, BASE), opts);
-  if (r.status === 401) throw new AuthError();
+  if (r.status === 401 || r.status === 403) throw new AuthError();
   const v = await r.json().catch(() => ({ ok: false, error: { code: "bad_reply", message: `HTTP ${r.status}` } }));
   return v;
 }
 
 function onError(e) {
   if (e instanceof AuthError) {
-    localStorage.removeItem(TOKEN_KEY);
-    token = "";
-    showSignin();
+    denied = true;
+    $("app").hidden = true;
+    $("signin").hidden = false;
     return;
   }
   setConn(false);
-}
-
-// ---------- sign in ----------
-
-function showSignin() {
-  // iOS 版 (app/ios/) は自分でトークンを持つので、ペアリングの画面へ戻す
-  window.webkit?.messageHandlers?.morndeck?.postMessage("signin");
-  $("app").hidden = true;
-  $("signin").hidden = false;
 }
 
 // ---------- tab list ----------
@@ -231,7 +228,7 @@ function previewOf(t) {
 }
 
 function folderOf(t) {
-  return t.cwd ? t.cwd.split(/[\\/]/).filter(Boolean).pop() : "";
+  return t.cwd?.split(/[\\/]/).filter(Boolean).pop() || "";
 }
 
 // mdeck のサイドバーと同じ並び。タブが 1 つだけのフォルダ (見出し無し) を名前の abc 順で先に、
@@ -267,9 +264,9 @@ function groupLabels(keys) {
     return p.join("/");
   });
 }
-function sortedTabs() {
+function sortedTabs(list) {
   const groups = new Map();
-  for (const t of tabs) {
+  for (const t of list) {
     const g = groupOf(t);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(t);
@@ -290,11 +287,57 @@ function sortedTabs() {
 }
 
 const folded = new Set();
+const filters = {
+  all: () => true,
+  running: t => t.busy || t.state === "working",
+  attention: t => ["blocked", "waiting", "auth_required"].includes(t.state),
+};
+let filter = "all";
+$("search").addEventListener("input", renderTabs);
+$("search").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.isComposing) document.querySelector("#tabs a.tab")?.click();
+});
+$("create").onclick = () => $("new-tab").click();
+for (const button of document.querySelectorAll("[data-filter]")) {
+  button.onclick = () => { filter = button.dataset.filter; renderTabs(); };
+}
+
+function renderRecents() {
+  const box = $("recents");
+  box.replaceChildren();
+  const recent = [...tabs].sort((a, b) => (b.last_used || 0) - (a.last_used || 0)).slice(0, 5);
+  for (const tab of recent) {
+    const link = document.createElement("a");
+    link.href = "?tab=" + encodeURIComponent(tab.id);
+    link.onclick = event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+      event.preventDefault();
+      openTab(tab.id, true);
+    };
+    const name = document.createElement("strong");
+    name.textContent = tabTitle(tab);
+    const note = document.createElement("small");
+    note.textContent = [agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
+    link.append(avatar(tab), name, note, stateChip(tab.state));
+    box.append(link);
+  }
+  if (!recent.length) box.textContent = tr("noTabs");
+}
+
 function renderTabs() {
   const ul = $("tabs");
   ul.textContent = "";
-  for (const g of sortedTabs()) {
-    if (g.label) {
+  const query = $("search").value.toLowerCase().trim();
+  const matches = tabs.filter(t => [tabTitle(t), agentKind(t), folderOf(t)].some(v => v.toLowerCase().includes(query)));
+  for (const button of document.querySelectorAll("[data-filter]")) {
+    const key = button.dataset.filter;
+    button.setAttribute("aria-pressed", String(filter === key));
+    button.textContent = tr(key) + " " + matches.filter(filters[key]).length;
+  }
+  if (!current) renderRecents();
+  const visible = matches.filter(filters[filter]);
+  for (const g of sortedTabs(visible)) {
+    if (g.label && !query && filter === "all") {
       const h = document.createElement("li");
       h.className = "group-head";
       const toggle = document.createElement("button");
@@ -312,20 +355,20 @@ function renderTabs() {
       h.title = g.key;
       ul.append(h);
     }
-    for (const t of g.list) if (!g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
+    for (const t of g.list) if (query || filter !== "all" || !g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
   }
-  if (!tabs.length) {
+  if (!visible.length) {
     const li = document.createElement("li");
     li.className = "notice";
-    li.textContent = tr("noTabs");
+    li.textContent = tr(tabs.length ? "noResults" : "noTabs");
     ul.append(li);
   }
 }
 
 function renderTab(ul, t) {
   const li = document.createElement("li");
-  const b = document.createElement("button");
-  b.type = "button";
+  const b = document.createElement("a");
+  b.href = "?tab=" + encodeURIComponent(t.id);
   b.className = "tab";
   b.dataset.id = t.id;
   if (t.id === current) b.setAttribute("aria-current", "true");
@@ -348,7 +391,11 @@ function renderTab(ul, t) {
     meta.append(dot);
   }
   b.append(avatar(t), name, time, preview, meta);
-  b.addEventListener("click", () => openTab(t.id, true));
+  b.addEventListener("click", event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    openTab(t.id, true);
+  });
   li.append(b);
   ul.append(li);
 }
@@ -377,12 +424,12 @@ function openTab(id, push) {
   chat = null;
   const url = new URL(location.href);
   url.searchParams.set("tab", id);
-  if (push) history.pushState({ tab: id }, "", url);
+  if (push && new URL(location.href).searchParams.get("tab") !== id) history.pushState({ tab: id }, "", url);
   $("app").classList.add("in-chat");
   $("empty").hidden = true;
   $("chat").hidden = false;
   $("messages").textContent = "";
-  $("input").value = "";
+  $("input").value = drafts.get(id) || "";
   autoGrow();
   renderTabs();
   renderHead(tabs.find((t) => t.id === id) || { id });
@@ -390,6 +437,7 @@ function openTab(id, push) {
 }
 
 function closeChat() {
+  document.title = "MornDeck";
   current = null;
   chat = null;
   $("app").classList.remove("in-chat");
@@ -415,6 +463,7 @@ window.addEventListener("popstate", () => {
 });
 
 function renderHead(t) {
+  document.title = tabTitle(t) + " · MornDeck";
   const av = avatar(t);
   av.id = "chat-avatar";
   $("chat-avatar").replaceWith(av);
@@ -804,6 +853,7 @@ function updateComposer() {
 }
 
 $("input").addEventListener("input", () => {
+  if (current) drafts.set(current, $("input").value);
   autoGrow();
   updateComposer();
 });
@@ -821,10 +871,13 @@ $("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = $("input").value;
   if (!text.trim() || !current || sending) return;
+  const tab = current;
   sending = true;
   updateComposer();
   try {
     const v = await api("api/send", { tab: current, text, follow_up: chat?.state === "working", force: !!chat?.force });
+    if (v.ok) drafts.delete(tab);
+    if (current !== tab) return;
     if (v.ok) {
       $("input").value = "";
       autoGrow();
@@ -851,7 +904,7 @@ for (const b of document.querySelectorAll("dialog [data-close]")) b.addEventList
 $("new-tab").addEventListener("click", async () => {
   $("open-error").hidden = true;
   $("open-name").value = "";
-  $("open-autoyes").checked = true;
+  $("open-autoyes").checked = false;
   $("open-dialog").showModal();
   try {
     const v = await api("api/folders");
@@ -894,11 +947,12 @@ $("open-form").addEventListener("submit", async (e) => {
   }
 });
 
-const appBridge = window.webkit?.messageHandlers?.morndeck;
 function appNotifications(change) {
   if (change) {
     localStorage.setItem("morndeck." + change.field, String(change.value));
-    if (change.value && window.mornNotifications) appBridge.postMessage("allowNotifications");
+    if (change.value && "Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
   }
   return Object.fromEntries(["notifyAsk","notifyDone"].map(field => [field, localStorage.getItem("morndeck." + field) === "true"]));
 }
@@ -909,9 +963,12 @@ function notifyApp(ev) {
   if (!ask && !(ev.event === "state" && ev.state === "done")) return;
   const field = ask ? "notifyAsk" : "notifyDone";
   if (!appNotifications()[field]) return;
-  if (window.mornNotifications) {
-    appBridge.postMessage(field);
-    return;
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    try {
+      const alert = new Notification("MornDeck", { body: ask ? tr("needsAnswer") : tr("state.done"), tag: ev.tab.id });
+      alert.onclick = () => { window.focus(); openTab(ev.tab.id, true); alert.close(); };
+      return;
+    } catch { /* ブラウザ内の通知に戻す */ }
   }
   document.getElementById("app-notice")?.remove();
   const notice = document.createElement("button");
@@ -923,10 +980,10 @@ function notifyApp(ev) {
   setTimeout(() => notice.remove(), 6000);
 }
 
-$("preferences").setAttribute("aria-label", LANG === "ja" ? "MornDeckApp の設定" : "MornDeckApp settings");
+$("preferences").setAttribute("aria-label", LANG === "ja" ? "MornDeck の設定" : "MornDeck settings");
 $("preferences").addEventListener("click", async () => {
   const { openSettings } = await import("./settings.js");
-  openSettings(appNotifications, LANG, true);
+  openSettings(appNotifications, LANG);
 });
 
 $("manage-webhooks").addEventListener("click", async () => {
@@ -974,6 +1031,7 @@ $("edit-form").addEventListener("submit", async e => {
     }
     $("edit-dialog").close();
     await loadTabs();
+    if (current === editing.id) await loadChat(false);
   } catch (err) {
     onError(err);
   } finally {
@@ -988,6 +1046,12 @@ $("close-tab").addEventListener("click", () => {
   closing = tab;
   const name = tabTitle(tab);
   const foreign = tab.owner && tab.owner !== "morndeck-app";
+  $("confirm-label").hidden = $("confirm-name").hidden = !foreign;
+  $("confirm-name").value = "";
+  $("confirm-name").oninput = () => {
+    $("close-form").querySelector("[type=submit]").disabled = foreign && $("confirm-name").value !== name;
+  };
+  $("confirm-name").oninput();
   $("close-title").textContent = tr("closeTitle", { name });
   $("close-body").textContent = foreign ? tr("closeForeign", { owner: tab.owner }) + (LANG === "ja" ? "" : " ") + tr("closeBody") : tr("closeBody");
   $("close-error").hidden = true;
@@ -998,6 +1062,7 @@ $("close-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (!closing) return;
   try {
+    if (!$("confirm-name").hidden && $("confirm-name").value !== tabTitle(closing)) return;
     const v = await api("api/close", { tab: closing.id, confirm: closing.id });
     if (!v.ok) {
       $("close-error").textContent = v.error?.message || "";
@@ -1005,6 +1070,7 @@ $("close-form").addEventListener("submit", async (e) => {
       return;
     }
     $("close-dialog").close();
+    drafts.delete(closing.id);
     closing = null;
     const url = new URL(location.href);
     url.searchParams.delete("tab");
@@ -1048,10 +1114,10 @@ function refreshOutput() {
 // subscribe を 1 行 1 JSON で読む。切れたら待ってつなぎ直す
 async function listen() {
   let wait = 1000;
-  while (token) {
+  while (!denied) {
     try {
-      const r = await fetch(new URL("api/events", BASE), { headers: { Authorization: `Bearer ${token}` } });
-      if (r.status === 401) throw new AuthError();
+      const r = await fetch(new URL("api/events", BASE), { mode: "same-origin", headers: WEB_HEADERS });
+      if (r.status === 401 || r.status === 403) throw new AuthError();
       if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
       setConn(true);
       wait = 1000;
@@ -1093,7 +1159,6 @@ async function listen() {
       }
     }
     setConn(false);
-    if (wait >= 2000) window.webkit?.messageHandlers?.morndeck?.postMessage("offline");
     await new Promise((res) => setTimeout(res, wait));
     wait = Math.min(wait * 2, 15000);
   }
@@ -1101,7 +1166,7 @@ async function listen() {
 
 // 画面に戻ったら最新にする (スマホは裏で接続が切れる)
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && token) scheduleRefresh(true);
+  if (document.visibilityState === "visible" && !denied) scheduleRefresh(true);
 });
 
 // ---------- start ----------
@@ -1113,11 +1178,11 @@ async function start() {
     await loadTabs();
   } catch (e) {
     onError(e);
-    if (!token) return;
+    if (denied) return;
   }
   if (current) openTab(current, false);
   setInterval(() => {
-    if (token && !document.hidden) scheduleRefresh(true);
+    if (!denied && !document.hidden) scheduleRefresh(true);
   }, 10000);
   listen();
 }
@@ -1132,10 +1197,10 @@ function applyStrings() {
 (function boot() {
   // /mdeck で開かれたら /mdeck/ へ
   if (location.pathname !== BASE.pathname && `${location.pathname}/` === BASE.pathname) {
-    location.replace(BASE.pathname + location.search + location.hash);
+    location.replace(BASE.pathname + location.search);
     return;
   }
   applyStrings();
-  if (token) start();
-  else showSignin();
+  if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  start();
 })();

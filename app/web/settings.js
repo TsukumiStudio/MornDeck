@@ -1,34 +1,10 @@
-// Electron と iOS で同じ設定項目を使う。ターミナルの選択位置や入力は共有しない。
-export async function openSettings(call, language, mobile = false) {
+export async function openSettings(call, language) {
   const t = (ja, en) => (language === "ja" ? ja : en);
-  const { el, dialog, status, content } = popup(
-    t("MornDeckApp の設定", "MornDeckApp settings"),
-    t,
+  const { el, status, content } = popup(t("通知設定", "Notifications"), t);
+  status.textContent = t(
+    "ページを開いている間だけ通知します。ブラウザで通知を許可しない場合はページ内に表示します。",
+    "Keep this page open to receive alerts. Without browser permission, alerts appear in this page.",
   );
-  status.textContent = mobile
-    ? t(
-        "この端末でアプリが受信した通知を表示します。アプリの終了中や休止中は届きません。",
-        "Notifications are available while the app is connected and running.",
-      )
-    : t(
-        "アプリが手前にないときに、このMacに通知します。",
-        "Notify this Mac when MornDeckApp is not in focus.",
-      );
-  if (mobile) {
-    const permission = () => {
-      if (!window.mornNotifications) {
-        status.textContent = t(
-          "端末の通知が許可されていないため、アプリ内に表示します。",
-          "Notifications are disabled on this device. Alerts will appear in the app.",
-        );
-      }
-    };
-    permission();
-    window.addEventListener("mornPermission", permission);
-    dialog.addEventListener("close", () =>
-      window.removeEventListener("mornPermission", permission),
-    );
-  }
   const values = await call();
   for (const [field, title] of [
     ["notifyAsk", t("回答が必要なとき", "When an answer is needed")],

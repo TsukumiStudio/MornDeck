@@ -23,7 +23,7 @@ struct Output {
 impl Capture {
     pub fn begin(&mut self) {
         self.output.finish();
-        self.output.start = Some(crate::app::now());
+        self.output.start = Some(crate::web::now());
     }
     pub fn cancel(&mut self) {
         self.output.start = None;
@@ -99,7 +99,7 @@ impl Perform for Output {
     fn osc_dispatch(&mut self, fields: &[&[u8]], _: bool) {
         match fields {
             [b"133", b"C", ..] => {
-                self.start = Some(crate::app::now());
+                self.start = Some(crate::web::now());
                 self.text.clear();
                 self.replace_line = false;
                 self.marked = true;

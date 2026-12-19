@@ -2,6 +2,10 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## Unreleased
+
+- タブ操作を PC・スマホ共通の Web 画面に統合。ローカルは localhost、外出先は同じ Tailscale アカウントで接続します。専用クライアントの配布、QR ペアリング、LAN への直接公開を終了します。
+
 ## 0.5.50
 
 - 同じ Wi-Fi で MornDeckApp に直接接続できます。iPhone は `mdeck app` の QR、Mac は `mdeck app --copy` の専用リンクで登録します。外出先では引き続き Tailscale を利用できます。

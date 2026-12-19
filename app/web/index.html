@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#18191b" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="MornDeckApp">
-<title>MornDeckApp</title>
+<meta name="apple-mobile-web-app-title" content="MornDeck">
+<title>MornDeck</title>
 <link rel="icon" href="{{BASE}}icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{{BASE}}icon.svg">
 <link rel="stylesheet" href="{{BASE}}app.css">
@@ -17,23 +17,35 @@
 </head>
 <body>
 <div id="signin" class="signin" hidden>
-  <p class="signin-hint" data-i18n="tokenHint"></p>
+  <p class="signin-hint" data-i18n="denied"></p>
 </div>
 <div id="app" class="app" hidden>
   <aside class="list-pane" data-i18n-label="tabs">
     <header class="list-head">
-      <h1 data-i18n="tabs">Tabs</h1>
-      <span id="conn" class="conn" role="status"></span>
-      <button id="preferences" type="button" class="icon-btn" aria-label="MornDeckApp settings">⚙</button>
+      <img src="{{BASE}}icon.svg" width="28" height="28" alt=""><h1>MornDeck</h1>
+      <button id="preferences" type="button" class="icon-btn" aria-label="MornDeck settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 21h4"/></svg></button>
       <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
     </header>
+    <div class="tools">
+      <input type="search" id="search" data-i18n-placeholder="search" data-i18n-label="search" autocomplete="off">
+      <div class="filters" role="group" data-i18n-label="tabs">
+        <button data-filter="all" aria-pressed="true"></button>
+        <button data-filter="running" aria-pressed="false"></button>
+        <button data-filter="attention" aria-pressed="false"></button>
+      </div>
+    </div>
+    <div id="conn" class="conn" role="status"></div>
     <ul id="tabs" class="tabs"></ul>
   </aside>
   <main class="chat-pane">
     <div id="empty" class="empty">
-      <p data-i18n="select"></p>
+      <div class="recent">
+        <h2 data-i18n="recent"></h2>
+        <div id="recents"></div>
+        <button id="create" type="button" class="primary" data-i18n="newTab"></button>
+      </div>
     </div>
     <section id="chat" class="chat" hidden>
       <header class="chat-head">
@@ -76,7 +88,7 @@
     </fieldset>
     <label for="open-name" data-i18n="nameOptional"></label>
     <input id="open-name" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32">
-    <label class="check"><input id="open-autoyes" type="checkbox" checked><span data-i18n="autoYes"></span></label>
+    <label class="check"><input id="open-autoyes" type="checkbox"><span data-i18n="autoYes"></span></label>
     <p class="hint" data-i18n="autoYesHint"></p>
     <p id="open-error" class="form-error" role="alert" hidden></p>
     <div class="actions">
@@ -106,6 +118,8 @@
   <form id="close-form" method="dialog">
     <h2 id="close-title"></h2>
     <p id="close-body"></p>
+    <label for="confirm-name" id="confirm-label" data-i18n="confirmName"></label>
+    <input id="confirm-name" autocomplete="off" spellcheck="false">
     <p id="close-error" class="form-error" role="alert" hidden></p>
     <div class="actions">
       <button type="button" class="secondary" data-close data-i18n="cancel"></button>
