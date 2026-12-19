@@ -539,6 +539,10 @@ fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
             "text/css; charset=utf-8",
             include_str!("../../app/web/vendor/xterm.css"),
         ),
+        "/tab-list.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../app/web/tab-list.js"),
+        ),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS),
         "/app.css" => ("text/css; charset=utf-8", APP_CSS),
         "/icon.svg" => ("image/svg+xml", ICON_SVG),
@@ -1782,6 +1786,7 @@ mod tests {
         }
         for file in [
             "app.js",
+            "tab-list.js",
             "app.css",
             "terminal.js",
             "settings.js",

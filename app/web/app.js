@@ -1,4 +1,4 @@
-"use strict";
+import { folderOf, loadTabOrder, saveTabOrder, tabTitle, webGroups } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const WEB_HEADERS = { "X-MornDeck-Web": "1" };
@@ -7,6 +7,10 @@ const LANG = (navigator.languages?.[0] || navigator.language || "en").toLowerCas
 const STRINGS = {
   en: {
     tabs: "Tabs",
+    tabOrder: "Tab order",
+    byRecent: "Newest",
+    byName: "Name",
+    byExecution: "Execution",
     terminal: "Open mdeck terminal", connecting: "Connecting…",
     shared: "Shared tab and terminal size", disconnected: "Terminal disconnected",
     usage: "Usage", pace: "Pace", weekly: "Weekly", monthly: "Monthly",
@@ -74,6 +78,10 @@ const STRINGS = {
   },
   ja: {
     tabs: "タブ",
+    tabOrder: "タブの並び順",
+    byRecent: "新着順",
+    byName: "名前順",
+    byExecution: "実行順",
     terminal: "mdeck の端末を開く", connecting: "接続中…",
     shared: "本体と選択タブ・画面サイズを共有中", disconnected: "端末の接続が切れました",
     usage: "使用量", pace: "ペース", weekly: "週枠", monthly: "月枠",
@@ -160,7 +168,7 @@ const drafts = new Map();
 class AuthError extends Error {}
 
 // /mdeck (末尾の / 無し) でも同じ画面が来る。API の場所は、ページの URL でなくこのファイルの場所から解く
-const BASE = new URL(".", document.currentScript.src);
+const BASE = new URL(".", import.meta.url);
 
 async function api(path, body) {
   const opts = { mode: "same-origin", headers: { ...WEB_HEADERS } };
@@ -186,10 +194,6 @@ function onError(e) {
 }
 
 // ---------- tab list ----------
-
-function tabTitle(t) {
-  return t.name || t.title || t.id;
-}
 
 function agentKind(t) {
   return ["claude", "codex", "copilot"].includes(t.agent) ? t.agent : "shell";
@@ -237,64 +241,12 @@ function previewOf(t) {
   return m.role === "user" ? tr("you", { text }) : text;
 }
 
-function folderOf(t) {
-  return t.cwd?.split(/[\\/]/).filter(Boolean).pop() || "";
-}
-
-// mdeck のサイドバーと同じ並び。タブが 1 つだけのフォルダ (見出し無し) を名前の abc 順で先に、
-// そのあとタブが 2 つ以上のフォルダを階層の順 (親のすぐ後に子) に見出しを付けて、中は名前の abc 順。
-// フォルダは mdeck の group (git ならリポジトリのいちばん上)、無ければ (古い mdeck) cwd
-function groupOf(t) {
-  return t.group && t.group !== "?" ? t.group : t.cwd || "";
-}
-function partsOf(path) {
-  return path.split(/[\\/]/).filter(Boolean);
-}
-function byName(a, b) {
-  return tabTitle(a).localeCompare(tabTitle(b), undefined, { sensitivity: "base", numeric: true });
-}
-function byFolder(a, b) {
-  const x = partsOf(a).map((p) => p.toLowerCase());
-  const y = partsOf(b).map((p) => p.toLowerCase());
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  }
-  return x.length - y.length;
-}
-// 見出しの名前。最後のフォルダ名がほかと同じなら、区別できるまで親の名前を前に足す
-function groupLabels(keys) {
-  const all = keys.map(partsOf);
-  const tail = (p, d) => p.slice(-d).join("/");
-  return keys.map((k, i) => {
-    const p = all[i];
-    if (!p.length) return k || "?";
-    for (let d = 1; d <= p.length; d++) {
-      if (all.every((o, j) => j === i || tail(o, d) !== tail(p, d))) return tail(p, d);
-    }
-    return p.join("/");
-  });
-}
-function sortedTabs(list) {
-  const groups = new Map();
-  for (const t of list) {
-    const g = groupOf(t);
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(t);
-  }
-  const singles = [];
-  const multi = [];
-  for (const [key, list] of groups) {
-    if (list.length > 1) multi.push({ key, list: list.sort(byName) });
-    else singles.push(list[0]);
-  }
-  singles.sort(byName);
-  multi.sort((a, b) => byFolder(a.key, b.key));
-  const labels = groupLabels(multi.map((g) => g.key));
-  multi.forEach((g, i) => (g.label = labels[i]));
-  // 分けるものが無い (グループが 1 つだけ) ときは見出しを出さない
-  if (multi.length === 1 && !singles.length) return [{ list: multi[0].list }];
-  return [{ list: singles }, ...multi];
-}
+const order = $("tab-order");
+order.value = loadTabOrder("recent");
+order.addEventListener("change", () => {
+  saveTabOrder(order.value);
+  renderTabs();
+});
 
 const folded = new Set();
 const filters = {
@@ -315,7 +267,7 @@ for (const button of document.querySelectorAll("[data-filter]")) {
 function renderRecents() {
   const box = $("recents");
   box.replaceChildren();
-  const recent = [...tabs].sort((a, b) => (b.last_used || 0) - (a.last_used || 0)).slice(0, 5);
+  const recent = webGroups(tabs, current).flatMap(g => g.tabs).slice(0, 5);
   for (const tab of recent) {
     const link = document.createElement("a");
     link.href = "?tab=" + encodeURIComponent(tab.id);
@@ -328,7 +280,8 @@ function renderRecents() {
     name.textContent = tabTitle(tab);
     const note = document.createElement("small");
     note.textContent = [agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
-    link.append(avatar(tab), name, note, stateChip(tab.state));
+    link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tab.state));
+    if (tab.unread) link.classList.add("is-unread");
     box.append(link);
   }
   if (!recent.length) box.textContent = tr("noTabs");
@@ -346,7 +299,7 @@ function renderTabs() {
   }
   if (!current) renderRecents();
   const visible = matches.filter(filters[filter]);
-  for (const g of sortedTabs(visible)) {
+  for (const g of webGroups(visible, current, order.value)) {
     if (g.label && !query && filter === "all") {
       const h = document.createElement("li");
       h.className = "group-head";
@@ -354,8 +307,8 @@ function renderTabs() {
       toggle.className = "group-toggle";
       toggle.type = "button";
       toggle.setAttribute("aria-expanded", String(!folded.has(g.key)));
-      const mark = g.list.some(t=>t.state==="waiting") ? " ?" : g.list.some(t=>t.unread) ? " ●" : "";
-      toggle.textContent = g.label + (folded.has(g.key) ? " (" + g.list.length + ")" + mark : "");
+      const mark = g.tabs.some(t => t.state === "waiting") ? " ?" : "";
+      toggle.textContent = g.label + (folded.has(g.key) ? " (" + g.tabs.length + ")" + mark : "");
       toggle.onclick = () => {
         if (folded.has(g.key)) folded.delete(g.key);
         else folded.add(g.key);
@@ -365,7 +318,12 @@ function renderTabs() {
       h.title = g.key;
       ul.append(h);
     }
-    for (const t of g.list) if (query || filter !== "all" || !g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
+    for (const t of g.tabs) {
+      const grouped = g.label && !query && filter === "all";
+      if (!grouped || !folded.has(g.key) || t.id === current) {
+        renderTab(ul, t, grouped && order.value === "execution");
+      }
+    }
   }
   if (!visible.length) {
     const li = document.createElement("li");
@@ -375,11 +333,18 @@ function renderTabs() {
   }
 }
 
-function renderTab(ul, t) {
+function unreadBadge() {
+  const badge = document.createElement("span");
+  badge.className = "unread";
+  badge.textContent = tr("unread");
+  return badge;
+}
+
+function renderTab(ul, t, grouped) {
   const li = document.createElement("li");
   const b = document.createElement("a");
   b.href = "?tab=" + encodeURIComponent(t.id);
-  b.className = "tab";
+  b.className = grouped ? "tab group-member" : "tab";
   b.dataset.id = t.id;
   if (t.id === current) b.setAttribute("aria-current", "true");
   const name = document.createElement("span");
@@ -393,12 +358,11 @@ function renderTab(ul, t) {
   preview.textContent = previewOf(t);
   const meta = document.createElement("span");
   meta.className = "tab-meta";
-  meta.append(stateChip(t.state));
-  if (t.unread && t.id !== current) {
-    const dot = document.createElement("span");
-    dot.className = "unread";
-    dot.setAttribute("aria-label", tr("unread"));
-    meta.append(dot);
+  const unread = t.unread && t.id !== current;
+  if (!unread || t.state !== "done") meta.append(stateChip(t.state ?? (t.busy ? "working" : null)));
+  if (unread) {
+    b.classList.add("is-unread");
+    meta.append(unreadBadge());
   }
   b.append(avatar(t), name, time, preview, meta);
   b.addEventListener("click", event => {
@@ -479,7 +443,7 @@ async function loadTabs() {
     setConn(false, v.error?.message);
     return;
   }
-  tabs = (v.tabs || []).map((t) => ({ ...t, state: shownState(t.id, t.state) }));
+  tabs = (v.tabs || []).map((t) => ({ ...t, state: shownState(t.id, t.state), busy: !stopped.has(t.id) && t.busy }));
   renderUsage(v.usage);
   renderTabs();
 }
@@ -570,7 +534,7 @@ async function loadChat(scroll) {
   if (chat.force && chat.state === "waiting") chat.state = "idle";
   const t = tabs.find((x) => x.id === id);
   if (t) {
-    Object.assign(t, v.tab, { unread: false });
+    Object.assign(t, v.tab, { state: chat.state, busy: !stopped.has(id) && v.tab?.busy, unread: false });
     renderTabs();
   }
   renderHead(v.tab || t || { id });

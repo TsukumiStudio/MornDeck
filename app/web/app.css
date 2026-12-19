@@ -129,7 +129,36 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 .conn { margin: 0 var(--edge) var(--panel); font-size: 0.875rem; color: var(--text-2); overflow-wrap: anywhere; }
 .conn:empty { display: none; }
 .tools { padding: 0 var(--edge) var(--panel); }
+.tab-order {
+  flex: none;
+  min-height: 40px;
+  padding: 0 var(--gap);
+  border: 1px solid var(--field-line, var(--text-2));
+  border-radius: var(--gap);
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tab-order:hover {
+    background: var(--surface-2);
+  }
+}
+.tab.group-member {
+  position: relative;
+  padding-left: calc(var(--gap) + var(--panel));
+}
+.tab.group-member::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 var(--gap);
+  border-left: 2px solid var(--line);
+}
+.search-order { display: flex; gap: var(--gap); }
+.search-order .tab-order { font-size: 16px; }
 #search {
+  min-width: 0;
   font: inherit;
   font-size: 16px;
   width: 100%;
@@ -169,7 +198,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   border-radius: var(--panel);
 }
 .recent .avatar, .recent .state { grid-row: 1 / 3; }
-.recent .state { grid-column: 3; }
+.recent .state, .recent .unread { grid-column: 3; grid-row: 1 / 3; }
 .recent strong, .recent small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .recent small { color: var(--text-2); }
 #create { margin: var(--edge) var(--panel); padding: 0 var(--edge); }
@@ -227,11 +256,25 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.is-unread { background: var(--accent-soft); }
+.is-unread .tab-name { font-weight: 700; }
+.is-unread .tab-preview { color: var(--text); font-weight: 500; }
+.is-unread .tab-time { color: var(--done); font-weight: 650; }
 .unread {
-  min-width: 10px;
-  height: 10px;
-  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border-radius: 12px;
   background: var(--accent);
+  color: var(--accent-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  .unread { background: var(--done); color: #102922; }
 }
 
 .avatar {

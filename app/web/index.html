@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="{{BASE}}icon.svg">
 <link rel="stylesheet" href="{{BASE}}app.css">
 <link rel="stylesheet" href="{{BASE}}settings.css">
-<script src="{{BASE}}app.js" defer></script>
+<script type="module" src="{{BASE}}app.js"></script>
 
 </head>
 <body>
@@ -30,7 +30,14 @@
       </button>
     </header>
     <div class="tools">
-      <input type="search" id="search" data-i18n-placeholder="search" data-i18n-label="search" autocomplete="off">
+      <div class="search-order">
+        <input type="search" id="search" data-i18n-placeholder="search" data-i18n-label="search" autocomplete="off">
+        <select id="tab-order" class="tab-order" data-i18n-label="tabOrder">
+          <option value="recent" data-i18n="byRecent"></option>
+          <option value="name" data-i18n="byName"></option>
+          <option value="execution" data-i18n="byExecution"></option>
+        </select>
+      </div>
       <div class="filters" role="group" data-i18n-label="tabs">
         <button data-filter="all" aria-pressed="true"></button>
         <button data-filter="running" aria-pressed="false"></button>
