@@ -20,6 +20,9 @@ export interface Tab {
   cwd?: string | null
   /** 同じ見出しにまとめるフォルダ (git ならリポジトリのいちばん上) */
   group?: string | null
+  /** 作業中のエージェント、またはコマンドを実行中のシェル */
+  busy?: boolean
+  /** 入力や API からの閲覧を含む最終利用時刻 (Unix 秒) */
   last_used?: number | null
   auto_yes?: boolean
   unread?: boolean
