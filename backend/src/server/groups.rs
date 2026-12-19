@@ -103,6 +103,11 @@ impl State {
                 continue;
             }
             t.group_at = Some(now);
+            if self.alerts.execution_order {
+                let running = shell_busy(t);
+                changed |= running != t.shell_busy;
+                t.shell_busy = running;
+            }
             let key = group_key(tab_cwd(t).as_deref(), &mut self.git_roots, now);
             if key != t.group {
                 t.group = key;
@@ -116,36 +121,53 @@ impl State {
         false
     }
 
-    /// 決まった順に並べ直す。表示中のタブと F12 のカーソルは同じものを指したまま
-    #[cfg(all(test, unix))]
+    pub(super) fn toggle_tab_order(&mut self) {
+        self.alerts.execution_order = !self.alerts.execution_order;
+        if self.alerts.execution_order {
+            for t in &mut self.tabs {
+                t.shell_busy = shell_busy(t);
+            }
+        }
+        self.regroup();
+        save_alerts(&self.sock, &self.alerts);
+    }
+
+    /// 表示中のタブと F12 のカーソルは同じものを指したまま
     pub(super) fn regroup(&mut self) {
         let keep = self.keep_place();
         self.sort_groups();
         self.restore_place(keep);
     }
 
-    /// タブの並びは手で変えられず、いつも次の順。タブが 1 つだけのフォルダ (見出しを付けない) を先に、名前の abc 順。
-    /// そのあとタブが 2 つ以上のグループを、フォルダの階層の順 (親のすぐ後に子) に。グループの中は名前の abc 順。
-    /// 名前は付けた名前、無ければタイトルで、大文字と小文字は区別しない。並びが変わったら true
+    /// 名前順では単独のタブを先に、複数あるフォルダは階層順に並べる。
+    /// 実行順ではフォルダ内の先頭タブでフォルダの位置を決め、閉じていても分割しない。
     pub(super) fn sort_groups(&mut self) -> bool {
+        use std::cmp::Reverse;
         let active = self.tabs.get(self.active).map(|t| t.id);
         let before: Vec<u32> = self.tabs.iter().map(|t| t.id).collect();
-        let mut count: HashMap<String, usize> = HashMap::new();
+        let rank = |t: &Tab| {
+            self.alerts.execution_order.then_some((
+                (!t.starting && t.state == Some("working")) || t.shell_busy,
+                t.last_used,
+            ))
+        };
+        let mut groups = HashMap::new();
         for t in &self.tabs {
-            *count.entry(t.group.clone()).or_default() += 1;
+            let (count, best) = groups.entry(t.group.clone()).or_insert((0, None));
+            *count += 1;
+            *best = (*best).max(rank(t));
         }
         self.tabs.sort_by_cached_key(|t| {
-            let multi = count[&t.group] > 1;
-            let folder: Vec<String> = if multi {
-                Path::new(&t.group)
+            let (count, best) = groups[&t.group];
+            let folder = (count > 1).then(|| {
+                let path: Vec<_> = Path::new(&t.group)
                     .components()
                     .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-                    .collect()
-            } else {
-                Vec::new()
-            };
+                    .collect();
+                (path, t.group.clone())
+            });
             let name = t.name.as_ref().unwrap_or(&t.title).to_lowercase();
-            (multi, folder, name, t.id)
+            (Reverse(best), folder, Reverse(rank(t)), name, t.id)
         });
         if let Some(i) = active.and_then(|id| self.tabs.iter().position(|t| t.id == id)) {
             self.active = i;
@@ -220,7 +242,7 @@ impl State {
         out
     }
 
-    /// サイドバーのタブの欄の行。見出しはタブが 2 つ以上のグループにだけ付ける (タブが 1 つだけのフォルダは見出し無しで上に並ぶ)。
+    /// サイドバーのタブの欄の行。見出しはタブが 2 つ以上のグループにだけ付ける。
     /// 見出しで分けるものが無い (グループが 1 つだけ、または全部 1 つずつ) なら見出しを出さない。閉じたグループのタブは、表示中のタブだけ出す
     pub(super) fn side_rows(&self) -> Vec<SideRow> {
         let groups = self.groups();

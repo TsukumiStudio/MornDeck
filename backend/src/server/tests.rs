@@ -1391,6 +1391,7 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             sound: None,
             notify: false,
             quiet_hooked: true,
+            execution_order: false,
             usage: true,
             links: true,
             completion: true,
@@ -1410,6 +1411,7 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             sound: None,
             notify: true,
             quiet_hooked: false,
+            execution_order: false,
             usage: true,
             links: true,
             completion: true,
@@ -4653,6 +4655,59 @@ fn tabs_sort_by_folder_hierarchy_then_name() {
     );
     // 1 つだけ: z。/x/a: a d、/x/a/c: b e、/x/a-b: c f ("-" は "/" より前の文字だが、階層の順で /x/a の子が先)
     assert_eq!(tab_names(&s), "zadbecf");
+    close_group_tabs(&s, &dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn execution_order_keeps_folders_selection_and_saved_choice() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("tab-order", &["a", "b", "c", "d", "e", "f", "g"]);
+    let sock = super::lock(&s).sock.clone();
+    assert!(!super::load_alerts(&sock).execution_order);
+    {
+        let mut st = super::lock(&s);
+        for (t, (group, used)) in st.tabs.iter_mut().zip([
+            ("A", 90),
+            ("A", 30),
+            ("B", 50),
+            ("B", 40),
+            ("E", 20),
+            ("F", 80),
+            ("G", 80),
+        ]) {
+            t.group = group.into();
+            t.last_used = used;
+        }
+        st.tabs[1].state = Some("working");
+        st.tabs[3].state = Some("working");
+        st.tabs[5].state = Some("waiting");
+        st.regroup();
+        st.active = 3; // a
+        st.toggle_group("B");
+    }
+    assert_eq!(tab_names(&s), "efgabcd");
+    let mut inp = super::Input::default();
+    inp.feed(&s, b"\x1b[24~s");
+    assert!(super::load_alerts(&sock).execution_order);
+    assert_eq!(tab_names(&s), "dcbafge");
+    {
+        let mut st = super::lock(&s);
+        assert!(st.prefix);
+        assert!(st.collapsed.contains("B"));
+        assert!(st.row_of_tab(0).is_none());
+        assert_eq!(st.tabs[st.active].name.as_deref(), Some("a"));
+        assert_eq!(Some(st.cursor), st.row_of_tab(st.active));
+        st.tabs[0].state = Some("done");
+        st.regroup();
+        assert_eq!(Some(st.cursor), st.row_of_tab(st.active));
+        let sel = super::menu_sel(&st, |r| *r == super::Row::TabOrder);
+        st.menu = Some(super::Menu::new(sel));
+    }
+    assert_eq!(tab_names(&s), "bafgcde");
+    super::menu_input(&s, b"\x1b[D");
+    assert!(!super::load_alerts(&sock).execution_order);
+    assert_eq!(tab_names(&s), "efgabcd");
     close_group_tabs(&s, &dir);
 }
 
