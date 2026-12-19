@@ -2,6 +2,11 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.51
+
+- `F12` → `s` でタブの名前順と実行順を切り替えられます。実行順では、作業中のエージェントとコマンドを実行中のシェルを優先し、最終利用が新しい順に並べます。フォルダは先頭のタブに合わせて移動します。
+- iPhone の MornDeckApp と Web 画面では、タブ一覧の上部で並び順を選べます。選んだ順序は次回も残ります。
+
 ## 0.5.50
 
 - 同じ Wi-Fi で MornDeckApp に直接接続できます。iPhone は `mdeck app` の QR、Mac は `mdeck app --copy` の専用リンクで登録します。外出先では引き続き Tailscale を利用できます。
