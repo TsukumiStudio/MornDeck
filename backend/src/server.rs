@@ -134,6 +134,8 @@ struct Tab {
     group: String,
     /// group を最後に調べた時刻 (1 秒は使い回す)
     group_at: Option<std::time::Instant>,
+    /// 実行順のときだけ、フォルダと一緒に前面のコマンドを調べる
+    shell_busy: bool,
     /// エージェントのモデルとエフォート (フックと会話の記録から。分からなければ None)
     model: Option<String>,
     effort: Option<String>,
@@ -216,6 +218,8 @@ struct Alerts {
     notify: bool,
     /// webhook の届くタブでは鳴らさない・出さない
     quiet_hooked: bool,
+    /// 名前順から実行順へ切り替える
+    execution_order: bool,
     /// 使用量のゲージ。オフならトークンも記録も読まず、使用量の API も呼ばない
     usage: bool,
     /// タブの中の URL を外側の端末で開けるリンク (OSC 8) にして出す
@@ -234,6 +238,7 @@ impl Default for Alerts {
             sound: None,
             notify: false,
             quiet_hooked: true,
+            execution_order: false,
             usage: true,
             links: true,
             completion: true,
@@ -284,6 +289,7 @@ fn load_alerts(sock: &str) -> Alerts {
         sound,
         notify: b("notify", d.notify),
         quiet_hooked: b("quiet_hooked", d.quiet_hooked),
+        execution_order: b("execution_order", d.execution_order),
         usage: b("usage", d.usage),
         links: b("links", d.links),
         completion: b("completion", d.completion),
@@ -295,7 +301,11 @@ fn load_alerts(sock: &str) -> Alerts {
 }
 
 fn save_alerts(sock: &str, a: &Alerts) {
-    let v = json!({"sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked, "usage": a.usage, "links": a.links, "completion": a.completion, "preview": a.preview, "preview_width": a.preview_width});
+    let v = json!({
+        "sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked,
+        "execution_order": a.execution_order, "usage": a.usage, "links": a.links,
+        "completion": a.completion, "preview": a.preview, "preview_width": a.preview_width,
+    });
     log_event(sock, "config", &v);
     let _ = write_atomic(&config_path(sock), &v.to_string());
 }
@@ -792,6 +802,7 @@ enum Row {
     /// hooks::status() の順 (claude, codex, copilot)
     Hook(usize),
     Sidebar,
+    TabOrder,
     /// 使用量のゲージを出すか
     Usage,
     /// URL を外側の端末で開けるリンクにするか
@@ -818,6 +829,7 @@ fn menu_rows(st: &State) -> Vec<Row> {
     v.extend([
         Row::Head("Appearance"),
         Row::Sidebar,
+        Row::TabOrder,
         Row::Usage,
         Row::Links,
         Row::Completion,
@@ -948,6 +960,14 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
         },
         Row::Hook(i) => hook_item(&st.hooks, *i),
         Row::Sidebar => (sub("Sidebar width"), format!("← {} →", st.sidebar)),
+        Row::TabOrder => {
+            let order = if st.alerts.execution_order {
+                "Execution"
+            } else {
+                "Name"
+            };
+            (sub("Tab order"), format!("← {order} →"))
+        }
         Row::Usage => (sub("Usage gauge"), format!("← {} →", on(st.alerts.usage))),
         Row::Links => (
             sub("Clickable links"),
@@ -1072,9 +1092,10 @@ fn check_update() -> Result<Option<String>, String> {
 /// タブが作業中か。エージェントが working のときと、シェルの前面でエージェント以外のもの (ビルドなど) が動いているとき。
 /// 待っているだけのエージェント (done・waiting など) と、何も動かしていないシェルは作業中ではない (mdeck recover はこれが無くなるまで待つ)
 fn busy(t: &Tab) -> bool {
-    if status(t) == Some("working") {
-        return true;
-    }
+    status(t) == Some("working") || shell_busy(t)
+}
+
+fn shell_busy(t: &Tab) -> bool {
     let shell = t.child.process_id().map(|p| p as crate::sys::Pid);
     match fg_pid(t) {
         Some(fg) => Some(fg) != shell && fg_agent(Some(fg)).is_none(),
@@ -1598,6 +1619,7 @@ fn new_tab(
         fg: std::cell::Cell::new((None, None)),
         group: "?".into(),
         group_at: None,
+        shell_busy: false,
         model: None,
         effort: None,
     });
@@ -1792,7 +1814,7 @@ fn remove_tab(s: &Shared, id: u32) {
         if st.active > i || st.active >= st.tabs.len() {
             st.active = st.active.saturating_sub(1);
         }
-        // タブが 1 つになったグループは見出しを外して上へ移す
+        // タブが 1 つになったグループの見出しを外して並べ直す
         st.sort_groups();
         // 表示中のタブが閉じたときは、上で選び直したタブのまま (覚えた id がもう無いので restore_place は変えない)
         st.restore_place(keep);

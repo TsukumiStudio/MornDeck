@@ -218,12 +218,23 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             side.width as usize,
             bg.fg(Color::Indexed(240)),
         );
+        if st.alerts.execution_order {
+            buf.set_stringn(
+                1,
+                tabs_top - 1,
+                " Execution ",
+                side.width.saturating_sub(2) as usize,
+                bg.fg(Color::Indexed(250)),
+            );
+        }
+        let mut group_end = 0;
         for (r, row) in side_rows.iter().enumerate().take(shown) {
             let y = tabs_top + r as u16;
             side_hit(y, CUR_TABS + r);
             let i = match *row {
                 SideRow::Tab(i) => i,
                 SideRow::Header(g) => {
+                    group_end = groups[g].1.end;
                     draw_header(
                         buf,
                         Rect::new(0, y, side.width, 1),
@@ -239,6 +250,8 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
             // エージェントが動いているのにフックが届いていないタブは「no hooks」(状態が出ない理由が分かるように)
             let (g, gc, label) = if t.state.is_none() && silent(t).is_some() {
                 ("!", Color::Yellow, "no hooks")
+            } else if st.alerts.execution_order && t.state.is_none() && t.shell_busy {
+                state_glyph(Some("working"))
             } else {
                 state_glyph(t.state)
             };
@@ -255,6 +268,10 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
                 Some("copilot") => ("◈", Color::Rgb(137, 87, 229)),
                 _ => (" ", Color::Reset),
             };
+            // 実行順ではグループの直後にも見出しの無い単独タブが来る
+            if st.alerts.execution_order && i < group_end {
+                buf.set_string(0, y, "│", base.fg(Color::Indexed(245)));
+            }
             buf.set_stringn(1, y, icon, 1, base.fg(ic));
             buf.set_stringn(2, y, g, 1, base.fg(gc));
             // 完了してまだ誰も見ていないタブは「未読」と ● で目立たせる
@@ -538,9 +555,9 @@ pub(super) fn draw(f: &mut Frame, st: &State) {
     }
     if f12 {
         let text = if on_tab {
-            "  Enter show tab  ↑↓/jk select  c Config  p Preview  e Exit  F12 close"
+            "  Enter show tab  ↑↓/jk  c Config  s Sort  p Preview  e Exit  F12 close"
         } else if st.prefix {
-            " ↑↓/jk select  Enter OK  c Config  p Preview  e Exit  F12 close"
+            " ↑↓/jk select  Enter OK  c Config  s Sort  p Preview  e Exit  F12 close"
         } else if st.session.is_some() {
             // キーはタブのメニューの中に出す。ここはサイドバーの案内と食い違わないように閉じ方だけ
             " Menu  F12 close"
@@ -1179,6 +1196,7 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (_, Some(_)) => "Enter OK  F12 cancel",
         (Some(Row::Hook(i)), _) => st.hooks.get(*i).map_or("↑↓/jk select", |h| hook_verb(h.1)),
         (Some(Row::Sidebar), _) => "↑↓/jk select  ←/→ width  F12 close",
+        (Some(Row::TabOrder), _) => "↑↓/jk select  ←/→ Name / Execution  F12 close",
         (Some(Row::PreviewWidth), _) => "↑↓/jk select  ←/→ width  Enter auto  F12 close",
         (Some(Row::Sound), _) => "↑↓/jk select  ←/→ sound  F12 close",
         (
@@ -1202,7 +1220,10 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
             ))
         }));
     }
-    lines.push(Line::from(""));
+    // 高さが足りないときは案内の前の空行を省く (外側の余白・枠・内側の余白を引く)
+    if lines.len() + 2 <= area.height.saturating_sub(4 + 2 * PAD_Y) as usize {
+        lines.push(Line::from(""));
+    }
     lines.push(Line::styled(
         fit(m.notice.as_deref().unwrap_or(hint), box_inner(area), false),
         Style::default().fg(Color::LightGreen),
@@ -1318,6 +1339,7 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             let w = st.sidebar as i32 + 2 * dir;
             set_sidebar(s, &mut st, w);
         }
+        (_, Row::TabOrder) if lr => st.toggle_tab_order(),
         (_, Row::PreviewWidth) if lr => {
             let w = st.preview_wanted() as i32 + 2 * dir;
             set_preview_width(s, &mut st, Some(w), true);

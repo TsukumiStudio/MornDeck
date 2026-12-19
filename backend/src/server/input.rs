@@ -108,6 +108,7 @@ pub(super) fn sidebar_input(s: &Shared, rest: &[u8], fwd: &mut Vec<u8>) -> (usiz
         b'j' => st.cursor = (st.cursor + 1).min(plus),
         b'c' => return (used, activate(s, st, CUR_CONFIG, fwd)),
         b'e' => return (used, activate(s, st, CUR_EXIT, fwd)),
+        b's' => st.toggle_tab_order(),
         // 右の Unread のプレビューを出す・隠す (設定の Unread preview と同じ。保存する)
         b'p' => {
             st.alerts.preview = !st.alerts.preview;
@@ -409,6 +410,7 @@ impl Input {
                         menu_choices(&st).get(k),
                         Some(
                             Row::Sidebar
+                                | Row::TabOrder
                                 | Row::Usage
                                 | Row::Links
                                 | Row::Completion
