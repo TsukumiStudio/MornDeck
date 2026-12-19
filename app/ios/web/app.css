@@ -124,7 +124,9 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   padding: var(--edge) var(--edge) var(--gap);
 }
 .list-head h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; }
-.conn { margin-left: auto; font-size: 0.8rem; color: var(--text-2); }
+.list-head .tab-order { margin-left: auto; min-height: 44px; font-size: 16px; }
+.list-head .icon-btn { flex: none; margin-left: 0; }
+.conn { margin: 0 var(--edge); font-size: 0.8rem; color: var(--text-2); }
 .conn.bad { color: var(--danger); }
 
 .tabs {

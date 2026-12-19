@@ -3,6 +3,7 @@ import type { Tab } from '@api/types'
 import { mount } from '@vue/test-utils'
 import { expect, test } from 'vitest'
 import { h } from 'vue'
+import { loadTabOrder, saveTabOrder } from '../../tab-list.js'
 import { MarkdownText } from '../src/renderer/src/markdown'
 import { groupTabs, previewOf, questionText } from '../src/renderer/src/tabs'
 
@@ -31,6 +32,47 @@ test('mdeck のサイドバーと同じ並びにする', () => {
   ])
   expect(groupTabs([tab('a', '/x'), tab('b', '/x')])[0]!.label).toBeNull()
   expect(groupTabs([])).toEqual([])
+})
+
+test('実行中の先頭タブでフォルダを並べ、同じ状態では新しい順、同時刻は名前順にする', () => {
+  const source = [
+    tab('a', 'A', { last_used: 90 }),
+    tab('b', 'A', { state: 'working', last_used: 30 }),
+    tab('c', 'B', { last_used: 50 }),
+    tab('d', 'B', { state: null, busy: true, last_used: 40 }),
+    tab('e', 'E'),
+    tab('g', 'G', { last_used: 80 }),
+    tab('f', 'F', { state: 'waiting', last_used: 80 }),
+  ]
+  const ordered = () => groupTabs(source, 'execution')
+  expect(ordered().map((g) => [g.label, g.tabs.map((t) => t.id).join('')])).toEqual([
+    ['B', 'dc'],
+    ['A', 'ba'],
+    [null, 'f'],
+    [null, 'g'],
+    [null, 'e'],
+  ])
+  source[3]!.busy = false
+  expect(
+    ordered()
+      .flatMap((g) => g.tabs.map((t) => t.id))
+      .join(''),
+  ).toBe('bafgcde')
+  expect(
+    groupTabs(source)
+      .flatMap((g) => g.tabs.map((t) => t.id))
+      .join(''),
+  ).toBe('efgabcd')
+})
+
+test('並び順を端末に保存し、知らない設定は名前順に戻す', () => {
+  localStorage.setItem('morndeck.tabOrder', 'unknown')
+  expect(loadTabOrder()).toBe('name')
+  saveTabOrder('execution')
+  expect(loadTabOrder()).toBe('execution')
+  saveTabOrder('name')
+  expect(loadTabOrder()).toBe('name')
+  localStorage.removeItem('morndeck.tabOrder')
 })
 
 test('返事の HTML は文字のまま、リンクは http だけ', () => {

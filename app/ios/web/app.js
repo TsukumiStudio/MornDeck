@@ -1,13 +1,17 @@
 // MornDeck のチャット画面。mdeck app の /api を呼ぶ。トークンは localStorage にだけ置き、URL には載せない
-import { folderOf, groupTabs, tabTitle } from "./tab-list.js";
+import { folderOf, groupTabs, loadTabOrder, saveTabOrder, tabTitle } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "morndeck.token";
+const appBridge = window.webkit?.messageHandlers?.morndeck;
 // 画面の言葉。端末の言語が日本語なら日本語、ほかは英語
 const LANG = (navigator.languages?.[0] || navigator.language || "en").toLowerCase().startsWith("ja") ? "ja" : "en";
 const STRINGS = {
   en: {
     tabs: "Tabs",
+    tabOrder: "Tab order",
+    byName: "Name",
+    byExecution: "Execution",
     select: "Select a tab to chat with its agent.",
     tokenHint: "This page is for the MornDeckApp on iPhone. On a computer, use the MornDeckApp app.",
     back: "Back to tabs",
@@ -67,6 +71,9 @@ const STRINGS = {
   },
   ja: {
     tabs: "タブ",
+    tabOrder: "タブの並び順",
+    byName: "名前順",
+    byExecution: "実行順",
     select: "話す相手のタブを選んでください。",
     tokenHint: "この画面は iPhone の MornDeckApp 用です。パソコンでは MornDeckApp のアプリを使ってください。",
     back: "タブの一覧へ戻る",
@@ -173,7 +180,7 @@ function onError(e) {
 
 function showSignin() {
   // iOS 版 (app/ios/) は自分でトークンを持つので、ペアリングの画面へ戻す
-  window.webkit?.messageHandlers?.morndeck?.postMessage("signin");
+  appBridge?.postMessage("signin");
   $("app").hidden = true;
   $("signin").hidden = false;
 }
@@ -226,11 +233,19 @@ function previewOf(t) {
   return m.role === "user" ? tr("you", { text }) : text;
 }
 
+const order = $("tab-order");
+order.value = loadTabOrder();
+order.addEventListener("change", () => {
+  saveTabOrder(order.value);
+  appBridge?.postMessage("tabOrder:" + order.value);
+  renderTabs();
+});
+
 const folded = new Set();
 function renderTabs() {
   const ul = $("tabs");
   ul.textContent = "";
-  for (const g of groupTabs(tabs)) {
+  for (const g of groupTabs(tabs, order.value)) {
     if (g.label) {
       const h = document.createElement("li");
       h.className = "group-head";
@@ -249,7 +264,11 @@ function renderTabs() {
       h.title = g.key;
       ul.append(h);
     }
-    for (const t of g.tabs) if (!g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
+    for (const t of g.tabs) {
+      if (!g.label || !folded.has(g.key) || t.id === current) {
+        renderTab(ul, t, g.label && order.value === "execution");
+      }
+    }
   }
   if (!tabs.length) {
     const li = document.createElement("li");
@@ -259,11 +278,11 @@ function renderTabs() {
   }
 }
 
-function renderTab(ul, t) {
+function renderTab(ul, t, grouped) {
   const li = document.createElement("li");
   const b = document.createElement("button");
   b.type = "button";
-  b.className = "tab";
+  b.className = grouped ? "tab group-member" : "tab";
   b.dataset.id = t.id;
   if (t.id === current) b.setAttribute("aria-current", "true");
   const name = document.createElement("span");
@@ -277,7 +296,7 @@ function renderTab(ul, t) {
   preview.textContent = previewOf(t);
   const meta = document.createElement("span");
   meta.className = "tab-meta";
-  meta.append(stateChip(t.state));
+  meta.append(stateChip(t.state ?? (t.busy ? "working" : null)));
   if (t.unread && t.id !== current) {
     const dot = document.createElement("span");
     dot.className = "unread";
@@ -303,7 +322,11 @@ async function loadTabs() {
     setConn(false, v.error?.message);
     return;
   }
-  tabs = (v.tabs || []).map((t) => ({ ...t, state: shownState(t.id, t.state) }));
+  tabs = (v.tabs || []).map((t) => ({
+    ...t,
+    state: shownState(t.id, t.state),
+    busy: !stopped.has(t.id) && t.busy,
+  }));
   renderTabs();
 }
 
@@ -391,7 +414,7 @@ async function loadChat(scroll) {
   if (chat.force && chat.state === "waiting") chat.state = "idle";
   const t = tabs.find((x) => x.id === id);
   if (t) {
-    Object.assign(t, v.tab, { unread: false });
+    Object.assign(t, v.tab, { state: chat.state, busy: !stopped.has(id) && v.tab?.busy, unread: false });
     renderTabs();
   }
   renderHead(v.tab || t || { id });
@@ -831,7 +854,6 @@ $("open-form").addEventListener("submit", async (e) => {
   }
 });
 
-const appBridge = window.webkit?.messageHandlers?.morndeck;
 function appNotifications(change) {
   if (change) {
     localStorage.setItem("morndeck." + change.field, String(change.value));
@@ -1030,7 +1052,7 @@ async function listen() {
       }
     }
     setConn(false);
-    if (wait >= 2000) window.webkit?.messageHandlers?.morndeck?.postMessage("offline");
+    if (wait >= 2000) appBridge?.postMessage("offline");
     await new Promise((res) => setTimeout(res, wait));
     wait = Math.min(wait * 2, 15000);
   }

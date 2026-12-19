@@ -23,12 +23,16 @@
   <aside class="list-pane" data-i18n-label="tabs">
     <header class="list-head">
       <h1 data-i18n="tabs">Tabs</h1>
-      <span id="conn" class="conn" role="status"></span>
+      <select id="tab-order" class="tab-order" data-i18n-label="tabOrder">
+        <option value="name" data-i18n="byName"></option>
+        <option value="execution" data-i18n="byExecution"></option>
+      </select>
       <button id="preferences" type="button" class="icon-btn" aria-label="MornDeckApp settings">⚙</button>
       <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
     </header>
+    <span id="conn" class="conn" role="status"></span>
     <ul id="tabs" class="tabs"></ul>
   </aside>
   <main class="chat-pane">

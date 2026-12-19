@@ -39,7 +39,11 @@ export async function connect(url: string): Promise<ConnectResult> {
 export async function loadTabs(): Promise<void> {
   const v = await call<{ tabs: Tab[] }>('/api/tabs')
   if (!v.ok) return
-  tabs.value = v.tabs.map((t) => ({ ...t, state: shown(t.id, t.state) }))
+  tabs.value = v.tabs.map((t) => ({
+    ...t,
+    state: shown(t.id, t.state),
+    busy: !stopped.has(t.id) && t.busy,
+  }))
   loaded.value = true
 }
 
@@ -72,7 +76,7 @@ export async function loadChat(): Promise<void> {
   if (force && state === 'waiting') state = 'idle'
   chat.value = { ...v, id, state, force }
   const t = tabs.value.find((t) => t.id === id)
-  if (t) Object.assign(t, v.tab, { state, unread: false })
+  if (t) Object.assign(t, v.tab, { state, busy: !stopped.has(id) && v.tab?.busy, unread: false })
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined

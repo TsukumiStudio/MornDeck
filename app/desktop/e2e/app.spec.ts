@@ -88,6 +88,23 @@ test('フォルダを開閉する', async () => {
   await expect(page.locator('.tab')).toHaveCount(6)
 })
 
+test('実行順に切り替えても開いた会話と折りたたみを保ち、再読込で並び順を戻す', async () => {
+  const order = page.locator('.tab-order')
+  const rows = page.locator('.tab-name')
+  await expect(order).toHaveValue('name')
+  await page.locator('.tab', { hasText: 'payments' }).click()
+  await page.locator('.group-toggle', { hasText: 'infra' }).click()
+  await order.selectOption('execution')
+  await expect(rows).toHaveText(['search', 'payments', 'storefront', 'docs'])
+  await expect(page.locator('.tab[aria-current] .tab-name')).toHaveText('payments')
+  await page.reload()
+  await expect(order).toHaveValue('execution')
+  await expect(rows.first()).toHaveText('search')
+  await shot('execution')
+  await order.selectOption('name')
+  await expect(rows.first()).toHaveText('docs')
+})
+
 test('アプリ通知を本体の設定に触れず保存する', async () => {
   const open = page.locator('.preferences-button')
   await open.click()

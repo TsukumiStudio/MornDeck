@@ -69,6 +69,7 @@ Electron・Vue 3 (Composition API)・Vue Router・SCSS・electron-vite。
 - 通信は main プロセスだけ (`src/main/client.ts`)。画面 (renderer) からの通信には `Origin` が付いて断られるため。画面は preload が出す `window.morndeck` (`src/shared.ts`) だけを使い、呼べるのは `/api/` だけ。
 - 画面は sandbox・contextIsolation・CSP で閉じ、外への移動を止める。http(s) のリンクは既定のブラウザで開く。
 - タブの並べ替えとフォルダのグループ分けは iOS 版と共通 (`app/tab-list.js`)。状態は色だけでなく形でも分ける。
+- 一覧上部で名前順 (既定) と実行順を選ぶ。[サイドバーと同じ基準](manual.ja.md#フォルダごとのグループ) で絞り込み後に並べる。並び順は `localStorage` に保存する。iOS の LAN 接続では WebView を閉じると消えるため、アプリの `UserDefaults` からも復元する。
 - 返事は Markdown の一部だけを描き、HTML は文字のまま出す。
 - `/api/chat` は既読にするので、窓が見えている間だけ読む。書きかけの文はタブごとに残す。
 - つながらない理由を見分けて、直し方を出す (名前が見つからない、届いたが 接続が未設定、MornDeck が止まっている、別のアカウント、Funnel、版が合わない)。

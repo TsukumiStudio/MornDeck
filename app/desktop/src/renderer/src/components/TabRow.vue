@@ -20,7 +20,7 @@ defineProps<{ tab: Tab; current: boolean }>()
     <span class="tab-time">{{ shortTime(tab.last?.time ?? tab.last_used) }}</span>
     <span class="tab-preview">{{ previewOf(tab) }}</span>
     <span class="tab-meta">
-      <StateChip :state="tab.state" />
+      <StateChip :state="tab.state ?? (tab.busy ? 'working' : null)" />
       <span v-if="tab.unread && !current" class="unread" role="img" :aria-label="tr('unread')" />
     </span>
   </RouterLink>

@@ -25,6 +25,8 @@
 }
 .filter {
   flex: none;
+  display: flex;
+  gap: var(--gap);
   padding: 0 var(--panel) var(--gap);
 }
 .tabs {

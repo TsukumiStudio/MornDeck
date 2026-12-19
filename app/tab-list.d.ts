@@ -9,4 +9,7 @@ export interface Group {
 
 export function tabTitle(t: Tab): string
 export function folderOf(t: Tab): string
-export function groupTabs(tabs: Tab[]): Group[]
+export type TabOrder = 'name' | 'execution'
+export function loadTabOrder(): TabOrder
+export function saveTabOrder(order: TabOrder): void
+export function groupTabs(tabs: Tab[], order?: TabOrder): Group[]

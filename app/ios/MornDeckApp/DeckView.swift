@@ -91,12 +91,19 @@ private struct DeckWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         if pairing.url == pairing.local { config.websiteDataStore = .nonPersistent() }
         let content = WKUserContentController()
+        // LAN の WebView は閉じると localStorage が消える。接続経路によらず端末の並び順を引き継ぐ。
+        let order = UserDefaults.standard.string(forKey: "tabOrder") ?? ""
         // 画面は localStorage のトークンを読む。読み込みの前に、つないだ先の場所でだけ入れておく
         content.addUserScript(WKUserScript(
             source: """
             if (location.origin === \(js(origin(pairing.url)))) {
               window.mornNotifications = true;
               try { localStorage.setItem("morndeck.token", \(js(pairing.token))); } catch (e) {}
+              const order = \(js(order));
+              if (order && !sessionStorage.getItem("morndeck.orderLoaded")) {
+                localStorage.setItem("morndeck.tabOrder", order);
+              }
+              sessionStorage.setItem("morndeck.orderLoaded", "1");
             }
             """,
             injectionTime: .atDocumentStart,
@@ -223,6 +230,8 @@ private struct DeckWebView: UIViewRepresentable {
                   let key = message.body as? String else { return }
             let center = UNUserNotificationCenter.current()
             switch key {
+            case "tabOrder:execution", "tabOrder:name":
+                UserDefaults.standard.set(String(key.dropFirst("tabOrder:".count)), forKey: "tabOrder")
             case "offline":
                 if parent.pairing.url == parent.pairing.local { parent.onDisconnect() }
             case "signin":

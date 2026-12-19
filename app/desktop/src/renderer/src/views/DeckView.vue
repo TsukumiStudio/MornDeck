@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { openSettings } from '../../../../../settings.js'
 import '../../../../../settings.css'
+import { loadTabOrder, saveTabOrder } from '../../../../../tab-list.js'
 import { bus } from '../bus'
 import NewTabDialog from '../components/NewTabDialog.vue'
 import TabRow from '../components/TabRow.vue'
@@ -13,6 +14,8 @@ import { folderOf, groupTabs, tabTitle } from '../tabs'
 const route = useRoute()
 const router = useRouter()
 const query = ref('')
+const order = ref(loadTabOrder())
+watch(order, saveTabOrder)
 const search = ref<HTMLInputElement>()
 const preferences =
   window.morndeck.language === 'ja' ? 'MornDeckApp の設定' : 'MornDeckApp settings'
@@ -29,6 +32,7 @@ const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
   return groupTabs(
     tabs.value.filter((t) => !q || `${tabTitle(t)} ${folderOf(t)}`.toLowerCase().includes(q)),
+    order.value,
   )
 })
 
@@ -86,6 +90,10 @@ function openFirst(): void {
           @keydown.enter.prevent="!$event.isComposing && openFirst()"
           @keydown.esc="query = ''"
         />
+        <select v-model="order" class="tab-order" :aria-label="tr('tabOrder')">
+          <option value="name">{{ tr('byName') }}</option>
+          <option value="execution">{{ tr('byExecution') }}</option>
+        </select>
       </div>
       <nav class="tabs" :aria-label="tr('tabs')">
         <p v-if="!loaded" class="notice">{{ tr('loading') }}</p>
@@ -116,6 +124,7 @@ function openFirst(): void {
               (item) => !g.label || !folded.has(g.key) || route.params.id === item.id,
             )"
             :key="t.id"
+            :class="{ 'group-member': g.label && order === 'execution' }"
             :tab="t"
             :current="route.params['id'] === t.id"
           />

@@ -53,6 +53,32 @@
 .preferences.webhooks input[type="text"] {
   font-family: monospace;
 }
+.tab-order {
+  flex: none;
+  min-height: 40px;
+  padding: 0 var(--gap);
+  border: 1px solid var(--field-line, var(--text-2));
+  border-radius: var(--gap);
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tab-order:hover {
+    background: var(--surface-2);
+  }
+}
+.tab.group-member {
+  position: relative;
+  padding-left: calc(var(--gap) + var(--panel));
+}
+.tab.group-member::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 var(--gap);
+  border-left: 2px solid var(--line);
+}
 .group-toggle {
   display: block;
   width: 100%;

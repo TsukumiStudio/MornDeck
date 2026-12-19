@@ -31,27 +31,47 @@ function labels(keys) {
   })
 }
 
-/**
- * mdeck のサイドバーと同じ並び。1 つだけのフォルダのタブを名前の順で先に、
- * そのあと 2 つ以上のフォルダを階層の順に見出しを付けて、中は名前の順
- */
-export function groupTabs(tabs) {
+const orderKey = 'morndeck.tabOrder'
+
+export function loadTabOrder() {
+  return localStorage.getItem(orderKey) === 'execution' ? 'execution' : 'name'
+}
+
+export function saveTabOrder(order) {
+  localStorage.setItem(orderKey, order)
+}
+
+const running = (t) => Number(t.busy || t.state === 'working')
+const byExecution = (a, b) => running(b) - running(a) || (b.last_used ?? 0) - (a.last_used ?? 0)
+
+export function groupTabs(tabs, order = 'name') {
   const map = new Map()
   for (const t of tabs) {
     const g = t.group && t.group !== '?' ? t.group : t.cwd || ''
     if (!map.has(g)) map.set(g, [])
     map.get(g).push(t)
   }
-  const singles = [...map.values()].filter((l) => l.length === 1).flat()
+
+  const execution = order === 'execution'
+  const compare = execution ? (a, b) => byExecution(a, b) || byName(a, b) : byName
+  const singles = [...map.values()]
+    .filter((l) => l.length === 1)
+    .flat()
+    .sort(compare)
   const multi = [...map].filter(([, l]) => l.length > 1).sort(([a], [b]) => byFolder(a, b))
   const names = labels(multi.map(([k]) => k))
   const groups = multi.map(([key, l], i) => ({
     key,
     label: names[i],
-    tabs: l.sort(byName),
+    tabs: l.sort(compare),
   }))
   // 分けるものが無ければ見出しは要らない
   if (groups.length === 1 && !singles.length) return [{ ...groups[0], label: null }]
-  if (singles.length) groups.unshift({ key: '', label: null, tabs: singles.sort(byName) })
-  return groups
+  if (!execution) {
+    if (singles.length) groups.unshift({ key: '', label: null, tabs: singles })
+    return groups
+  }
+  // 実行順はフォルダの先頭タブと単独のタブを比較する。同順位は元の名前順を保つ。
+  const loose = singles.map((t) => ({ key: t.id, label: null, tabs: [t] }))
+  return [...loose, ...groups].sort((a, b) => byExecution(a.tabs[0], b.tabs[0]))
 }
