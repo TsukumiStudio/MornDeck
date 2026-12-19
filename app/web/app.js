@@ -7,6 +7,8 @@ const LANG = (navigator.languages?.[0] || navigator.language || "en").toLowerCas
 const STRINGS = {
   en: {
     tabs: "Tabs",
+    terminal: "Open mdeck terminal", connecting: "Connecting…",
+    shared: "Shared tab and terminal size", disconnected: "Terminal disconnected",
     usage: "Usage", pace: "Pace", weekly: "Weekly", monthly: "Monthly",
     reset: "Resets {date}", unavailable: "Unavailable", dismiss: "Close",
     usageHelp: "The bar shows usage. The line shows elapsed time. A plus sign means usage is ahead of pace. Claude 5h shows time to reset.",
@@ -72,6 +74,8 @@ const STRINGS = {
   },
   ja: {
     tabs: "タブ",
+    terminal: "mdeck の端末を開く", connecting: "接続中…",
+    shared: "本体と選択タブ・画面サイズを共有中", disconnected: "端末の接続が切れました",
     usage: "使用量", pace: "ペース", weekly: "週枠", monthly: "月枠",
     reset: "{date} にリセット", unavailable: "未取得", dismiss: "閉じる",
     usageHelp: "塗りは使用率、縦線は経過時間です。＋は使いすぎ、−は余裕を表します。Claude 5h はリセットまでの残り時間です。",
@@ -460,6 +464,14 @@ function renderUsage(rows) {
   }
 }
 $("usage").addEventListener("click", () => $("usage-dialog").showModal());
+$("terminal").title = tr("terminal");
+$("terminal").addEventListener("click", () => {
+  $("screen-status").textContent = tr("connecting");
+  $("screen").showModal();
+  $("desk").src = new URL("terminal.html", BASE);
+});
+$("screen").addEventListener("cancel", e => e.preventDefault());
+$("detach").addEventListener("click", () => $("screen").close());
 
 async function loadTabs() {
   const v = await api("api/tabs");
@@ -1153,7 +1165,7 @@ function scheduleRefresh(chatToo) {
   refreshTimer = setTimeout(() => {
     refreshTimer = 0;
     loadTabs().catch(onError);
-    if (refreshChat && current) loadChat(false).catch(onError);
+    if (refreshChat && current && !$("screen").open) loadChat(false).catch(onError);
     refreshChat = false;
   }, 150);
 }
@@ -1163,7 +1175,7 @@ let lastOutput = 0;
 function refreshOutput() {
   outputTimer = 0;
   lastOutput = Date.now();
-  if (current && !document.hidden) loadChat(false).catch(onError);
+  if (current && !document.hidden && !$("screen").open) loadChat(false).catch(onError);
 }
 
 // subscribe を 1 行 1 JSON で読む。切れたら待ってつなぎ直す
@@ -1225,6 +1237,11 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ---------- start ----------
+
+$("screen").addEventListener("close", () => {
+  $("desk").removeAttribute("src");
+  scheduleRefresh(true);
+});
 
 async function start() {
   $("signin").hidden = true;

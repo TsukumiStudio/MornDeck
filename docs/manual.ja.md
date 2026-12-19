@@ -292,6 +292,8 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 
 ## Web
 
+- ベルの左の端末ボタンで本体の画面を開きます。手元の端末とタブ選択・入力先・サイズを共有します。下の F12 キーでメニューを開けます。「タブの一覧へ戻る」で接続だけを閉じます。
+
 - このPCでは mdeck を起動して [localhost](http://localhost:8765/) を開きます。macOS・Linux はサーバーと同じ利用者だけが操作できます。
 - ほかのPCやスマホでは同じ Tailscale アカウントにログインします。サーバー側で初回に `mdeck web on` を実行し、表示された HTTPS の URL をブラウザで開きます。Windows ホストは手元でもこちらを使います。
 - `mdeck web` で接続先を確認できます。`mdeck web off` は VPN 経由の接続だけを解除します。

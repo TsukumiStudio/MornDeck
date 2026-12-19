@@ -292,6 +292,8 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 
 ## Web
 
+- Click the terminal icon next to the bell to open the mdeck screen. This shares the active tab, input and size with other attached terminals. Use F12 for the menu. Back to tabs disconnects the screen and leaves the tabs running.
+
 - Start mdeck and open [localhost](http://localhost:8765/) as the server user on macOS or Linux.
 - On another computer or phone, sign in to the same Tailscale account. Run `mdeck web on` once on the host and open the HTTPS address in a browser. On a Windows host use this route locally too.
 - Run `mdeck web` to see the addresses or `mdeck web off` to remove only the VPN route.

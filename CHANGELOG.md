@@ -4,6 +4,8 @@ Releases use the section whose heading is the version number as their notes.
 
 ## Unreleased
 
+- Web の一覧に端末ボタンを追加。ブラウザから本体の画面を開き、F12 メニューやキー入力を使えます。
+
 - Web の下端に本体と同じ使用量ゲージを表示。Claude の Fable 週枠を両方に追加しました。
 
 - タブ操作を PC・スマホ共通の Web 画面に統合。ローカルは localhost、外出先は同じ Tailscale アカウントで接続します。専用クライアントの配布、QR ペアリング、LAN への直接公開を終了します。

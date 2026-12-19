@@ -18,13 +18,14 @@
 | `GET /api/chat?tab=<id>` | 今の状態・質問・選択肢と `messages`。`get_answer` を呼ぶのでタブは既読になる |
 | `POST /api/send` `{tab, text, follow_up?}` | `send` (待たない)。作業中の追加入力は `follow_up: true`。選択肢が出ていれば断る |
 | `POST /api/choose` `{tab, n, label?, question?}` | `choose` (待たない)。`label` と `question` は記録に使う |
-| `POST /api/interrupt` `{tab}` | Esc を送る。任意のキーを送る口は開けない |
+| `POST /api/interrupt` `{tab}` | 会話のタブへ Esc を送る |
 | `POST /api/answer` `{tab, text, question?}` | 選択肢に自由記述で答える。`press_keys` で文字、続けて Enter。1 行だけ |
 | `GET /api/folders` | 新しいタブのフォルダの候補 (開いているタブのフォルダを新しい順) と `home` |
 | `POST /api/open` `{cwd, agent, name?, auto_yes?}` | `open_tab` (待たない)。`agent` は `claude`・`codex`・`copilot`・`shell`。`cwd` は絶対パスか `~/` で始まる、あるフォルダ。`owner` は `morndeck-app`、`auto_yes` は既定で `false` |
 | `POST /api/close` `{tab, confirm?}` | `close_tab`。`owner` が `morndeck-app` でも空でもないタブ (ほかの bot のもの) は、`confirm` にタブの名前か id が無いと 409 |
 | `POST /api/settings` `{action, ...}` | Webhook の一覧・追加・変更・テスト・削除。Webhook の URL はホストまでを返す |
 | `POST /api/update` `{tab, name, owner, auto_yes, confirm?}` | タブ設定を更新する。別の owner の場合は元の名前か ID を confirm に指定する |
+| `POST /api/terminal` | `{action:"attach",cols,rows}` で端末のバイト列を受け取る。接続 ID は `X-MornDeck-Screen`。入力とサイズ変更は `{action:"input",id,text?,cols?,rows?}`、切断は `{action:"detach",id}`。同時に 8 画面まで |
 | `GET /api/events` | `subscribe` を 1 行 1 JSON で流す。20 秒おきに空行 |
 
 失敗はソケット API と同じ `{"ok": false, "error": {code, message}}`。HTTP の状態は `busy`・`tab_waiting` などが 409、タブが無いと 404、サーバーが止まっていると 503。

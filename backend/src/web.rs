@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::sys::{self, UnixStream};
 
 pub(crate) mod gateway;
+mod terminal;
 mod transcript;
 
 const DEFAULT_PORT: u16 = 8765;
@@ -456,7 +457,7 @@ fn respond(
     status: u16,
     ctype: &str,
     body: &[u8],
-    cache: bool,
+    asset: Option<&str>,
 ) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
@@ -472,12 +473,25 @@ fn respond(
         503 => "Service Unavailable",
         _ => "Error",
     };
-    let cache = if cache { "no-cache" } else { "no-store" };
+    // 端末だけが文字ごとに色と幅を指定する。会話画面の制約は緩めない。
+    let (policy, frame) = if asset == Some("/terminal.html") {
+        (
+            "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+            "SAMEORIGIN",
+        )
+    } else {
+        (CSP, "DENY")
+    };
+    let cache = if asset.is_some() {
+        "no-cache"
+    } else {
+        "no-store"
+    };
     write!(
         w,
         "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: {cache}\r\n\
-         Content-Security-Policy: {CSP}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
-         X-Frame-Options: DENY\r\nConnection: close\r\n\r\n",
+         Content-Security-Policy: {policy}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
+         X-Frame-Options: {frame}\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     w.write_all(body)?;
@@ -490,7 +504,7 @@ fn respond_json(w: &mut impl Write, status: u16, v: &Value) -> std::io::Result<(
         status,
         "application/json; charset=utf-8",
         v.to_string().as_bytes(),
-        false,
+        None,
     )
 }
 
@@ -509,6 +523,22 @@ fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
             "text/javascript; charset=utf-8",
             include_str!("../../app/web/settings.js"),
         ),
+        "/terminal.html" => (
+            "text/html; charset=utf-8",
+            include_str!("../../app/web/terminal.html"),
+        ),
+        "/terminal.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../app/web/terminal.js"),
+        ),
+        "/vendor/xterm.mjs" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../app/web/vendor/xterm.mjs"),
+        ),
+        "/vendor/xterm.css" => (
+            "text/css; charset=utf-8",
+            include_str!("../../app/web/vendor/xterm.css"),
+        ),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS),
         "/app.css" => ("text/css; charset=utf-8", APP_CSS),
         "/icon.svg" => ("image/svg+xml", ICON_SVG),
@@ -520,6 +550,7 @@ pub(crate) struct Ctx {
     pub sock: String,
     /// Tailscale の身元で通す (サーバーと一緒に動くとき)
     pub gate: Option<Arc<gateway::Gate>>,
+    terminals: terminal::Connections,
     pub chats: Arc<Chats>,
     pub finder: transcript::Finder,
 }
@@ -1069,7 +1100,7 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
         }
         // 末尾が / の無い /mdeck で開かれても読めるよう、画面の参照は絶対パスにする
         let body = body.replace("{{BASE}}", &format!("{BASE}/"));
-        return respond(&mut conn, 200, ctype, body.as_bytes(), true);
+        return respond(&mut conn, 200, ctype, body.as_bytes(), Some(&req.path));
     }
     if !req.path.starts_with("/api/") {
         return respond_json(&mut conn, 404, &err("not_found", "not found"));
@@ -1097,6 +1128,9 @@ fn handle_conn(ctx: &Ctx, mut conn: TcpStream) -> std::io::Result<()> {
             &err("not_owner", "open as the server user or use Tailscale"),
         );
     }
+    if req.method == "POST" && req.path == "/api/terminal" {
+        return terminal::handle(ctx, &req, conn);
+    }
     if req.path == "/api/events" && req.method == "GET" {
         return stream_events(&ctx.sock, &mut conn);
     }
@@ -1111,6 +1145,7 @@ fn serve(sock: &str, listener: TcpListener, gate: Arc<gateway::Gate>) -> std::io
         std::thread::spawn(move || record_loop(sock, chats));
     }
     let ctx = Arc::new(Ctx {
+        terminals: Default::default(),
         sock: sock.to_string(),
         gate: Some(gate),
         chats,
@@ -1317,6 +1352,7 @@ mod tests {
             _ => json!({"ok": false, "error": {"code": "unknown_cmd", "message": "?"}}),
         });
         let ctx = Ctx {
+            terminals: Default::default(),
             sock,
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
@@ -1432,6 +1468,7 @@ mod tests {
             _ => json!({"ok": true}),
         });
         let ctx = Ctx {
+            terminals: Default::default(),
             sock,
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
@@ -1665,6 +1702,7 @@ mod tests {
         )
         .unwrap();
         let ctx = Ctx {
+            terminals: Default::default(),
             sock,
             gate: None,
             chats: Arc::new(Chats::new(d.join("chats"))),
@@ -1697,6 +1735,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let ctx = Ctx {
+            terminals: Default::default(),
             sock,
             gate: Some(Arc::new(gateway::Gate::new("forward".into(), || {
                 Some(gateway::Who {
@@ -1744,12 +1783,31 @@ mod tests {
         for file in [
             "app.js",
             "app.css",
+            "terminal.js",
             "settings.js",
             "settings.css",
             "icon.svg",
         ] {
             probe("GET", &format!("/mdeck/{file}"), &local, "", 200);
         }
+        let terminal = probe("GET", "/mdeck/terminal.html", &local, "", 200);
+        assert!(terminal.contains("frame-ancestors 'self'"));
+        assert!(terminal.contains("script-src 'self';"));
+        probe("POST", "/forward/api/terminal", remote, &via, 403);
+        probe(
+            "POST",
+            "/forward/api/terminal",
+            remote,
+            &format!("{via}Origin: https://other.test\r\nContent-Type: application/json\r\n"),
+            403,
+        );
+        probe(
+            "POST",
+            "/forward/api/terminal",
+            remote,
+            &format!("{via}Origin: https://{remote}\r\nContent-Type: application/json\r\n"),
+            400,
+        );
         probe("GET", "/mdeck/api/tabs", "evil.test", web, 403);
         probe("GET", "/api/tabs", &local, "", 403);
         probe(

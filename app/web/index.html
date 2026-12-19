@@ -23,6 +23,7 @@
   <aside class="list-pane" data-i18n-label="tabs">
     <header class="list-head">
       <img src="{{BASE}}icon.svg" width="28" height="28" alt=""><h1>MornDeck</h1>
+      <button id="terminal" type="button" class="icon-btn" data-i18n-label="terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg></button>
       <button id="preferences" type="button" class="icon-btn" aria-label="MornDeck settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 21h4"/></svg></button>
       <button id="new-tab" class="icon-btn add" type="button" data-i18n-label="newTab">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -79,6 +80,20 @@
     </section>
   </main>
 </div>
+<dialog id="screen" data-i18n-label="terminal">
+  <header>
+    <button id="detach" type="button" data-i18n="back"></button>
+    <span id="screen-status" role="status"></span>
+  </header>
+  <iframe id="desk" title="mdeck"></iframe>
+  <div id="keys">
+    <button type="button">F12</button><button type="button">⇧F12</button>
+    <button type="button">Esc</button><button type="button">Tab</button>
+    <button type="button">Ctrl+C</button><button type="button">↑</button>
+    <button type="button">↓</button><button type="button">←</button>
+    <button type="button">→</button><button type="button">Enter</button>
+  </div>
+</dialog>
 <dialog id="usage-dialog" class="sheet" aria-labelledby="usage-title">
   <form method="dialog">
     <h2 id="usage-title" data-i18n="usage"></h2>

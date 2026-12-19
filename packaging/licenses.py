@@ -30,6 +30,8 @@ def crates():
 
 def main():
     texts, bare = {}, []
+    with open(os.path.join(ROOT, "app/web/vendor/xterm.LICENSE"), encoding="utf-8") as f:
+        texts[f.read().strip()] = ["@xterm/xterm 6.0.0 (MIT)"]
     for p in crates():
         if not p.get("license"):
             sys.exit(f"license が無い: {p['name']} {p['version']}")
