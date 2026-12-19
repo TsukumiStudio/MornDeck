@@ -1,4 +1,4 @@
-import { folderOf, loadTabOrder, saveTabOrder, tabTitle, webGroups } from "./tab-list.js";
+import { folderOf, loadTabOrder, saveTabOrder, tabState, tabTitle, webGroups } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const WEB_HEADERS = { "X-MornDeck-Web": "1" };
@@ -49,6 +49,10 @@ const STRINGS = {
     authNotice: "The agent must log in again. Run /login (claude) or codex login in the terminal.",
     startupPrompt: "Startup prompt",
     needsAnswer: "Needs your answer",
+    question: "Question",
+    draftChoice: "Choose a reply to add it to your draft, or type your own.",
+    replyBelow: "Reply in the message box below.",
+    noChoices: "No choices yet. Check the terminal if they do not appear.",
     allowTool: "Allow {tool}?",
     working: "Working",
     stop: "Stop",
@@ -121,6 +125,10 @@ const STRINGS = {
     authNotice: "エージェントのログインが切れています。端末で /login (claude) か codex login を実行してください。",
     startupPrompt: "起動時の確認",
     needsAnswer: "回答が必要です",
+    question: "質問",
+    draftChoice: "候補を押すと入力欄に入ります。自由に書いて返信できます。",
+    replyBelow: "下の入力欄から返信できます。",
+    noChoices: "選択肢を待っています。表示されない場合は端末で確認してください。",
     allowTool: "{tool} を許可しますか？",
     working: "作業中",
     stop: "止める",
@@ -230,6 +238,7 @@ function shortTime(sec) {
 }
 
 function previewOf(t) {
+  if (t.question_at && t.state === "working") return tr("needsAnswer");
   if (t.state === "working") return tr("previewWorking");
   if (t.state === "waiting" || t.state === "blocked") return tr("previewWaiting");
   const m = t.last;
@@ -254,7 +263,7 @@ const folded = new Set();
 const filters = {
   all: () => true,
   running: t => t.busy || t.state === "working",
-  attention: t => ["blocked", "waiting", "auth_required"].includes(t.state),
+  attention: t => ["blocked", "waiting", "auth_required"].includes(tabState(t)),
 };
 let filter = "all";
 $("search").addEventListener("input", renderTabs);
@@ -282,7 +291,7 @@ function renderRecents() {
     name.textContent = tabTitle(tab);
     const note = document.createElement("small");
     note.textContent = [tab.model || agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
-    link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tab.state));
+    link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tabState(tab)));
     if (tab.unread) link.classList.add("is-unread");
     box.append(link);
   }
@@ -309,7 +318,7 @@ function renderTabs() {
       toggle.className = "group-toggle";
       toggle.type = "button";
       toggle.setAttribute("aria-expanded", String(!folded.has(g.key)));
-      const mark = g.tabs.some(t => t.state === "waiting") ? " ?" : "";
+      const mark = g.tabs.some(t => tabState(t) === "waiting") ? " ?" : "";
       toggle.textContent = g.label + (folded.has(g.key) ? " (" + g.tabs.length + ")" + mark : "");
       toggle.onclick = () => {
         if (folded.has(g.key)) folded.delete(g.key);
@@ -354,14 +363,14 @@ function renderTab(ul, t, grouped) {
   name.textContent = tabTitle(t);
   const time = document.createElement("span");
   time.className = "tab-time";
-  time.textContent = shortTime(t.last?.time || t.last_used);
+  time.textContent = shortTime(t.question_at || t.last?.time || t.last_used);
   const preview = document.createElement("span");
   preview.className = "tab-preview";
   preview.textContent = previewOf(t);
   const meta = document.createElement("span");
   meta.className = "tab-meta";
   const unread = t.unread && t.id !== current;
-  if (!unread || t.state !== "done") meta.append(stateChip(t.state ?? (t.busy ? "working" : null)));
+  if (!unread || t.state !== "done") meta.append(stateChip(tabState(t) ?? (t.busy ? "working" : null)));
   if (unread) {
     b.classList.add("is-unread");
     meta.append(unreadBadge());
@@ -386,6 +395,8 @@ function renderTab(ul, t, grouped) {
 // 止めた (Esc) タブ。claude は中断でフックを送らず、サーバーは作業中のままにするので、次の状態の知らせまで待機として扱う。
 // サーバーは作業中のタブへの send を断るので、その間は force を付けて送る (端末で打つのと同じ)
 const stopped = new Set();
+// Claude は拒否後にフックを送らないことがある。実際に回答した確認だけ記憶する。
+const answered = new Map();
 function shownState(id, state) {
   return stopped.has(id) && state === "working" ? "idle" : state;
 }
@@ -451,6 +462,11 @@ async function loadTabs() {
   if (!v.ok) {
     setConn(false, v.error?.message);
     return;
+  }
+  for (const tab of v.tabs || []) {
+    if (!tab.question_at) continue;
+    const prev = tabs.find(t => t.id === tab.id);
+    if (prev && tab.question_at > (prev.question_at || 0)) notifyApp({ event: "question", tab });
   }
   tabs = (v.tabs || []).map((t) => ({ ...t, state: shownState(t.id, t.state), busy: !stopped.has(t.id) && t.busy }));
   renderUsage(v.usage);
@@ -538,9 +554,12 @@ async function loadChat(scroll) {
   const previous = chat;
   chat = v;
   chat.state = shownState(id, v.state);
-  // 確認で No を選んだ後など。claude はフックを送らず、サーバーは確認待ちのままにする。選択肢が画面に無ければ送れるようにする
-  chat.force = stopped.has(id) || (chat.state === "waiting" && !chat.options?.length);
-  if (chat.force && chat.state === "waiting") chat.state = "idle";
+  // フックは選択肢の描画より先に届く。質問のある確認待ちは解除しない。
+  if (chat.state !== "waiting") answered.delete(id);
+  const empty = chat.state === "waiting" && !chat.options?.length &&
+    (!questionText(chat.question).title || answered.get(id) === JSON.stringify(chat.question));
+  chat.force = stopped.has(id) || empty;
+  if (empty) chat.state = "idle";
   const t = tabs.find((x) => x.id === id);
   if (t) {
     Object.assign(t, v.tab, { state: chat.state, busy: !stopped.has(id) && v.tab?.busy, unread: false });
@@ -564,7 +583,8 @@ function renderMessages() {
   box.textContent = "";
   let lastDay = "";
   let prev = null;
-  for (const m of chat.messages) {
+  const lastReply = chat.messages.findLastIndex(m => m.role === "user");
+  for (const [index, m] of chat.messages.entries()) {
     const d = new Date((m.time || 0) * 1000);
     const day = d.toDateString();
     if (day !== lastDay) {
@@ -580,7 +600,9 @@ function renderMessages() {
     if (prev && prev.role === m.role && m.time - prev.time < 120) row.classList.add("same");
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    if (m.role === "user" && m.kind === "choose") {
+    if (m.role === "agent" && m.kind === "question") {
+      transcriptQuestion(bubble, m, chat.state === "working" && index > lastReply);
+    } else if (m.role === "user" && m.kind === "choose") {
       bubble.classList.add("choice");
       const q = questionText(m.question).title;
       if (q) {
@@ -607,26 +629,64 @@ function renderMessages() {
     box.append(row);
     prev = m;
   }
-  if (!chat.messages.length) renderNotice(tr("noMessages"));
   const state = chat.state;
+  const waiting = state === "waiting" || state === "blocked";
+  if (!chat.messages.length && !waiting) renderNotice(tr("noMessages"));
   const agentRow = (el) => {
     const row = document.createElement("div");
     row.className = "row agent";
     row.append(el);
     box.append(row);
   };
-  if ((state === "waiting" || state === "blocked") && chat.options?.length) agentRow(askCard());
+  if (waiting) agentRow(askCard());
   else if (state === "working") agentRow(typing());
   else if (state === "auth_required") renderNotice(tr("authNotice"), true);
   updateComposer();
+}
+
+// 非同期の質問は、端末で選択する確認と違い、作業中も通常の入力欄で返す。
+function transcriptQuestion(card, message, active) {
+  card.className = "ask question";
+  const label = document.createElement("p");
+  label.className = "ask-label";
+  label.textContent = tr("question");
+  const title = document.createElement("p");
+  title.className = "ask-q";
+  title.textContent = message.text;
+  card.append(label, title);
+  const list = document.createElement(active ? "div" : "ul");
+  if (active) list.className = "options";
+  for (const reply of message.suggestions || []) {
+    const item = document.createElement(active ? "button" : "li");
+    item.textContent = reply;
+    if (active) {
+      item.type = "button";
+      item.className = "option";
+      item.onclick = () => {
+        const input = $("input");
+        if (input.disabled) return;
+        input.value += (input.value ? "\n" : "") + reply;
+        input.dispatchEvent(new Event("input"));
+        input.focus();
+      };
+    }
+    list.append(item);
+  }
+  if (list.childElementCount) card.append(list);
+  if (active) {
+    const hint = document.createElement("p");
+    hint.className = "ask-hint";
+    hint.textContent = tr(list.childElementCount ? "draftChoice" : "replyBelow");
+    card.append(hint);
+  }
 }
 
 // 質問の中身はエージェントと経路で形が違う (フックの tool と input、画面から読んだ prompt と details)
 function questionText(q) {
   if (!q) return { title: "", detail: "" };
   if (typeof q === "string") return { title: q, detail: "" };
-  const qs = q.input?.questions;
-  if (Array.isArray(qs) && qs.length) return { title: qs[0].question || qs[0].header || "", detail: "" };
+  const qs = q.input?.questions ?? q.questions;
+  if (Array.isArray(qs) && qs.length) return { title: qs[0]?.question || qs[0]?.title || qs[0]?.header || "", detail: "" };
   if (q.prompt) return { title: q.prompt, detail: (q.details || []).join("\n") };
   if (q.tool === "request_user_input") return { title: q.message || "", detail: "" };
   if (q.tool) {
@@ -657,6 +717,13 @@ function askCard() {
     pre.className = "ask-detail";
     pre.textContent = detail;
     card.append(pre);
+  }
+  if (!chat.options?.length) {
+    const hint = document.createElement("p");
+    hint.className = "ask-hint";
+    hint.textContent = tr("noChoices");
+    card.append(hint);
+    return card;
   }
   // AskUserQuestion は「Type something」に打てる。ほかの確認 (許可など) は打っても答えにならないので、断って指示として送る。
   // 起動時の確認は Esc でエージェントが終わるので、自由記述を出さない
@@ -698,7 +765,11 @@ function askCard() {
     if (!text) return;
     for (const b of card.querySelectorAll("button, input")) b.disabled = true;
     try {
-      const v = await api("api/answer", { tab: current, text, question: title, decline: !ask });
+      const tab = current;
+      const prompt = JSON.stringify(chat.question);
+      const v = await api("api/answer", { tab, text, question: title, decline: !ask });
+      if (v.ok) answered.set(tab, prompt);
+      if (current !== tab) return;
       if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
       await loadChat(true);
       settleLater();
@@ -719,7 +790,11 @@ function settleLater() {
 async function choose(o, question, list) {
   for (const b of list.querySelectorAll("button")) b.disabled = true;
   try {
-    const v = await api("api/choose", { tab: current, n: o.n, label: o.label, question });
+    const tab = current;
+    const prompt = JSON.stringify(chat.question);
+    const v = await api("api/choose", { tab, n: o.n, label: o.label, question });
+    if (v.ok) answered.set(tab, prompt);
+    if (current !== tab) return;
     if (!v.ok) renderNotice(v.error?.message || tr("cannotChoose"), true);
     await loadChat(true);
     settleLater();
@@ -887,8 +962,9 @@ function autoGrow() {
 function updateComposer() {
   const state = chat?.state;
   const why = CANNOT_SEND[state] && tr(CANNOT_SEND[state]);
+  const noChoices = (state === "waiting" || state === "blocked") && !chat.options?.length;
   $("input").disabled = !!why || sending;
-  $("input").placeholder = why || tr("message");
+  $("input").placeholder = noChoices ? tr("state.waiting") : why || tr("message");
   $("send").disabled = !!why || sending || !$("input").value.trim();
 }
 
@@ -999,7 +1075,8 @@ function appNotifications(change) {
 
 function notifyApp(ev) {
   if (!ev.tab || (ev.tab.id === current && !document.hidden)) return;
-  const ask = ev.event === "choices" && (!ev.tab.auto_yes || ["AskUserQuestion", "request_user_input"].includes(ev.question?.tool));
+  const ask = ev.event === "question" ||
+    (ev.event === "choices" && (!ev.tab.auto_yes || ["AskUserQuestion", "request_user_input"].includes(ev.question?.tool)));
   if (!ask && !(ev.event === "state" && ev.state === "done")) return;
   const field = ask ? "notifyAsk" : "notifyDone";
   if (!appNotifications()[field]) return;
@@ -1188,7 +1265,10 @@ async function listen() {
             continue;
           }
           notifyApp(ev);
-          if (ev.event === "state" && ev.tab?.id) stopped.delete(ev.tab.id);
+          if (ev.event === "state" && ev.tab?.id) {
+            stopped.delete(ev.tab.id);
+            answered.delete(ev.tab.id);
+          }
           scheduleRefresh(ev.tab?.id === current);
         }
       }

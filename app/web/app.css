@@ -463,6 +463,11 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 }
 .ask-label { font-size: 0.75rem; font-weight: 700; color: var(--waiting); margin: 0 0 4px; }
 .ask-q { margin: 0 0 var(--panel); font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-hint { margin: var(--gap) 0 0; color: var(--text-2); font-size: 0.85rem; }
+.question { overflow-wrap: anywhere; }
+.question ul { margin: 0; padding-inline-start: 1.2em; }
+.question .ask-q:last-child { margin: 0; }
+.question .option { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask-detail {
   margin: -4px 0 var(--panel);
   font: 0.85rem/1.45 var(--mono);

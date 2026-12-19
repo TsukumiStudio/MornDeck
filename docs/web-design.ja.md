@@ -35,6 +35,7 @@ Web 画面と同じ認証で `GET /api/info` が成功しても、応答した�
 - 会話の id は、サーバーが 2 秒ごとに書く `~/.mdeck/tabs.json` の `session` から取る。
 - claude は `~/.claude/projects/*/<id>.jsonl` (`CLAUDE_CONFIG_DIR` に従う)、codex は `~/.codex/sessions/**/rollout-*-<id>.jsonl` (`CODEX_HOME` に従う)。読むだけで書き換えない。大きな記録は末尾の 16 MB だけ読み、新しい 400 件を出す。
 - 次の内容は表示しない。claude のサブエージェント (`isSidechain`)、道具の結果、`isMeta`、人以外が差し込んだ発言 (`origin.kind` が `human` 以外)、`<command-…>` などの仕組みの文、思考。codex は `developer` と `<environment_context>` など。
+- Codex の非同期の質問・連絡は同じ `call_id` の結果が `accepted: true` のときだけ会話に加える。作業中の質問は一覧で要確認として表示し、返信は通常の追加入力で送る。端末の選択や自動承認には使わない。
 - 秘密らしい値は入力の記録と同じ規則で `***` にする。改行と字下げは残す。
 - 選択肢への答えは記録に無いので、Web 画面と入力の記録 (`list_inputs`) の `choose` を足す。
 

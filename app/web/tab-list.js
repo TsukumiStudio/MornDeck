@@ -2,6 +2,11 @@ export function tabTitle(t) {
   return t.name || t.title || t.id
 }
 
+// 作業を続けたまま質問できる。要確認の表示だけを変え、送信方法や実行順は変えない。
+export function tabState(t) {
+  return t.question_at && t.state === 'working' ? 'waiting' : t.state
+}
+
 const parts = (path) => path.split(/[\\/]/).filter(Boolean)
 
 export function folderOf(t) {
@@ -78,7 +83,7 @@ export function groupTabs(tabs, order = 'name') {
 }
 
 // 閲覧時刻より会話の時刻を優先し、開いただけでは新しいメッセージを追い越さない。
-const messageTime = (t) => t.last?.time || t.last_used || 0
+const messageTime = (t) => t.question_at || t.last?.time || t.last_used || 0
 const newest = (a, b) => messageTime(b) - messageTime(a) || byName(a, b)
 
 export function webGroups(tabs, current, order = 'recent') {

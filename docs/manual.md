@@ -306,6 +306,7 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 - New tabs default to AutoYes off. Type the tab name to close another owner's tab.
 - For claude and codex tabs, the full conversation is read from the agent's own session log (`~/.claude/projects/`, `~/.codex/sessions/`). It is only read, never written, and secret-looking values are masked as in the [input log](#input-log). Other tabs show what `~/.mdeck/app/chats/` and the input log hold.
 - Use + to open a tab. Shell output appears in chat. Each tab holds up to 20 results of about 32 KiB each in memory until restart.
+- Codex can ask questions while it works. Find them under “Needs input”. Tap a suggestion to add it to your draft, edit it or write your own reply, then press Send.
 - You can send follow-ups while an agent works. Answer any visible choices first.
 - In Tab settings, edit the name, webhook owner and AutoYes.
 
