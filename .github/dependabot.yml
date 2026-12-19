@@ -8,10 +8,3 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: npm
-    directory: /app/desktop
-    schedule:
-      interval: weekly
-    groups:
-      desktop:
-        patterns: ['*']
