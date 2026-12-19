@@ -28,6 +28,8 @@ export interface Tab {
   unread?: boolean
   model?: string | null
   effort?: string | null
+  /** 作業中に届き、まだ返信していない Codex の質問の時刻 (Unix 秒) */
+  question_at?: number
   last?: Message | null
 }
 
@@ -46,7 +48,9 @@ export interface Message {
   /** unix 秒 */
   time: number
   role: 'user' | 'agent'
-  kind?: 'send' | 'choose' | 'shell'
+  kind?: 'send' | 'choose' | 'shell' | 'question' | 'notice'
+  /** 返信候補。端末の選択肢とは独立している */
+  suggestions?: string[]
   text?: string | null
   question?: Question | string | null
   source?: 'app' | 'terminal' | 'api' | 'transcript'

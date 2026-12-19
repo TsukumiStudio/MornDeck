@@ -18,6 +18,12 @@ pub(crate) struct Finder {
     claude: PathBuf,
     codex: PathBuf,
     cache: Mutex<HashMap<String, PathBuf>>,
+    questions: Mutex<HashMap<String, QuestionTime>>,
+}
+
+struct QuestionTime {
+    stamp: (std::time::SystemTime, u64),
+    time: Option<f64>,
 }
 
 fn safe_session(s: &str) -> bool {
@@ -33,6 +39,7 @@ impl Finder {
             claude,
             codex,
             cache: Mutex::new(HashMap::new()),
+            questions: Mutex::new(HashMap::new()),
         }
     }
     pub(crate) fn find(&self, agent: &str, session: &str) -> Option<PathBuf> {
@@ -55,6 +62,34 @@ impl Finder {
         }?;
         cache.insert(key, found.clone());
         Some(found)
+    }
+
+    /// 一覧では作業中の Codex だけを調べる。get_answer は既読にするので使わない。
+    /// 同じ記録を毎回解析せず、質問本文はキャッシュしない。
+    pub(crate) fn question_time(&self, session: &str) -> Option<f64> {
+        let path = self.find("codex", session)?;
+        let meta = path.metadata().ok()?;
+        let stamp = (meta.modified().ok()?, meta.len());
+        let mut questions = self.questions.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = questions.get(session).filter(|hit| hit.stamp == stamp) {
+            return hit.time;
+        }
+        drop(questions);
+        let body = read_tail(&path);
+        let time = if body.contains("request_user_input_async") {
+            let messages = parse("codex", &body);
+            messages
+                .iter()
+                .rev()
+                .take_while(|m| m["role"] != "user")
+                .find(|m| m["kind"] == "question")
+                .and_then(|m| m["time"].as_f64())
+        } else {
+            None
+        };
+        questions = self.questions.lock().unwrap_or_else(|e| e.into_inner());
+        questions.insert(session.to_string(), QuestionTime { stamp, time });
+        time
     }
 }
 
@@ -172,9 +207,52 @@ fn message(time: f64, role: &str, text: &str) -> Value {
     json!({"time": time, "role": role, "kind": "send", "text": crate::server::mask_text(text.trim()), "source": "transcript"})
 }
 
+/// Codex の非同期の質問と連絡だけを取り出す。道具の引数や結果をそのまま Web に送らない。
+/// 質問の候補は返信の下書き用。端末の番号付きメニューとは別に扱う。
+fn user_messages(call: &Value, time: f64) -> Option<Vec<Value>> {
+    let name = call["name"].as_str()?;
+    if !matches!(
+        name,
+        "request_user_input_async" | "send_message_to_user_async"
+    ) {
+        return None;
+    }
+    let args: Value = serde_json::from_str(call["arguments"].as_str()?).ok()?;
+    fn text(v: &Value) -> Option<&str> {
+        v.as_str().map(str::trim).filter(|s| !s.is_empty())
+    }
+    if name == "send_message_to_user_async" {
+        let mut m = message(time, "agent", text(&args["message"])?);
+        m["kind"] = json!("notice");
+        return Some(vec![m]);
+    }
+    Some(
+        args["questions"]
+            .as_array()?
+            .iter()
+            .filter_map(|q| {
+                let mut m = message(time, "agent", text(&q["title"])?);
+                m["kind"] = json!("question");
+                m["suggestions"] = Value::Array(
+                    q["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(text)
+                        .map(crate::server::mask_text)
+                        .map(Value::String)
+                        .collect(),
+                );
+                Some(m)
+            })
+            .collect(),
+    )
+}
+
 /// 1 行 1 JSON の記録から発言を取り出す (古い順、末尾の MAX_MESSAGES 件)
 pub(crate) fn parse(agent: &str, body: &str) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
+    let mut calls = HashMap::new();
     for l in body.lines() {
         let Ok(o) = serde_json::from_str::<Value>(l) else {
             continue;
@@ -198,8 +276,31 @@ pub(crate) fn parse(agent: &str, body: &str) -> Vec<Value> {
             }
             "codex" => {
                 let p = &o["payload"];
-                if o["type"] != "response_item" || p["type"] != "message" {
+                if o["type"] != "response_item" {
                     continue;
+                }
+                match p["type"].as_str() {
+                    Some("function_call") => {
+                        if let Some(id) = p["call_id"].as_str()
+                            && let Some(messages) = user_messages(p, time)
+                        {
+                            calls.insert(id.to_string(), messages);
+                        }
+                        continue;
+                    }
+                    Some("function_call_output") => {
+                        if let Some(id) = p["call_id"].as_str()
+                            && let Some(messages) = calls.remove(id)
+                            && let Some(result) = p["output"].as_str()
+                            && serde_json::from_str::<Value>(result)
+                                .is_ok_and(|v| v["accepted"] == true)
+                        {
+                            out.extend(messages);
+                        }
+                        continue;
+                    }
+                    Some("message") => {}
+                    _ => continue,
                 }
                 match p["role"].as_str() {
                     Some("user") => ("user", texts(&p["content"], "input_text")),
@@ -216,6 +317,7 @@ pub(crate) fn parse(agent: &str, body: &str) -> Vec<Value> {
         if role == "agent"
             && let Some(last) = out.last_mut()
             && last["role"] == "agent"
+            && last["kind"] == "send"
             && time - last["time"].as_f64().unwrap_or(0.0) < 120.0
         {
             let joined = format!(
@@ -290,6 +392,57 @@ mod tests {
             crate::server::mask_text(t),
             "見て:\n    token=***\n***\n  ok  "
         );
+    }
+
+    #[test]
+    fn codex_publishes_only_user_facing_messages() {
+        let call = |name: &str, id: &str, args: Value| json!({"type":"response_item","timestamp":"2026-12-19T10:00:00Z","payload":{"type":"function_call","status":"completed","name":name,"arguments":args.to_string(),"call_id":id}});
+        let result = |id: &str, accepted: bool| json!({"type":"response_item","payload":{"type":"function_call_output","call_id":id,"output":json!({"accepted":accepted,"extra":"hidden"}).to_string()}});
+        let body = [
+            call("exec", "a", json!({"message":"hidden"})),
+            result("a", true),
+            call("request_user_input_async", "b", json!({"questions":[
+                {"title":"表示は？","options":["一覧","詳細","token=abcdef"],"hidden":"hidden"},
+                {"title":"API_KEY=abcdef"}, {"title":"  "}, {"options":["hidden"]}
+            ]})),
+            result("b", true),
+            call("send_message_to_user_async", "c", json!({"message":"案内","other":"hidden"})),
+            result("c", true),
+            call("request_user_input_async", "d", json!({"questions":[{"title":"hidden"}]})),
+            result("d", false),
+            json!({"type":"response_item","payload":{"type":"function_call","name":"request_user_input_async","arguments":"{"}}),
+            json!({"type":"response_item","timestamp":"2026-12-19T10:00:01Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"完了"}]}}),
+        ].iter().map(|v| format!("{v}\n")).collect::<String>();
+        let m = parse("codex", &body);
+        assert_eq!(m.len(), 4);
+        assert_eq!(m[0]["kind"], "question");
+        assert_eq!(m[0]["text"], "表示は？");
+        assert_eq!(m[0]["suggestions"], json!(["一覧", "詳細", "token=***"]));
+        assert_eq!(m[1]["text"], "API_KEY=***");
+        assert_eq!(m[1]["suggestions"], json!([]));
+        assert_eq!(m[2]["text"], "案内");
+        assert_eq!(m[3]["text"], "完了");
+        assert!(!json!(m).to_string().contains("hidden"));
+    }
+
+    #[test]
+    fn codex_question_clears_after_reply() {
+        let d = std::env::temp_dir().join(format!("mdeck-questions-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("sessions")).unwrap();
+        let path = d.join("sessions/rollout-now-session.jsonl");
+        let question = json!({"type":"response_item","timestamp":"2026-12-14T15:00:00Z",
+            "payload":{"type":"function_call","name":"request_user_input_async","call_id":"q",
+                "arguments":json!({"questions":[{"title":"いつ？"}]}).to_string()}});
+        let result = json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"q","output":"{\"accepted\":true}"}});
+        let reply = json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"今日"}]}});
+        let f = Finder::new(d.join("claude"), d.clone());
+        std::fs::write(&path, format!("{question}\n{result}\n")).unwrap();
+        assert_eq!(f.question_time("session"), Some(1797260400.0));
+        assert_eq!(f.question_time("session"), Some(1797260400.0));
+        std::fs::write(&path, format!("{question}\n{result}\n{reply}\n")).unwrap();
+        assert_eq!(f.question_time("session"), None);
+        assert_eq!(read("codex", &path)[0]["text"], "いつ？");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

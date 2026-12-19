@@ -593,13 +593,18 @@ fn open_cwd(raw: &str) -> Result<String, String> {
     Ok(path)
 }
 
-/// サーバーが保存しているタブの情報 (tabs.json、2 秒ごとに書かれる) から会話の id を読み、エージェントの記録を読む
-fn agent_transcript(ctx: &Ctx, tab: &str) -> Option<Vec<Value>> {
-    let saved: Value = serde_json::from_str(
+/// 会話の id はサーバーが 2 秒ごとに保存する tabs.json から取る
+fn saved_tabs(ctx: &Ctx) -> Option<Vec<Value>> {
+    let mut saved: Value = serde_json::from_str(
         &std::fs::read_to_string(Path::new(&ctx.sock).with_file_name("tabs.json")).ok()?,
     )
     .ok()?;
-    let t = saved["tabs"].as_array()?.iter().find(|t| t["id"] == tab)?;
+    saved["tabs"].as_array_mut().map(std::mem::take)
+}
+
+fn agent_transcript(ctx: &Ctx, tab: &str) -> Option<Vec<Value>> {
+    let saved = saved_tabs(ctx)?;
+    let t = saved.iter().find(|t| t["id"] == tab)?;
     let agent = t["agent"].as_str()?;
     let path = ctx.finder.find(agent, t["session"].as_str()?)?;
     Some(transcript::read(agent, &path))
@@ -638,9 +643,22 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
         ("GET", "/api/tabs") => relay(call(sock, &json!({"cmd": "list_tabs", "usage": true})).map(
             |mut v| {
                 if let Some(tabs) = v["tabs"].as_array_mut() {
+                    let mut saved = None;
                     for t in tabs {
                         let id = t["id"].as_str().unwrap_or("").to_string();
                         t["last"] = ctx.chats.read(&id).pop().unwrap_or(Value::Null);
+                        // 非同期の質問中も作業は続く。端末の確認待ち (waiting) に変えない。
+                        if t["state"] == "working"
+                            && t["agent"] == "codex"
+                            && let Some(row) = saved
+                                .get_or_insert_with(|| saved_tabs(ctx).unwrap_or_default())
+                                .iter()
+                                .find(|row| row["id"] == id && row["agent"] == "codex")
+                            && let Some(session) = row["session"].as_str()
+                            && let Some(time) = ctx.finder.question_time(session)
+                        {
+                            t["question_at"] = json!(time);
+                        }
                     }
                 }
                 v
@@ -1677,6 +1695,47 @@ mod tests {
     }
 
     /// サーバーの tabs.json に会話の id があれば、発言と返事はエージェントの記録から全文を出す。選択肢への答えはWeb 画面の記録から足す
+    #[test]
+    fn web_exposes_async_questions_without_selecting_or_blocking_the_tab() {
+        let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tmp("async");
+        let (sock, seen) = fake_server(&d, |r| match r["cmd"].as_str().unwrap() {
+            "list_tabs" => {
+                json!({"ok":true,"tabs":[{"id":"ab12","agent":"codex","state":"working"}]})
+            }
+            "get_answer" => json!({"ok":true,"tab":{"id":"ab12"},"state":"working"}),
+            "list_inputs" => json!({"ok":true,"inputs":[]}),
+            _ => json!({"ok":false}),
+        });
+        std::fs::write(
+            d.join("tabs.json"),
+            json!({"tabs":[{"id":"ab12","agent":"codex","session":"demo"}]}).to_string(),
+        )
+        .unwrap();
+        let dir = d.join("codex/sessions");
+        std::fs::create_dir_all(&dir).unwrap();
+        let q = json!({"type":"response_item","timestamp":"2026-12-14T15:00:00Z","payload":{
+            "type":"function_call","name":"request_user_input_async","call_id":"call",
+            "arguments":json!({"questions":[{"title":"どちら？","options":["赤","青"]}]}).to_string()}});
+        let ack = json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"call","output":"{\"accepted\":true}"}});
+        std::fs::write(dir.join("rollout-now-demo.jsonl"), format!("{q}\n{ack}\n")).unwrap();
+        let ctx = Ctx {
+            terminals: Default::default(),
+            sock,
+            gate: None,
+            chats: Arc::new(Chats::new(d.join("chats"))),
+            finder: transcript::Finder::new(d.join("claude"), d.join("codex")),
+        };
+        let (_, tabs) = handle_api(&ctx, &req("GET", "/api/tabs", Value::Null));
+        assert_eq!(tabs["tabs"][0]["question_at"], 1797260400.0);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        let (_, chat) = handle_api(&ctx, &req("GET", "/api/chat?tab=ab12", Value::Null));
+        assert_eq!(chat["state"], "working");
+        assert!(chat["options"].is_null());
+        assert_eq!(chat["messages"][0]["text"], "どちら？");
+        assert_eq!(chat["messages"][0]["suggestions"], json!(["赤", "青"]));
+    }
+
     #[test]
     fn chat_uses_the_agent_transcript() {
         let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());

@@ -9,6 +9,11 @@
 - ローカルでは接続元の利用者を照合する。Tailscale Serve 経由では、専用の転送パス・ホスト名・アカウントが一致し、Funnel が無効であることを確認する。
 - 403 の理由は `error.code` に入る。`wrong_origin`、`wrong_host`、`no_identity`、`not_owner`、`funnel` を区別する。
 
+## 非同期の質問
+
+- Codex の作業中に質問が届くと、タブの `question_at` に質問時刻（Unix 秒）が入る。次のユーザー発言か作業の終了で消える。`state` は `working` のまま。
+- 会話の `messages` に `kind: "question"`（本文 `text`、返信候補 `suggestions`）と `kind: "notice"`（利用者への連絡）が入る。返信は通常の `/api/send` で、作業中は `follow_up: true` を付ける。`/api/choose` は端末の選択肢専用。
+
 ## 一覧
 
 | メソッドとパス | 中身 |
