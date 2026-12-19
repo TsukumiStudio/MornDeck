@@ -13,7 +13,7 @@
 
 ### 端末
 
-- 端末ボタンを押したときだけ、サーバーに `attach` する。入力・リサイズは端末クライアントと同じ形式で送る。機能キーとマウスは xterm.js が端末の制御列に変換する。
+- 端末ボタンで `attach` する。xterm.js のキー・マウス入力とサイズ変更を端末クライアントと同じ形式で送る。
 - 色や文字幅を動的に指定するため、端末だけ同じオリジンのフレームに分ける。接続先の URL にタブ名や接続 ID を入れない。
 - `app/web/vendor` は npm の `@xterm/xterm` 6.0.0 の `lib/xterm.mjs`、`css/xterm.css`、`LICENSE` から作る。ソースマップへの参照を外し、許諾文を `xterm.LICENSE` として同梱する。更新時は `packaging/licenses.py` の版も合わせる。
 
@@ -29,9 +29,9 @@ Web 画面と同じ認証で `GET /api/info` が成功しても、応答した�
 
 ### エージェントの記録 (claude・codex)
 
-タブにエージェントの会話があれば、発言と返事は全文をエージェント自身の記録から読む。中継が止まっていた間の会話も、Web 画面を開く前の会話も出る。
+中継の停止中や Web 画面を開く前の会話も、エージェントの記録から読む。
 
-- 会話の id は、サーバーが 2 秒ごとに書く `~/.mdeck/tabs.json` の `session` から取る。サーバーの API は変えていないので、動いているサーバーのままで使える。
+- 会話の id は、サーバーが 2 秒ごとに書く `~/.mdeck/tabs.json` の `session` から取る。
 - claude は `~/.claude/projects/*/<id>.jsonl` (`CLAUDE_CONFIG_DIR` に従う)、codex は `~/.codex/sessions/**/rollout-*-<id>.jsonl` (`CODEX_HOME` に従う)。読むだけで書き換えない。大きな記録は末尾の 16 MB だけ読み、新しい 400 件を出す。
 - 次の内容は表示しない。claude のサブエージェント (`isSidechain`)、道具の結果、`isMeta`、人以外が差し込んだ発言 (`origin.kind` が `human` 以外)、`<command-…>` などの仕組みの文、思考。codex は `developer` と `<environment_context>` など。
 - 秘密らしい値は入力の記録と同じ規則で `***` にする。改行と字下げは残す。
@@ -47,10 +47,6 @@ Web 画面と同じ認証で `GET /api/info` が成功しても、応答した�
 
 - Web 画面の記録は `~/.mdeck/app/chats/<タブの id>.jsonl` (本人だけが読める)。1 ファイル 2 MB を超えたら古い半分を捨てる。閉じたタブのファイルは、最後に書いてから 7 日で消す。
 - 返事は `seq` ごとに 1 回だけ残す。Web 画面から送ったものは入力の記録にも残るので、5 秒以内の同じ種類のものは片方だけ出す。
-
-## API
-
-[api/README.md](../api/README.md) にあります。
 
 ## 動作確認
 
