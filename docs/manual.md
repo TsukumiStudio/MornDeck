@@ -16,6 +16,7 @@ On macOS 13 or later, run `app/menubar/install.sh` from the repository root. Bui
 
 - At login the helper starts watching the default local mdeck server. While the server is running, the menu bar shows working tabs / total tabs. Running shell commands count as work.
 - Click the icon to search by tab name, agent or folder. “Needs input” includes questions, startup prompts and sign-in requests.
+- Click a row to open that conversation in your browser or click “MornDeck” to open the list. Both links use the default localhost port 8765.
 - A warning replaces the count after two seconds without a response. The helper only requests `list_tabs` over the local socket. It never starts the server or marks a tab as read.
 - Run `app/menubar/install.sh uninstall` to remove the helper and its login item.
 

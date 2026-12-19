@@ -25,6 +25,14 @@ struct Tests {
         precondition(sessions.rows(.working, query: "Review").isEmpty)
         precondition(sessions.tabs.last?.phase == .unknown)
 
+        precondition(webHome.scheme == "http" && webHome.host == "localhost" && webHome.port == 8765)
+        precondition(webHome.path == "/" && webHome.query == nil)
+        for tab in sessions.tabs {
+            let url = URLComponents(url: tab.webURL, resolvingAgainstBaseURL: false)!
+            precondition(url.host == webHome.host && url.port == webHome.port)
+            precondition(url.queryItems == [URLQueryItem(name: "tab", value: tab.id)])
+        }
+
         NSApplication.shared.setActivationPolicy(.accessory)
         let path = "/tmp/\(UUID().uuidString).sock"
         let monitor = Monitor(path: path)

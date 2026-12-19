@@ -3,10 +3,17 @@ import SwiftUI
 private let japanese = Locale.preferredLanguages.first?.hasPrefix("ja") == true
 func label(_ ja: String, _ en: String) -> String { japanese ? ja : en }
 
+// 監視先は標準のローカルサーバー。タブ名や作業フォルダを URL に含めない。
+let webHome = URL(string: "http://localhost:8765/")!
+
 struct Tab: Decodable, Identifiable, Equatable {
     let id: String
     let name, title, agent, cwd, state: String?
     let busy: Bool
+
+    var webURL: URL {
+        webHome.appending(queryItems: [URLQueryItem(name: "tab", value: id)])
+    }
 
     var displayName: String {
         [name, title].compactMap { $0 }.first { !$0.isEmpty } ?? id
@@ -127,7 +134,9 @@ struct Panel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("MornDeck").font(.title3.weight(.semibold))
+                Link(destination: webHome) {
+                    Text("MornDeck").font(.title3.weight(.semibold))
+                }.buttonStyle(.plain).help(label("Web で一覧を開く", "Open in browser"))
                 Spacer()
                 if let sessions = snapshot.sessions {
                     Text(label("\(sessions.tabs.count) セッション", "\(sessions.tabs.count) sessions"))
@@ -164,7 +173,10 @@ struct Panel: View {
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(rows) { tab in
-                                row(tab)
+                                Link(destination: tab.webURL) {
+                                    row(tab).contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                    .help(label("Web でタブを開く", "Open tab in browser") + "\n" + tab.help)
                                 if tab.id != rows.last?.id { Divider() }
                             }
                         }.padding(.horizontal, edge)
@@ -189,7 +201,7 @@ struct Panel: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: tab.displayName).fontWeight(.medium)
                 Text(verbatim: tab.detail).font(.callout).foregroundStyle(.secondary)
-            }.lineLimit(1).truncationMode(.middle).help(tab.help)
+            }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: gap)
             HStack(spacing: 5) {
                 Image(systemName: tab.phase.symbol).accessibilityHidden(true)
