@@ -48,6 +48,8 @@ Updating, settings, the API, MCP, webhooks and security are in the [manual](docs
 
 ## Web
 
+Use a browser on both desktop and mobile with mdeck 0.5.52 or later. The standalone Mac and iOS clients have been retired.
+
 Open [localhost](http://localhost:8765/) on the host or connect from another computer or phone with the same Tailscale account. [Web access](docs/manual.md#web)
 
 ## Uninstall

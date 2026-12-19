@@ -48,6 +48,8 @@ install -D -m 755 "mdeck-$v-linux-$a/mdeck" ~/.local/bin/mdeck   # ~/.local/bin 
 
 ## Web
 
+Mac・スマホともにブラウザを使います。旧専用アプリは配布を終了しました。Web 版は mdeck 0.5.52 以降で利用できます。
+
 このPCでは [localhost](http://localhost:8765/) を開きます。ほかのPCやスマホからは同じ Tailscale アカウントで接続します。[Web版の使い方](docs/manual.ja.md#web)
 
 ## アンインストール
