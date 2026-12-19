@@ -11,6 +11,13 @@ bin="$dir/MornDeckMenu"
 unload() {
     if launchctl print "$domain/$label" >/dev/null 2>&1; then
         launchctl bootout "$domain/$label"
+        # bootout が戻った直後は、前のジョブがまだ登録されていることがある。
+        for ((i = 0; i < 50; i++)); do
+            launchctl print "$domain/$label" >/dev/null 2>&1 || return 0
+            sleep 0.1
+        done
+        echo "MornDeckMenu is still stopping" >&2
+        return 1
     fi
 }
 case "${1:-install}" in
