@@ -703,6 +703,10 @@ fn static_file(path: &str) -> Option<(&'static str, &'static str)> {
             "text/javascript; charset=utf-8",
             include_str!("../../app/settings.js"),
         ),
+        "/tab-list.js" => (
+            "text/javascript; charset=utf-8",
+            include_str!("../../app/tab-list.js"),
+        ),
         "/app.js" => ("text/javascript; charset=utf-8", APP_JS),
         "/app.css" => ("text/css; charset=utf-8", APP_CSS),
         "/icon.svg" => ("image/svg+xml", ICON_SVG),
@@ -1941,6 +1945,7 @@ mod tests {
             assert!(page.contains(&format!("\"/mdeck/{asset}\"")), "{asset}");
             assert!(get(&format!("/mdeck/{asset}")).starts_with("HTTP/1.1 200"));
         }
+        assert!(get("/mdeck/tab-list.js").starts_with("HTTP/1.1 200"));
         for p in ["/api/tabs", "/mdeck/api/tabs"] {
             assert!(get(p).starts_with("HTTP/1.1 200"), "{p}");
         }

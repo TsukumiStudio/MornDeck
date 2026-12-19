@@ -1,5 +1,5 @@
 // MornDeck のチャット画面。mdeck app の /api を呼ぶ。トークンは localStorage にだけ置き、URL には載せない
-"use strict";
+import { folderOf, groupTabs, tabTitle } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = "morndeck.token";
@@ -144,7 +144,7 @@ let sending = false;
 class AuthError extends Error {}
 
 // /mdeck (末尾の / 無し) でも同じ画面が来る。API の場所は、ページの URL でなくこのファイルの場所から解く
-const BASE = new URL(".", document.currentScript.src);
+const BASE = new URL(".", import.meta.url);
 
 async function api(path, body) {
   const opts = { headers: { Authorization: `Bearer ${token}` } };
@@ -179,10 +179,6 @@ function showSignin() {
 }
 
 // ---------- tab list ----------
-
-function tabTitle(t) {
-  return t.name || t.title || t.id;
-}
 
 function agentKind(t) {
   return ["claude", "codex", "copilot"].includes(t.agent) ? t.agent : "shell";
@@ -230,70 +226,11 @@ function previewOf(t) {
   return m.role === "user" ? tr("you", { text }) : text;
 }
 
-function folderOf(t) {
-  return t.cwd ? t.cwd.split(/[\\/]/).filter(Boolean).pop() : "";
-}
-
-// mdeck のサイドバーと同じ並び。タブが 1 つだけのフォルダ (見出し無し) を名前の abc 順で先に、
-// そのあとタブが 2 つ以上のフォルダを階層の順 (親のすぐ後に子) に見出しを付けて、中は名前の abc 順。
-// フォルダは mdeck の group (git ならリポジトリのいちばん上)、無ければ (古い mdeck) cwd
-function groupOf(t) {
-  return t.group && t.group !== "?" ? t.group : t.cwd || "";
-}
-function partsOf(path) {
-  return path.split(/[\\/]/).filter(Boolean);
-}
-function byName(a, b) {
-  return tabTitle(a).localeCompare(tabTitle(b), undefined, { sensitivity: "base", numeric: true });
-}
-function byFolder(a, b) {
-  const x = partsOf(a).map((p) => p.toLowerCase());
-  const y = partsOf(b).map((p) => p.toLowerCase());
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  }
-  return x.length - y.length;
-}
-// 見出しの名前。最後のフォルダ名がほかと同じなら、区別できるまで親の名前を前に足す
-function groupLabels(keys) {
-  const all = keys.map(partsOf);
-  const tail = (p, d) => p.slice(-d).join("/");
-  return keys.map((k, i) => {
-    const p = all[i];
-    if (!p.length) return k || "?";
-    for (let d = 1; d <= p.length; d++) {
-      if (all.every((o, j) => j === i || tail(o, d) !== tail(p, d))) return tail(p, d);
-    }
-    return p.join("/");
-  });
-}
-function sortedTabs() {
-  const groups = new Map();
-  for (const t of tabs) {
-    const g = groupOf(t);
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(t);
-  }
-  const singles = [];
-  const multi = [];
-  for (const [key, list] of groups) {
-    if (list.length > 1) multi.push({ key, list: list.sort(byName) });
-    else singles.push(list[0]);
-  }
-  singles.sort(byName);
-  multi.sort((a, b) => byFolder(a.key, b.key));
-  const labels = groupLabels(multi.map((g) => g.key));
-  multi.forEach((g, i) => (g.label = labels[i]));
-  // 分けるものが無い (グループが 1 つだけ) ときは見出しを出さない
-  if (multi.length === 1 && !singles.length) return [{ list: multi[0].list }];
-  return [{ list: singles }, ...multi];
-}
-
 const folded = new Set();
 function renderTabs() {
   const ul = $("tabs");
   ul.textContent = "";
-  for (const g of sortedTabs()) {
+  for (const g of groupTabs(tabs)) {
     if (g.label) {
       const h = document.createElement("li");
       h.className = "group-head";
@@ -301,8 +238,8 @@ function renderTabs() {
       toggle.className = "group-toggle";
       toggle.type = "button";
       toggle.setAttribute("aria-expanded", String(!folded.has(g.key)));
-      const mark = g.list.some(t=>t.state==="waiting") ? " ?" : g.list.some(t=>t.unread) ? " ●" : "";
-      toggle.textContent = g.label + (folded.has(g.key) ? " (" + g.list.length + ")" + mark : "");
+      const mark = g.tabs.some(t=>t.state==="waiting") ? " ?" : g.tabs.some(t=>t.unread) ? " ●" : "";
+      toggle.textContent = g.label + (folded.has(g.key) ? " (" + g.tabs.length + ")" + mark : "");
       toggle.onclick = () => {
         if (folded.has(g.key)) folded.delete(g.key);
         else folded.add(g.key);
@@ -312,7 +249,7 @@ function renderTabs() {
       h.title = g.key;
       ul.append(h);
     }
-    for (const t of g.list) if (!g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
+    for (const t of g.tabs) if (!g.label || !folded.has(g.key) || t.id === current) renderTab(ul, t);
   }
   if (!tabs.length) {
     const li = document.createElement("li");
