@@ -47,8 +47,8 @@ fn claude_credentials() -> Result<Vec<u8>, String> {
 }
 
 /// Claude Code のトークンで使用量 API を読む (週次と 5 時間の枠)。トークンは引数に出さず curl の標準入力で渡す。
-/// 5 時間の枠はプランによって無く、そのときは null が返る
-pub fn claude() -> Result<(Week, Option<Week>), String> {
+/// 5 時間枠と Fable 専用の週枠はプランによって異なる。
+pub fn claude() -> Result<[Option<Week>; 3], String> {
     let cred: Value = serde_json::from_slice(&claude_credentials()?)
         .map_err(|_| "cannot parse the Claude Code credentials".to_string())?;
     let token = cred["claudeAiOauth"]["accessToken"]
@@ -89,7 +89,30 @@ pub fn claude() -> Result<(Week, Option<Week>), String> {
             body["error"]["message"].as_str().unwrap_or("")
         )
     })?;
-    Ok((week, claude_window(&body["five_hour"], FIVE_HOURS)))
+    Ok([
+        Some(week),
+        claude_window(&body["five_hour"], FIVE_HOURS),
+        fable(&body),
+    ])
+}
+
+fn fable(body: &Value) -> Option<Week> {
+    body["limits"].as_array()?.iter().find_map(|limit| {
+        let name = limit["scope"]["model"]["display_name"].as_str()?;
+        if limit["kind"] != "weekly_scoped"
+            || !name
+                .split_whitespace()
+                .any(|part| part.eq_ignore_ascii_case("Fable"))
+        {
+            return None;
+        }
+        let reset = &limit["resets_at"];
+        Some(Week {
+            used: limit["percent"].as_f64()?,
+            resets_at: reset.as_u64().or_else(|| parse_iso(reset.as_str()?))?,
+            window: WEEK,
+        })
+    })
 }
 
 fn claude_window(w: &Value, window: u64) -> Option<Week> {
@@ -316,11 +339,37 @@ pub fn ahead(w: Week, now: u64) -> i64 {
 }
 
 /// 枠の何割が過ぎたか
-fn elapsed(w: Week, now: u64) -> f64 {
+pub fn elapsed(w: Week, now: u64) -> f64 {
     w.window
         .saturating_sub(w.resets_at.saturating_sub(now))
         .min(w.window) as f64
         / w.window.max(1) as f64
+}
+
+pub enum Pace {
+    Within,
+    Ahead,
+    High,
+}
+
+pub fn pace(w: Week, difference: i64) -> Pace {
+    match difference {
+        ..=0 => Pace::Within,
+        a if a < (w.window / 7) as i64 => Pace::Ahead,
+        _ => Pace::High,
+    }
+}
+
+/// Claude の追加枠は取得できたものだけを並べる。
+pub fn rows(
+    slots: [Option<Week>; 5],
+    now: u64,
+) -> impl Iterator<Item = (&'static str, Option<Week>)> {
+    ["Claude", "Claude 5h", "Fable", "Codex", "Copilot"]
+        .into_iter()
+        .zip(slots)
+        .filter(|(name, w)| !matches!(*name, "Claude 5h" | "Fable") || w.is_some())
+        .map(move |(name, w)| (name, w.map(|w| fresh(w, now))))
 }
 
 /// 使用ペースの差を日・時間・分のいずれかで小数第1位まで表示する。
@@ -390,6 +439,30 @@ fn parse_iso(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fable_uses_its_own_weekly_limit() {
+        let mut body = serde_json::json!({"limits":[
+            {"kind":"weekly_scoped", "scope":{"model":{"display_name":"Opus"}}, "percent":97, "resets_at":1234},
+            {"kind":"weekly_scoped", "scope":{"model":{"display_name":"Fable 5.2"}}, "percent":33.5,
+             "resets_at":"1970-01-02T00:00:00Z"}
+        ]});
+        assert_eq!(
+            fable(&body),
+            Some(Week {
+                used: 33.5,
+                resets_at: 86400,
+                window: WEEK
+            })
+        );
+        let limit = &mut body["limits"][1];
+        limit["resets_at"] = 1234567.into();
+        limit["scope"]["model"]["display_name"] = "Fable".into();
+        assert_eq!(fable(&body).unwrap().resets_at, 1234567);
+        body["limits"][1]["kind"] = "weekly".into();
+        assert_eq!(fable(&body), None);
+        assert_eq!(fable(&Value::Null), None);
+    }
 
     #[test]
     fn claude_five_hour_is_optional() {

@@ -74,11 +74,13 @@ pub(super) fn snapshot(st: &State) -> Value {
 /// 全エージェントの使用量を5分おきに読み直す。
 pub(super) fn usage_loop(s: Shared) {
     let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let (mut claude, mut claude5h, mut copilot) = (None, None, None);
+    let mut claude = [None; 3];
+    let mut copilot = None;
     loop {
         // オフの間は何も読まない。オンに戻したら次の回ですぐ読む
         if !lock(&s).alerts.usage {
-            (claude, claude5h, copilot) = (None, None, None);
+            claude = [None; 3];
+            copilot = None;
             std::thread::sleep(Duration::from_secs(5));
             continue;
         }
@@ -86,7 +88,7 @@ pub(super) fn usage_loop(s: Shared) {
         // 入れていないエージェントのものは読まない (キーチェーンの許可ダイアログを出さない)
         if crate::hooks::agent_dir("claude").is_dir() {
             match crate::usage::claude() {
-                Ok((w, h)) => (claude, claude5h) = (Some(w), h),
+                Ok(windows) => claude = windows,
                 Err(e) => log_event(
                     &lock(&s).sock.clone(),
                     "usage",
@@ -109,7 +111,8 @@ pub(super) fn usage_loop(s: Shared) {
         {
             let mut st = lock(&s);
             if st.alerts.usage {
-                st.usage = [claude, claude5h, codex, copilot];
+                let [week, five_hours, fable] = claude;
+                st.usage = [week, five_hours, fable, codex, copilot];
             }
             mark(&s, &mut st);
         }

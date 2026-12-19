@@ -153,6 +153,8 @@ Your `.zshrc` and other files are not changed. The tab's zsh starts from `~/.mde
 
 ## Usage gauge
 
+If Claude reports a separate Fable weekly allowance, both the terminal and Web show it in a Fable row. Click the gauges at the bottom left, or tap the bottom strip on a phone, to see reset times.
+
 The bottom of the sidebar shows how much of the weekly limit (claude, codex) and the monthly limit (copilot) you have used. If your Claude plan has a 5-hour limit, a `Claude 5h` gauge below the weekly one shows the share used and the time until it resets (for example `Claude 5h 42% 2h13m`). For this, MornDeck reads:
 
 | Agent | What it reads | Where it is sent |

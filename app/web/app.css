@@ -106,10 +106,11 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   height: 100dvh;
   display: grid;
   grid-template-columns: var(--list-w) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .list-pane {
+  min-height: 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -277,7 +278,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 .state.done { color: var(--done); }
 .state.done::before { background: currentColor; }
 
-.chat-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.chat-pane { grid-area: 1 / 2 / 3; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
 .empty {
   flex: 1;
   min-height: 0;
@@ -516,11 +517,72 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 .send:disabled { background: var(--surface-2); color: var(--text-2); }
 .send:active:not(:disabled) { transform: scale(0.95); }
 
+/* 一覧だけをスクロールし、ゲージは画面下に残す。 */
+.usage {
+  grid-area: 2 / 1;
+  min-width: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  padding: var(--panel) var(--edge) calc(var(--edge) + env(safe-area-inset-bottom));
+  text-align: left;
+  background: var(--bg);
+}
+.usage:focus-visible { outline-offset: -3px; }
+@media (hover: hover) and (pointer: fine) {
+  .usage:hover { background: var(--surface-2); }
+}
+.usage-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: var(--gap);
+  font-size: .8rem;
+  color: var(--text-2);
+}
+.usage-head strong { margin-right: auto; color: var(--text); font-size: .9rem; }
+.usage-head svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+#gauges { display: grid; gap: var(--gap); }
+.meter {
+  --tone: var(--done);
+  display: grid;
+  align-items: center;
+  grid-template-columns: 6em minmax(0, 1fr) 3.5em 4.5em;
+  gap: var(--gap);
+  font-size: .875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.meter[data-pace=ahead] { --tone: var(--working); }
+.meter[data-pace=high] { --tone: var(--danger); }
+.meter[data-pace=unknown] { --tone: var(--text-2); }
+.meter-name, .percent { font-weight: 600; }
+.track { position: relative; height: 6px; border-radius: 6px; background: var(--line); }
+.fill { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
+.tick {
+  position: absolute;
+  width: 2px;
+  inset-block: -3px;
+  transform: translateX(-50%);
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+.percent, .delta { text-align: right; }
+.delta { color: var(--tone); }
+.usage-detail { display: block; margin-bottom: var(--panel); }
+.usage-detail .meter { grid-template-columns: auto 1fr auto; }
+.usage-detail .track { grid-area: 2 / 1 / 3 / -1; }
+.usage-detail .hint { display: block; margin-top: var(--gap); }
+.list-pane:has(+ .usage:not([hidden])) .tabs { padding-bottom: var(--gap); }
+
 /* ---------- phone ---------- */
 
 @media (max-width: 720px) {
   .filters button { min-height: 44px; }
   .app { grid-template-columns: minmax(0, 1fr); }
+  .chat-pane { grid-area: 1 / 1; }
+  .usage { border-right: 0; }
+  .usage:not([hidden]) + .chat-pane .composer { padding-bottom: var(--gap); }
   .list-pane { border-right: 0; }
   .app.in-chat .list-pane { display: none; }
   .app:not(.in-chat) .chat-pane { display: none; }
@@ -530,6 +592,16 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   .messages { padding: var(--edge) var(--panel); }
   .bubble, .ask { max-width: 88%; }
   .composer { padding-inline: var(--panel); }
+}
+
+@media (max-width: 720px), (max-height: 600px) {
+  .usage { padding: var(--gap) var(--gap) calc(var(--gap) + env(safe-area-inset-bottom)); }
+  .usage-head, #gauges .delta, #gauges .long-name { display: none; }
+  #gauges { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--panel); }
+  #gauges .meter { grid-template-columns: 1fr; gap: 4px; text-align: center; font-size: .8rem; }
+  #gauges .percent { color: var(--tone); text-align: center; }
+  #gauges .track { height: 4px; }
+  #gauges .tick { inset-block: -2px; }
 }
 
 /* ---------- ボタンとダイアログ ---------- */

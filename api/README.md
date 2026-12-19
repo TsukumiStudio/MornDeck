@@ -14,7 +14,7 @@
 | メソッドとパス | 中身 |
 | --- | --- |
 | `GET /api/info` | `name`・`version`・`api` |
-| `GET /api/tabs` | `list_tabs` に、各タブの最後の発言 `last` を足したもの |
+| `GET /api/tabs` | `list_tabs` に、各タブの最後の発言 `last` と本体の `usage` を追加。ゲージ無効時は `usage: null`、未取得は `used: null`。使用量と経過は百分率、期間とリセット時刻は秒 |
 | `GET /api/chat?tab=<id>` | 今の状態・質問・選択肢と `messages`。`get_answer` を呼ぶのでタブは既読になる |
 | `POST /api/send` `{tab, text, follow_up?}` | `send` (待たない)。作業中の追加入力は `follow_up: true`。選択肢が出ていれば断る |
 | `POST /api/choose` `{tab, n, label?, question?}` | `choose` (待たない)。`label` と `question` は記録に使う |

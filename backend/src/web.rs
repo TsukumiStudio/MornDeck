@@ -600,15 +600,17 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
             v["cmd"] = json!("app_settings");
             relay(call(sock, &v))
         }
-        ("GET", "/api/tabs") => relay(call(sock, &json!({"cmd": "list_tabs"})).map(|mut v| {
-            if let Some(tabs) = v["tabs"].as_array_mut() {
-                for t in tabs {
-                    let id = t["id"].as_str().unwrap_or("").to_string();
-                    t["last"] = ctx.chats.read(&id).pop().unwrap_or(Value::Null);
+        ("GET", "/api/tabs") => relay(call(sock, &json!({"cmd": "list_tabs", "usage": true})).map(
+            |mut v| {
+                if let Some(tabs) = v["tabs"].as_array_mut() {
+                    for t in tabs {
+                        let id = t["id"].as_str().unwrap_or("").to_string();
+                        t["last"] = ctx.chats.read(&id).pop().unwrap_or(Value::Null);
+                    }
                 }
-            }
-            v
-        })),
+                v
+            },
+        )),
         // 開いた会話。get_answer はタブを既読にする (画面でタブを見たときと同じ)
         ("GET", "/api/chat") => {
             let tab = match req.query.get("tab").filter(|t| valid_tab_id(t)) {
@@ -1299,7 +1301,8 @@ mod tests {
         let d = tmp("api");
         let (sock, seen) = fake_server(&d, |r| match r["cmd"].as_str().unwrap() {
             "list_tabs" => {
-                json!({"ok": true, "tabs": [{"id": "k3x9q2ab", "name": "work", "state": "done"}]})
+                json!({"ok": true, "tabs": [{"id": "k3x9q2ab", "name": "work", "state": "done"}],
+                    "usage": if r["usage"] == true {json!([{"name":"Codex","used":29}])} else {Value::Null}})
             }
             "get_answer" => {
                 json!({"ok": true, "tab": {"id": "k3x9q2ab"}, "state": "done", "seq": 4, "answer": "all green"})
@@ -1400,6 +1403,7 @@ mod tests {
         );
         let (_, v) = handle_api(&ctx, &req("GET", "/api/tabs", Value::Null));
         assert_eq!(v["tabs"][0]["last"]["text"], "all green");
+        assert_eq!(v["usage"][0]["used"], 29);
         assert_eq!(
             handle_api(&ctx, &req("GET", "/api/send", Value::Null)).0,
             405

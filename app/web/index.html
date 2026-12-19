@@ -39,6 +39,12 @@
     <div id="conn" class="conn" role="status"></div>
     <ul id="tabs" class="tabs"></ul>
   </aside>
+  <button id="usage" class="usage" type="button" aria-haspopup="dialog" hidden>
+    <span class="usage-head"><strong data-i18n="usage"></strong><span data-i18n="pace"></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </span>
+    <span id="gauges"></span>
+  </button>
   <main class="chat-pane">
     <div id="empty" class="empty">
       <div class="recent">
@@ -73,6 +79,14 @@
     </section>
   </main>
 </div>
+<dialog id="usage-dialog" class="sheet" aria-labelledby="usage-title">
+  <form method="dialog">
+    <h2 id="usage-title" data-i18n="usage"></h2>
+    <div id="usage-details"></div>
+    <p class="hint" data-i18n="usageHelp"></p>
+    <button class="secondary" data-i18n="dismiss"></button>
+  </form>
+</dialog>
 <dialog id="open-dialog" class="sheet">
   <form id="open-form" method="dialog">
     <h2 data-i18n="newTab"></h2>

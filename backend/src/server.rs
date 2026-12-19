@@ -193,9 +193,8 @@ struct State {
     term_hover: Option<(u16, u16)>,
     /// クリックで開いた URL と時刻。少しの間、色を反転して見せる
     link_flash: Option<(String, std::time::Instant)>,
-    /// claude / codex の週次と copilot の月次の使用量 (サイドバー下部のゲージ)
-    /// claude の週次・claude の 5 時間・codex の週次・copilot の月次
-    usage: [Option<crate::usage::Week>; 4],
+    /// Claude 週次・5 時間・Fable 週次・Codex 週次・Copilot 月次
+    usage: [Option<crate::usage::Week>; 5],
     /// Shift+F12 でサイドバーを隠している (上端に 1 行の帯だけ出す)
     hidden: bool,
     /// GitHub にある今より新しい版 (起動のあと 1 日ごとに確かめる)。サイドバーの下に控えめに出す
@@ -711,11 +710,11 @@ fn head_title() -> String {
     format!("MornDeck v{}", env!("CARGO_PKG_VERSION"))
 }
 /// サイドバー下部でタブを描かない行数 (使用量 6 行・フックの警告 2 行・F12 と Shift+F12 の案内 2 行)。
-/// claude の 5 時間の枠があるときは使用量が 2 行増える
+/// Claude の追加枠は 1 枠あたり 2 行。
 const FOOTER: u16 = 10;
 
 fn footer(st: &State) -> u16 {
-    FOOTER + 2 * st.usage[1].is_some() as u16
+    FOOTER + 2 * st.usage[1..=2].iter().flatten().count() as u16
 }
 /// 項目の文字の列。タブは 1 列目にエージェント、2 列目に状態を出す
 const LABEL_X: u16 = 4;

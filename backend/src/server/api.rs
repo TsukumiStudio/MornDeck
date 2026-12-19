@@ -219,6 +219,32 @@ pub(super) fn webhooks_json(st: &State, owner: Option<&str>) -> Value {
     json!({"ok": true, "owner": owner, "webhooks": shown})
 }
 
+/// 本体のキャッシュだけを使う。Web 画面の台数や更新頻度で取得回数を増やさない。
+pub(super) fn usage_json(st: &State, now: u64) -> Value {
+    use crate::usage::{Pace, ahead, elapsed, fmt_ahead, fmt_left, pace, rows};
+    if !st.alerts.usage {
+        return Value::Null;
+    }
+    Value::Array(
+        rows(st.usage, now)
+            .map(|(name, week)| {
+                let Some(w) = week else {
+                    return json!({"name":name,"used":null});
+                };
+                let diff = ahead(w, now);
+                let status = match pace(w, diff) {
+                    Pace::Within => "within",
+                    Pace::Ahead => "ahead",
+                    Pace::High => "high",
+                };
+                json!({"name":name, "used":w.used, "elapsed":elapsed(w, now) * 100.0,
+               "pace":status, "difference":fmt_ahead(diff), "left":fmt_left(w, now),
+               "resets_at":w.resets_at, "window":w.window})
+            })
+            .collect(),
+    )
+}
+
 pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
     let cmd = req["cmd"].as_str().unwrap_or("");
     // タブの回答や画面を読む・送るものは、そのタブを使ったことにして既読にする
@@ -303,7 +329,11 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     t
                 })
                 .collect();
-            Ok(json!({"ok": true, "tabs": tabs}))
+            let mut result = json!({"ok": true, "tabs": tabs});
+            if req["usage"] == true {
+                result["usage"] = usage_json(&st, now_secs());
+            }
+            Ok(result)
         }
         // agent も run も無ければ claude。シェルだけは run: ""
         "open_tab" => {

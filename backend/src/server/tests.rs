@@ -1188,6 +1188,63 @@ fn update_tab_owner_routes_done_to_that_webhook() {
 }
 
 #[test]
+fn web_usage_matches_sidebar_and_respects_disabled_gauges() {
+    use crate::usage::{FIVE_HOURS, WEEK, Week};
+    use serde_json::json;
+    let s: super::Shared = Default::default();
+    let now = super::now_secs();
+    let week = |used, left| {
+        Some(Week {
+            used,
+            resets_at: now + left,
+            window: WEEK,
+        })
+    };
+    {
+        let mut st = super::lock(&s);
+        st.usage = [
+            week(25.0, WEEK / 2),
+            Some(Week {
+                used: 60.0,
+                resets_at: now + 2 * 3600 + 13 * 60,
+                window: FIVE_HOURS,
+            }),
+            week(91.0, WEEK / 2),
+            None,
+            week(87.0, 0),
+        ];
+        let v = super::usage_json(&st, now);
+        assert_eq!(v[0]["difference"], "-1.8d");
+        assert_eq!(v[0]["elapsed"], 50.0);
+        assert_eq!(v[0]["pace"], "within");
+        assert_eq!(v[1]["left"], "2h13m");
+        assert_eq!(v[1]["pace"], "ahead");
+        assert_eq!(v[2]["name"], "Fable");
+        assert_eq!(v[2]["pace"], "high");
+        assert_eq!(v[3], json!({"name":"Codex","used":null}));
+        assert_eq!(v[4]["used"], 0.0);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(96, 34)).unwrap();
+        st.sidebar = 24;
+        term.draw(|f| super::draw(f, &st)).unwrap();
+        let buf = term.backend().buffer();
+        let row: String = (0..24).map(|x| buf[(x, 24)].symbol()).collect();
+        assert!(row.contains("Fable +2.9d"), "{row}");
+        st.usage[1] = None;
+        assert_eq!(super::usage_json(&st, now)[1]["name"], "Fable");
+        st.usage[2] = None;
+        assert_eq!(super::usage_json(&st, now).as_array().unwrap().len(), 3);
+    }
+    let list = |req| super::api_inner(&s, &req).unwrap();
+    assert!(list(json!({"cmd":"list_tabs"})).get("usage").is_none());
+    assert_eq!(
+        list(json!({"cmd":"list_tabs","usage":true}))["usage"][0]["used"],
+        25.0
+    );
+    super::lock(&s).alerts.usage = false;
+    assert!(list(json!({"cmd":"list_tabs","usage":true}))["usage"].is_null());
+}
+
+#[test]
 fn sidebar_shows_weekly_usage_and_one_line_title() {
     use crate::usage::{WEEK, Week};
     let mut st = super::State {
@@ -1203,6 +1260,7 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
             resets_at: now + WEEK / 2,
             window: WEEK,
         }),
+        None,
         None,
         None,
         Some(Week {
@@ -1914,7 +1972,7 @@ fn tiny_screens_draw_nothing_instead_of_panicking() {
         used: 50.0,
         resets_at: super::now_secs() + 1000,
         window: crate::usage::WEEK,
-    }); 4];
+    }); 5];
     for (cols, rows) in [
         (80, 0),
         (80, 1),

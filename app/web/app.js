@@ -7,6 +7,9 @@ const LANG = (navigator.languages?.[0] || navigator.language || "en").toLowerCas
 const STRINGS = {
   en: {
     tabs: "Tabs",
+    usage: "Usage", pace: "Pace", weekly: "Weekly", monthly: "Monthly",
+    reset: "Resets {date}", unavailable: "Unavailable", dismiss: "Close",
+    usageHelp: "The bar shows usage. The line shows elapsed time. A plus sign means usage is ahead of pace. Claude 5h shows time to reset.",
     search: "Search tabs, agents or folders",
     all: "All", running: "Working", attention: "Needs input",
     recent: "Recent tabs", noResults: "No matching tabs",
@@ -69,6 +72,9 @@ const STRINGS = {
   },
   ja: {
     tabs: "タブ",
+    usage: "使用量", pace: "ペース", weekly: "週枠", monthly: "月枠",
+    reset: "{date} にリセット", unavailable: "未取得", dismiss: "閉じる",
+    usageHelp: "塗りは使用率、縦線は経過時間です。＋は使いすぎ、−は余裕を表します。Claude 5h はリセットまでの残り時間です。",
     search: "タブ名・エージェント・フォルダで検索",
     all: "すべて", running: "作業中", attention: "要確認",
     recent: "最近使ったタブ", noResults: "該当するタブはありません",
@@ -407,6 +413,54 @@ function shownState(id, state) {
   return stopped.has(id) && state === "working" ? "idle" : state;
 }
 
+function renderUsage(rows) {
+  const dialog = $("usage-dialog");
+  $("usage").hidden = !rows?.length;
+  if (!rows?.length) {
+    dialog.close();
+    return;
+  }
+  const gauges = $("gauges");
+  const details = $("usage-details");
+  gauges.replaceChildren();
+  details.replaceChildren();
+  function span(parent, cls, text) {
+    const el = document.createElement("span");
+    el.className = cls;
+    el.textContent = text || "";
+    parent.append(el);
+    return el;
+  }
+  for (const row of rows) {
+    const short = row.name === "Claude 5h";
+    const valid = Number.isFinite(row.used);
+    const meter = span(gauges, "meter");
+    meter.dataset.pace = row.pace || "unknown";
+    const name = span(meter, "meter-name", row.name);
+    if (short) {
+      name.textContent = "";
+      span(name, "long-name", "Claude ");
+      name.append("5h");
+    }
+    const track = span(meter, "track");
+    if (valid) {
+      span(track, "fill").style.width = Math.max(0, Math.min(row.used, 100)) + "%";
+      span(track, "tick").style.left = row.elapsed + "%";
+    }
+    span(meter, "percent", valid ? Math.round(row.used) + "%" : "—");
+    span(meter, "delta", short ? row.left : row.difference);
+    const detail = span(details, "usage-detail");
+    const copy = meter.cloneNode(true);
+    if (!short) copy.firstChild.append(" · " + tr(row.name === "Copilot" ? "monthly" : "weekly"));
+    detail.append(copy);
+    const date = valid && new Date(row.resets_at * 1000).toLocaleString(LANG, {
+      month:"short", day:"numeric", hour:"2-digit", minute:"2-digit",
+    });
+    span(detail, "hint", valid ? tr("reset", { date }) : tr("unavailable"));
+  }
+}
+$("usage").addEventListener("click", () => $("usage-dialog").showModal());
+
 async function loadTabs() {
   const v = await api("api/tabs");
   if (!v.ok) {
@@ -414,6 +468,7 @@ async function loadTabs() {
     return;
   }
   tabs = (v.tabs || []).map((t) => ({ ...t, state: shownState(t.id, t.state) }));
+  renderUsage(v.usage);
   renderTabs();
 }
 

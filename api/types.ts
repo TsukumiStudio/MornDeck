@@ -28,6 +28,17 @@ export interface Tab {
   last?: Message | null
 }
 
+export type Usage = { name: string } & (
+  | { used: null }
+  | { used: number; elapsed: number; pace: 'within' | 'ahead' | 'high'
+      difference: string; left: string; resets_at: number; window: number }
+)
+
+export interface Tabs {
+  tabs: Tab[]
+  usage: Usage[] | null
+}
+
 export interface Message {
   /** unix 秒 */
   time: number
