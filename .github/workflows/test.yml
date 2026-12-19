@@ -34,7 +34,7 @@ jobs:
       - name: THIRD_PARTY_LICENSES is up to date
         run: python3 packaging/licenses.py --check
       - name: Web tests
-        run: node --experimental-default-type=module --test app/web/*.test.mjs
+        run: node --test app/web/*.test.mjs
       - name: cargo fmt
         run: cargo fmt --check
       - name: cargo clippy
