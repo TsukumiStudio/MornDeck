@@ -183,7 +183,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
-.filters button:hover, .recent a:hover { background: var(--surface-2); }
+.filters button:hover, .recent a:hover:not(.is-unread) { background: var(--surface-2); }
 .filters button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); font-weight: 650; }
 .filters button:active, .recent a:active, .tab:active { transform: scale(.98); }
 .recent { width: min(100%, 530px); margin: auto; }
@@ -226,7 +226,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   min-height: 64px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .tab:hover { background: var(--surface-2); }
+  .tab:hover:not(.is-unread) { background: var(--surface-2); }
 }
 .tab[aria-current="true"] { background: var(--surface); box-shadow: var(--shadow); }
 .tab .avatar { grid-row: span 2; }
@@ -267,7 +267,7 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.is-unread { background: var(--accent-soft); }
+.is-unread { background: var(--accent-soft); margin-bottom: 4px; }
 .is-unread .tab-name { font-weight: 700; }
 .is-unread .tab-preview { color: var(--text); font-weight: 500; }
 .is-unread .tab-time { color: var(--done); font-weight: 650; }
