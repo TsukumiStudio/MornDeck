@@ -230,6 +230,17 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
 }
 .tab[aria-current="true"] { background: var(--surface); box-shadow: var(--shadow); }
 .tab .avatar { grid-row: span 2; }
+.tab:has(.tab-model) .avatar { grid-row: span 3; }
+.tab:has(.tab-model) .tab-preview { grid-area: 3 / 2 / 4 / -1; }
+.tab-model {
+  grid-area: 2 / 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
 .tab-name {
   min-width: 0;
   font-weight: 600;

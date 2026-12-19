@@ -279,7 +279,7 @@ function renderRecents() {
     const name = document.createElement("strong");
     name.textContent = tabTitle(tab);
     const note = document.createElement("small");
-    note.textContent = [agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
+    note.textContent = [tab.model || agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
     link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tab.state));
     if (tab.unread) link.classList.add("is-unread");
     box.append(link);
@@ -365,6 +365,13 @@ function renderTab(ul, t, grouped) {
     meta.append(unreadBadge());
   }
   b.append(avatar(t), name, time, preview, meta);
+  if (t.model) {
+    const model = document.createElement("span");
+    model.className = "tab-model";
+    model.textContent = t.model;
+    model.title = t.model;
+    b.append(model);
+  }
   b.addEventListener("click", event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
