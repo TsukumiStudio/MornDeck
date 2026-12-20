@@ -327,6 +327,7 @@ fn auto_yes_loop_answers_three_way_proceed_but_not_finished_answers() {
     };
     let (_, busy_out) = menu("busy");
     let (_, done_out) = menu("done");
+    let (late, late_out) = menu("late");
     std::thread::sleep(std::time::Duration::from_millis(500));
     // get_answer は、止まっていなくてもカーソル付きのメニューなら選択肢を返し、回答の文中の番号付きの行は返さない
     let answer = |tab: &str| super::api(&s, &json!({"cmd": "get_answer", "tab": tab})).unwrap();
@@ -338,7 +339,7 @@ fn auto_yes_loop_answers_three_way_proceed_but_not_finished_answers() {
             .any(|l| l.as_str().unwrap().trim() == "3. No")
     };
     for _ in 0..50 {
-        if drawn("busy") && drawn("done") {
+        if drawn("busy") && drawn("done") && drawn("late") {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -357,6 +358,8 @@ fn auto_yes_loop_answers_three_way_proceed_but_not_finished_answers() {
             // メインの会話が完了した後 (背景のサブエージェントの確認) でも答える。カーソルの無い「1. Yes」には答えない
             t.state = Some("done");
         }
+        // 時間切れで waiting にした直後に、許可の確認が描かれた。
+        super::set_state(&s, &mut st, late, Some("waiting"));
     }
     let s2 = s.clone();
     std::thread::spawn(move || super::auto_yes_loop(s2));
@@ -371,6 +374,10 @@ fn auto_yes_loop_answers_three_way_proceed_but_not_finished_answers() {
         "events.log に残らない: {log}"
     );
     std::thread::sleep(std::time::Duration::from_millis(2000));
+    assert_eq!(std::fs::read(&late_out).unwrap(), b"1");
+    assert_eq!(answer("late")["state"], "working");
+    let log = std::fs::read_to_string(dir.join("events.log")).unwrap();
+    assert!(!log.contains("\"event\":\"choices\""), "{log}");
     assert_eq!(
         std::fs::read(&busy_out).unwrap(),
         b"1",
@@ -5876,7 +5883,7 @@ fn sidebar_warns_when_the_codex_daemon_is_stale() {
 }
 
 #[test]
-fn auto_yes_notifications_are_not_sent_to_webhooks() {
+fn auto_yes_webhook_only_sends_choices_left_waiting() {
     let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let s: super::Shared = Default::default();
     let dir = std::env::temp_dir().join(format!("mdeck-quiet-ay-{}", std::process::id()));
@@ -5901,7 +5908,7 @@ fn auto_yes_notifications_are_not_sent_to_webhooks() {
     api(json!({"cmd": "add_webhook", "owner": "botQ", "url": url})).unwrap();
     // 届いた通知の中身 (来なければ None)
     let next = || {
-        use std::io::Read;
+        use std::io::{Read, Write};
         for _ in 0..30 {
             if let Ok((mut c, _)) = srv.accept() {
                 c.set_nonblocking(false).unwrap();
@@ -5914,55 +5921,64 @@ fn auto_yes_notifications_are_not_sent_to_webhooks() {
                     assert!(n > 0, "{got}");
                     got.push_str(&String::from_utf8_lossy(&buf[..n]));
                 }
-                return Some(got);
+                c.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+                let body = got.split_once("\r\n\r\n").unwrap().1;
+                return Some(serde_json::from_str::<serde_json::Value>(body).unwrap());
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         None
     };
-    let pos = |st: &super::State, id: &serde_json::Value| {
-        st.tabs
-            .iter()
-            .position(|t| t.uid == id.as_str().unwrap())
-            .unwrap()
-    };
+    let i = super::lock(&s).find(&yes).unwrap();
     {
         let mut st = super::lock(&s);
-        let i = pos(&st, &yes);
         let tab = st.tab_json(i);
         st.notify(json!({"event": "auto_yes", "tab": tab, "label": "Yes", "options": []}));
-        st.notify(json!({"event": "choices", "tab": tab, "question": {}, "options": []}));
     }
     assert_eq!(next(), None, "自動 Yes の通知を送った");
+    for tab in [&yes, &ask] {
+        api(
+            json!({"cmd": "hook", "agent": "claude", "tab": tab, "event": "PreToolUse",
+            "tool": "AskUserQuestion", "input": {"questions": [{"question": "Which file?"}]}}),
+        )
+        .unwrap();
+        let body = next().expect("回答待ちの質問が届かない");
+        assert_eq!(body["event"], "choices");
+        assert_eq!(&body["tab"]["id"], tab);
+        assert_eq!(body["tab"]["state"], "waiting");
+        assert_eq!(
+            body["question"]["input"]["questions"][0]["question"],
+            "Which file?"
+        );
+    }
+    let permission = json!({"cmd":"hook", "agent":"claude", "tab":yes, "event":"PermissionRequest", "tool":"Bash"});
+    api(permission.clone()).unwrap();
+    api(json!({"cmd":"hook", "agent":"claude", "tab":yes, "event":"PostToolUse"})).unwrap();
+    assert!(super::lock(&s).tabs[i].auto_wait.is_none());
+    api(permission).unwrap();
     {
         let mut st = super::lock(&s);
-        let i = pos(&st, &ask);
-        let tab = st.tab_json(i);
-        st.notify(json!({"event": "choices", "tab": tab, "question": {}, "options": []}));
+        let wait = st.tabs[i].auto_wait.as_mut().unwrap();
+        *wait -= std::time::Duration::from_secs(4);
     }
-    let got = next().expect("自動 Yes でないタブの選択肢が届かない");
-    assert!(
-        got.contains("\"choices\"") && got.contains(ask.as_str().unwrap()),
-        "{got}"
-    );
-    {
-        let mut st = super::lock(&s);
-        let id = st.tabs[pos(&st, &yes)].id;
-        super::set_state(&s, &mut st, id, Some("done"));
-    }
+    let worker = s.clone();
+    std::thread::spawn(move || super::auto_yes_loop(worker));
+    let got = next().expect("自動 Yes が時間切れになった確認が届かない");
+    assert_eq!(got["event"], "choices");
+    assert_eq!(got["question"]["tool"], "Bash");
+    api(json!({"cmd":"hook", "agent":"claude", "tab":yes, "event":"Stop"})).unwrap();
     let got = next().expect("自動 Yes のタブの done が届かない");
-    assert!(
-        got.contains("\"done\"") && got.contains(yes.as_str().unwrap()),
-        "{got}"
-    );
+    assert_eq!(got["state"], "done");
+    assert_eq!(got["tab"]["id"], yes);
     {
         let mut st = super::lock(&s);
-        let i = pos(&st, &yes);
         let tab = st.tab_json(i);
         st.notify(json!({"event": "state", "state": "auth_required", "tab": tab}));
     }
     let got = next().expect("自動 Yes のタブの auth_required が届かない");
-    assert!(got.contains("\"auth_required\""), "{got}");
+    assert_eq!(got["state"], "auth_required");
+    kill_tabs(&s);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[cfg(unix)]

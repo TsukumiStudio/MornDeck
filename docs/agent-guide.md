@@ -82,7 +82,7 @@ mdeck api '{"cmd":"open_tab","cwd":"/path/to/repo","name":"work","owner":"me","a
 - **Blocking**: `send` waits up to 90 s over MCP (pass `timeout_ms` for more, up to 1800000). On `timed_out`, call `get_answer {tab, timeout_ms}` again. This needs no webhook.
 - **In the background**: start the work with `send {..., "wait": false}`, keep `expect_seq`, and wait in a background command: `mdeck wait <tab> 1800`. It exits when the agent replies or asks.
 - **Everything at once**: `mdeck api '{"cmd":"subscribe"}'` streams every event (tabs opened and closed, state changes, options) as JSON lines until you stop it.
-- **Webhook**: use `add_webhook {url, owner}` only when nothing can sit and wait: a bot that runs only when called, or a receiver on another machine. mdeck POSTs `{"event": "state", "state": "done", "tab", "answer", "seq"}` when a tab with that owner finishes, `{"event": "choices", ...}` when it asks, and `{"event": "state", "state": "auth_required", ...}` once when its login expired. You need an HTTP endpoint to receive them. Deliveries are not retried.
+- **Webhook**: use `add_webhook {url, owner}` only when nothing can sit and wait: a bot that runs only when called, or a receiver on another machine. mdeck POSTs `{"event": "state", "state": "done", "tab", "answer", "seq"}` when a tab with that owner finishes, `{"event": "choices", ...}` when a choice still needs an answer (even with `auto_yes`), and `{"event": "state", "state": "auth_required", ...}` once when its login expired. You need an HTTP endpoint to receive them. Automatic answers go only to `subscribe`. Connection failures and HTTP 5xx are retried up to three times.
 
 ## Errors
 

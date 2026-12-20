@@ -1282,11 +1282,10 @@ impl State {
     }
 }
 
-/// webhook に送る通知: 完了 (state: done)・ログイン切れ (auth_required)・自動 Yes でないタブの選択肢。
-/// 自動 Yes が答えた件 (auto_yes) と、自動 Yes のタブの選択肢は送らない (受け取る側が毎回動いて使用量がかさむため)
+/// choices は描画を待っても waiting のときだけ届く。自動で答えた件は subscribe にだけ流す。
 fn hooked_event(v: &Value) -> bool {
     match v["event"].as_str() {
-        Some("choices") => v["tab"]["auto_yes"] != true,
+        Some("choices") => true,
         Some("auto_yes") => false,
         _ => v["state"] == "done" || v["state"] == "auth_required",
     }

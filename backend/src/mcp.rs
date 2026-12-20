@@ -24,7 +24,7 @@ fn tools() -> Value {
             "args": {"type": "string", "description": "Arguments for the agent (passed to the shell as is)"},
             "run": {"type": "string", "description": "Shell command to run instead of an agent. \"\" leaves a plain shell"},
             "yolo": {"type": "boolean", "description": "DANGEROUS: start with no permission prompts and no sandbox (claude --dangerously-skip-permissions / codex --dangerously-bypass-approvals-and-sandbox / copilot --yolo). Stays on when the tab is resumed after a restart. Default false"},
-            "auto_yes": {"type": "boolean", "description": "Automatically pick the first Yes on Yes/No permission menus, including confirmations for deleting files or pushing, and send the suggested reply in the input box when it contains the word OK after the tab finishes. Its answers and the choices it shows are not sent to webhooks. Persists across restarts. Default false"},
+            "auto_yes": {"type": "boolean", "description": "Automatically pick the first Yes on Yes/No permission menus, including confirmations for deleting files or pushing, and send the suggested reply in the input box when it contains the word OK after the tab finishes. Webhooks receive only the choices left for you to answer. Persists across restarts. Default false"},
             "wait": {"type": "boolean", "description": "Wait until ready (default true)"},
             "timeout_ms": {"type": "integer", "description": "Maximum wait in ms. Default 50000"}}}},
         {"name": "close_tab", "description": "Close a tab; the agent inside ends too. Pass owner instead of tab to close every tab of that owner (the tab you are running in is skipped). Closing your own tab is refused unless force: true",
@@ -55,7 +55,7 @@ fn tools() -> Value {
             "limit": {"type": "integer", "description": "Most inputs to return. Default 200, at most 2000"}}}},
         {"name": "list_webhooks", "description": "List webhooks (header names only). With owner, that owner's list; without, the global list that receives every tab's events",
          "inputSchema": {"type": "object", "properties": {"owner": owner.clone()}}},
-        {"name": "add_webhook", "description": "Add a webhook. Replies (state: done), choices (not from auto_yes tabs) and login expiry (state: auth_required, once per tab until the next reply) are POSTed to it, including the reply text. The same URL is replaced together with its headers. Keep one URL per owner (a new URL per request piles up). Failed deliveries are not retried",
+        {"name": "add_webhook", "description": "Add a webhook. Replies (state: done), choices still awaiting input (including auto_yes tabs) and login expiry (state: auth_required, once per tab until the next reply) are POSTed to it, including the reply text. The same URL is replaced together with its headers. Keep one URL per owner (a new URL per request piles up). Connection failures and HTTP 5xx are retried up to three times",
          "inputSchema": {"type": "object", "required": ["url"], "properties": {
             "owner": owner.clone(), "url": {"type": "string"},
             "headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "e.g. {\"Authorization\": \"Bearer ...\"}"}}}},

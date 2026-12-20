@@ -1039,7 +1039,8 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             t.shell_chat.cancel();
             t.agent = state.map(|_| agent);
             t.starting = false;
-            // 自動 Yes のタブは waiting にせず、確認が描かれたら auto_yes_loop が答える
+            // 次のフックが届いたら、前の確認の時間切れで waiting に戻さない。
+            t.auto_wait = None;
             if state == Some("waiting") && wants_yes(t) {
                 t.auto_wait = Some(std::time::Instant::now());
                 set_state(s, &mut st, id, Some("working"));
@@ -1565,7 +1566,6 @@ pub(super) fn auto_yes_loop(s: Shared) {
         screen_waits(&s, &mut st);
         screen_auth(&s, &mut st);
         let now = std::time::Instant::now();
-        let mut give_up = Vec::new();
         // 押したときと、カーソル付きのメニューがあるのに答えなかったときを残す (止まったときに理由を追えるように)
         let sock = st.sock.clone();
         for i in 0..st.tabs.len() {
@@ -1638,7 +1638,11 @@ pub(super) fn auto_yes_loop(s: Shared) {
                     t.auto_pressed = Some(lines);
                     t.auto_entered = false;
                     t.auto_wait = None;
-                    // 何に Yes と答えたかを webhook でも知らせる
+                    // 時間切れの後で確認が描かれたら、送信待ちの choices も取り消す。
+                    if t.state == Some("waiting") {
+                        let id = t.id;
+                        set_state(&s, &mut st, id, Some("working"));
+                    }
                     let ev = json!({"event": "auto_yes", "tab": st.tab_json(i), "label": options[k]["label"], "options": options});
                     st.notify(ev);
                 }
@@ -1651,17 +1655,19 @@ pub(super) fn auto_yes_loop(s: Shared) {
                     );
                     t.auto_skipped = Some(lines);
                 }
-                // 確認を受けたのに Yes / No の確認が出てこない (他の選択肢など) なら、ふつうに入力待ちにする
-                _ if t
-                    .auto_wait
-                    .is_some_and(|w| now - w > Duration::from_secs(3)) =>
-                {
-                    t.auto_wait = None;
-                    give_up.push(t.id);
-                }
                 _ => {}
             }
         }
+        // 描画が続く場合も、答えられなかった確認は入力待ちにする。
+        let give_up: Vec<_> = st
+            .tabs
+            .iter_mut()
+            .filter_map(|t| {
+                t.auto_wait
+                    .take_if(|w| now.duration_since(*w) > Duration::from_secs(3))
+                    .map(|_| t.id)
+            })
+            .collect();
         for id in give_up {
             set_state(&s, &mut st, id, Some("waiting"));
         }
@@ -1706,7 +1712,7 @@ fn check_failed_stop(s: &Shared, t: &mut Tab, lines: &[String]) {
 }
 
 /// codex の「Field n/m」の確認 (Computer Use の許可など) は PermissionRequest のフックが来ないので、画面に出たら waiting にする
-/// (choices の webhook も出る。自動 Yes のタブでは出ない)。自動 Yes で答えられるものは auto_yes_loop に任せる。確認が画面から消えたら working に戻す
+/// 自動 Yes で答えられるものは auto_yes_loop に任せる。確認が画面から消えたら working に戻す。
 pub(super) fn screen_waits(s: &Shared, st: &mut State) {
     let mut to = Vec::new();
     for t in st.tabs.iter_mut() {
