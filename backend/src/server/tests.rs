@@ -1530,7 +1530,7 @@ fn copilot_hook_payload_is_camel_case_with_event_from_command() {
     assert_eq!((state, seq), (Some("done"), 1));
     // 再開は copilot --resume
     assert_eq!(
-        super::resume_command(Some("copilot"), Some("abc-1"), Some("--yolo")).as_deref(),
+        super::resume_command(Some("copilot"), Some("abc-1"), Some("--yolo"), true).as_deref(),
         Some("copilot --resume abc-1 --yolo")
     );
     for t in super::lock(&s).tabs.iter() {
@@ -1712,16 +1712,26 @@ fn parse_webhook_accepts_url_or_object_and_rejects_injection() {
 fn resume_command_uses_session_and_rejects_shell_metachars() {
     use super::resume_command as r;
     assert_eq!(
-        r(Some("claude"), Some("ab-12"), None).as_deref(),
+        r(Some("claude"), Some("ab-12"), None, true).as_deref(),
         Some("claude --resume ab-12")
     );
     assert_eq!(
-        r(Some("codex"), Some("ab-12"), Some("--yolo")).as_deref(),
-        Some("codex resume ab-12 --yolo")
+        r(Some("codex"), Some("ab-12"), Some("--yolo"), true).as_deref(),
+        Some("codex resume ab-12 -C . --yolo")
     );
-    assert_eq!(r(Some("claude"), Some("x; rm -rf ~"), None), None);
-    assert_eq!(r(Some("claude"), None, None), None);
-    assert_eq!(r(None, Some("ab"), None), None);
+    for args in ["-C project", "--cd project", "--cd=project"] {
+        assert_eq!(
+            r(Some("codex"), Some("ab-12"), Some(args), true).unwrap(),
+            format!("codex resume ab-12 {args}")
+        );
+    }
+    assert_eq!(
+        r(Some("codex"), Some("ab-12"), None, false).as_deref(),
+        Some("codex resume ab-12")
+    );
+    assert_eq!(r(Some("claude"), Some("x; rm -rf ~"), None, true), None);
+    assert_eq!(r(Some("claude"), None, None, true), None);
+    assert_eq!(r(None, Some("ab"), None, true), None);
     let a = super::agent_args;
     assert_eq!(
         a(Some("claude"), true, None).as_deref(),

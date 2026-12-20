@@ -260,12 +260,21 @@ pub(super) fn resume_command(
     agent: Option<&str>,
     session: Option<&str>,
     args: Option<&str>,
+    has_cwd: bool,
 ) -> Option<String> {
     let sid = session
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))?;
     let base = match agent? {
         "claude" => format!("claude --resume {sid}"),
-        "codex" => format!("codex resume {sid}"),
+        // 会話に残る作業ツリーが削除済みだと Stop も起動できない。再開するタブのフォルダを明示する。
+        "codex" => {
+            let explicit = args
+                .unwrap_or_default()
+                .split_whitespace()
+                .any(|s| s.starts_with("-C") || s == "--cd" || s.starts_with("--cd="));
+            let cd = if has_cwd && !explicit { " -C ." } else { "" };
+            format!("codex resume {sid}{cd}")
+        }
         "copilot" => format!("copilot --resume {sid}"),
         _ => return None,
     };
@@ -323,6 +332,7 @@ pub(super) fn restore(s: &Shared) {
             t["args"]
                 .as_str()
                 .filter(|_| args_agent(t) == t["agent"].as_str()),
+            cwd.is_some(),
         );
         lock(s).next_ident = Some(ident);
         let name = t["name"].as_str().map(str::to_string);
