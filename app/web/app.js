@@ -1,4 +1,4 @@
-import { folderOf, loadTabOrder, saveTabOrder, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
+import { folderOf, loadTabOrder, saveTabOrder, tabModel, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const WEB_HEADERS = { "X-MornDeck-Web": "1" };
@@ -290,7 +290,7 @@ function renderRecents() {
     const name = document.createElement("strong");
     name.textContent = tabTitle(tab);
     const note = document.createElement("small");
-    note.textContent = [tab.model || agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
+    note.textContent = [tabModel(tab) || agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
     link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tabState(tab)));
     if (tab.unread) link.classList.add("is-unread");
     box.append(link);
@@ -379,8 +379,8 @@ function renderTab(ul, t, grouped) {
   if (t.model) {
     const model = document.createElement("span");
     model.className = "tab-model";
-    model.textContent = t.model;
-    model.title = t.model;
+    model.textContent = tabModel(t);
+    model.title = model.textContent;
     b.append(model);
   }
   b.addEventListener("click", event => {
@@ -525,7 +525,7 @@ function renderHead(t) {
   $("chat-avatar").replaceWith(av);
   $("chat-name").textContent = tabTitle(t);
   // 狭い画面では後ろが切れるので、フォルダを先に出す。モデルが分かればエージェント名は省く
-  const sub = [folderOf(t), t.model || t.agent || "shell"].filter(Boolean).join(" · ");
+  const sub = [folderOf(t), tabModel(t) || t.agent || "shell"].filter(Boolean).join(" · ");
   $("chat-sub").textContent = sub;
   $("chat-sub").title = t.cwd || "";
   const chip = stateChip(t.state);

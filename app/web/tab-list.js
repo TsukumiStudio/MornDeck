@@ -2,6 +2,10 @@ export function tabTitle(t) {
   return t.name || t.title || t.id
 }
 
+export function tabModel(t) {
+  return t.model && t.effort ? `${t.model}(${t.effort})` : t.model
+}
+
 // 作業を続けたまま質問できる。要確認の表示だけを変え、送信方法や実行順は変えない。
 export function tabState(t) {
   return t.question_at && t.state === 'working' ? 'waiting' : t.state

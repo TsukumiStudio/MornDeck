@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tabState, tabTime, webGroups } from './tab-list.js'
+import { tabModel, tabState, tabTime, webGroups } from './tab-list.js'
+
+test('モデル名に取得できた effort を省略せず添える', () => {
+  const model = 'gpt-6.3-astra'
+  assert.equal(tabModel({ model, effort: 'xhigh' }), 'gpt-6.3-astra(xhigh)')
+  assert.equal(tabModel({ model, effort: null }), model)
+  assert.equal(tabModel({ model: null, effort: 'high' }), null)
+})
 
 test('未読はフォルダをまたいで新着順。開いたタブは既読の並びに戻す', () => {
   const tabs = [
