@@ -2,6 +2,10 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.53
+
+- Web のタブ一覧で、作業中も依頼やエージェントの反応に合わせて日時と新着順を更新します。前日以前のタブにも時刻を表示します。
+
 ## 0.5.52
 
 - Web の会話で Codex からの質問と連絡を読めるようにしました。端末の選択肢が届く前にも質問文を表示します。
