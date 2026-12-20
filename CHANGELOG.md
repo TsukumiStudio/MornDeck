@@ -2,6 +2,11 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.55
+
+- Web の端末を開くと接続がすぐに切れる不具合を直しました。
+- Web のタブ一覧と会話に、作業中の経過時間を表示します。最終更新の時刻はこれまでどおりです。
+
 ## 0.5.54
 
 - Web のタブ一覧と会話で、モデル名に effort を添えます（例 `gpt-6.3-astra(xhigh)`）。
