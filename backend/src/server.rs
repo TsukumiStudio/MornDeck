@@ -90,6 +90,7 @@ struct Tab {
     last_used: u64,
     /// タブ作成、依頼の送信、エージェントの反応のうち最新の時刻。閲覧では進めない。
     updated_at: Option<f64>,
+    working_since: Option<f64>,
     /// 送り直しを無視するための依頼 ID と、そのとき返した expect_seq
     requests: Vec<(String, u64)>,
     /// 実行の確認 (Yes / No だけの選択肢) に自動で Yes と答える
@@ -1195,8 +1196,15 @@ impl State {
     }
     fn tab_json(&self, i: usize) -> Value {
         let t = &self.tabs[i];
+        let is_busy = busy(t);
+        let working_since = if is_busy && t.agent.is_none() {
+            t.shell_chat.started_at()
+        } else {
+            t.working_since
+        };
         json!({
-            "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "busy": busy(t), "active": i == self.active,
+            "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "busy": is_busy, "active": i == self.active,
+            "working_since": working_since,
             "owner": t.owner, "cwd": tab_cwd(t), "group": t.group, "last_used": t.last_used, "updated_at": t.updated_at,
             "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().filter(|_| t.agent.is_none() || t.agent == t.args_agent).is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
         })
@@ -1599,6 +1607,7 @@ fn new_tab(
         owner,
         last_used: now_secs(),
         updated_at: Some(crate::web::now()),
+        working_since: None,
         requests: Vec::new(),
         auto_yes,
         unread: false,

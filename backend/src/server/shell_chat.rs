@@ -21,6 +21,9 @@ struct Output {
 }
 
 impl Capture {
+    pub fn started_at(&self) -> Option<f64> {
+        self.output.start
+    }
     pub fn begin(&mut self) {
         self.output.finish();
         self.output.start = Some(crate::web::now());

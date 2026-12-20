@@ -1359,6 +1359,13 @@ pub(super) fn set_state(s: &Shared, st: &mut State, id: u32, state: Option<&'sta
     ) {
         st.tabs[i].updated_at = Some(crate::web::now());
     }
+    if changed {
+        st.tabs[i].working_since = if state == Some("working") {
+            st.tabs[i].updated_at
+        } else {
+            None
+        };
+    }
     if matches!(state, Some("done" | "idle")) {
         st.tabs[i].auth_alerted = false;
     }

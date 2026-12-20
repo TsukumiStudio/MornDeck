@@ -26,6 +26,8 @@ export interface Tab {
   last_used?: number | null
   /** 作成・依頼・エージェントの反応のうち最新の時刻 (Unix 秒)。閲覧では変わらない */
   updated_at?: number | null
+  /** 現在の作業の開始時刻 (Unix 秒) */
+  working_since?: number | null
   auto_yes?: boolean
   unread?: boolean
   model?: string | null

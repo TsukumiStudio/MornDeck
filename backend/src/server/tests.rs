@@ -5958,11 +5958,13 @@ fn tab_updated_at_tracks_submissions_and_work_but_not_reads() {
     let hook = |event| api(json!({"cmd":"hook","tab":id,"agent":"claude","event":event}));
     hook("SessionStart");
     assert_eq!(updated(), typed);
+    assert!(tab()["working_since"].is_null());
     let send = json!({"cmd":"send","tab":id,"text":"echo test","wait":false});
     api(send.clone());
     let sent = updated();
     assert!(sent > typed);
     assert_eq!(tab()["state"], "working");
+    assert_eq!(tab()["working_since"], sent);
     for cmd in ["get_answer", "get_screen"] {
         api(json!({"cmd":cmd,"tab":id}));
     }
@@ -5972,9 +5974,13 @@ fn tab_updated_at_tracks_submissions_and_work_but_not_reads() {
     hook("PostToolUse");
     assert_eq!(tab()["state"], "working");
     assert!(updated() > sent);
+    assert_eq!(tab()["working_since"], sent);
     hook("Stop");
+    assert!(tab()["working_since"].is_null());
     let saved = super::snapshot(&super::lock(&s));
     assert_eq!(saved["tabs"][0]["updated_at"], tab()["updated_at"]);
+    hook("UserPromptSubmit");
+    assert!(tab()["working_since"].as_f64().unwrap() > sent);
     close_group_tabs(&s, &dir);
 }
 
