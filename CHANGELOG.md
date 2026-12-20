@@ -2,6 +2,11 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.56
+
+- 作業フォルダの削除で Codex のフックが失敗したとき、会話の完了記録を確認して「作業中」を解除します。
+- Codex の会話を再開するときは、フォルダの指定がなければタブの作業フォルダを使います。
+
 ## 0.5.55
 
 - Web の端末を開くと接続がすぐに切れる不具合を直しました。
