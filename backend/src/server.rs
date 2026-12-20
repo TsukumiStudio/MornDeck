@@ -111,6 +111,7 @@ struct Tab {
     typed: Option<std::time::Instant>,
     /// codex の入力欄を最初に見た時刻とそのときの画面 (settle_codex)
     codex_prompt: Option<(std::time::Instant, Vec<String>)>,
+    failed_stop: bool,
     /// codex が前面にいないのを最後に見た時刻 (settle_codex)
     gone: Option<std::time::Instant>,
     /// auto_pressed の画面で、確定の Enter をもう送った
@@ -1619,6 +1620,7 @@ fn new_tab(
         fg_since: std::cell::Cell::new(None),
         recent_hooks: Vec::new(),
         codex_prompt: None,
+        failed_stop: false,
         gone: None,
         auto_skipped: None,
         auto_ok: None,

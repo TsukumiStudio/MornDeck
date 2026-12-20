@@ -170,6 +170,23 @@ fn read_tail(path: &Path) -> String {
     s
 }
 
+/// Stop が届かなかったときだけ使う。次のターンを過去の回答で終わらせないよう、末尾の 1 件だけを見る。
+pub(crate) fn codex_completion(path: &Path, after: f64) -> Option<String> {
+    let last = read_tail(path);
+    let event: Value = serde_json::from_str(last.lines().next_back()?).ok()?;
+    let payload = &event["payload"];
+    if event["type"] != "event_msg"
+        || payload["type"] != "task_complete"
+        || parse_time(event["timestamp"].as_str()?)? <= after
+    {
+        return None;
+    }
+    payload["last_agent_message"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+}
+
 /// エージェントの仕組みが差し込んだ発言 (コマンドの出力・通知・注意書き) は、利用者の発言として出さない
 fn injected(text: &str) -> bool {
     let t = text.trim_start();
@@ -342,6 +359,24 @@ pub(crate) fn read(agent: &str, path: &Path) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_completion_requires_a_fresh_final_event() {
+        let file = std::env::temp_dir().join(format!("mdeck-stop-{}", std::process::id()));
+        let done = json!({"type":"event_msg","timestamp":"1970-01-01T00:00:10.500Z",
+            "payload":{"type":"task_complete","last_agent_message":"修正済み"}});
+        std::fs::write(&file, format!("{done}\n")).unwrap();
+        assert_eq!(codex_completion(&file, 10.0).as_deref(), Some("修正済み"));
+        assert_eq!(codex_completion(&file, 10.5), None);
+        for next in [
+            r#"{"type":"event_msg","payload":{"type":"task_started"}}"#,
+            "{",
+        ] {
+            std::fs::write(&file, format!("{done}\n{next}")).unwrap();
+            assert_eq!(codex_completion(&file, 10.0), None);
+        }
+        std::fs::remove_file(file).unwrap();
+    }
 
     #[test]
     fn times() {

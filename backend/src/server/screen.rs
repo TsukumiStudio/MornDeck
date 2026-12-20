@@ -20,18 +20,25 @@ pub(super) fn screen_lines(term: &Term<Listener>) -> Vec<String> {
 /// codex の入力欄 (› で始まる行) が出ていて、メニューは出ていない。
 /// codex は最初の指示まで SessionStart を送らないので、起動したかはこれで見る
 pub(super) fn codex_prompt(lines: &[String]) -> bool {
-    // 入力欄は画面の下端にある (下から 4 行以内)。› はメニューの選択中の行の印でもあるので、上のほうにあるものは入力欄とみなさない
+    // 狭い端末では入力欄の下が 4 行に折り返される。上のほうの › は過去の入力なので除く。
     let bottom = lines
         .iter()
         .rev()
         .filter(|l| !l.trim().is_empty())
-        .take(4)
+        .take(5)
         .any(|l| l.trim_start().starts_with('›'));
     // メニューには選択中の行がある。入力欄の下の行 (モデル名など) や、会話に残った番号付きの箇条書きは数えない
     bottom
         && !parse_options(lines)
             .iter()
             .any(|o| o["numbered"] == true && o["selected"] == true)
+}
+
+pub(super) fn failed_stop_prompt(lines: &[String]) -> bool {
+    let mut footer = lines.iter().rev().filter(|l| !l.trim().is_empty()).take(16);
+    footer.clone().any(|l| l.contains("Hook failed"))
+        && !footer.any(|l| l.contains("esc to interrupt"))
+        && codex_prompt(lines)
 }
 
 /// 画面下側にある「1. ラベル」形式の行の並びを選択肢として返す。番号が 1 に戻ったら新しい並びとみなす。

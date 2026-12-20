@@ -111,6 +111,8 @@ Logging out does not stop the server and its tabs: they are left in the login se
 
 MornDeck learns each agent's state through its hooks. Install them from the settings (`F12`, `c`, Hooks, `Enter` on each agent). `mdeck hooks install` does the same for claude from the command line.
 
+Deleting the working directory can prevent Codex from starting a hook. If the prompt returns with `Hook failed`, MornDeck recovers the reply only when the session log ends with a completion for the current turn. On restart, Codex uses the tab's directory unless you specified one with `-C` or `--cd`.
+
 | Agent | Where |
 | --- | --- |
 | claude | a Claude Code plugin, `mdeck@mdeck`, installed from `~/.mdeck/claude-plugin` |

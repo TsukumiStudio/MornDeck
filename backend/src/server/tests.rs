@@ -3342,6 +3342,22 @@ fn stale_login_errors_and_codex_footer_are_not_misread() {
         "  ← for agents · ? for shortcuts",
     ]);
     assert!(super::codex_prompt(&codex));
+    // 狭い端末では入力欄の下のモデル名とフォルダが折り返される。
+    let mut failed = l(&[
+        "• Hook failed",
+        "  No such file or directory (os error 2)",
+        "› Ask Codex to do anything",
+        "  GPT-6.3",
+        "  ~/git",
+        "  project",
+        "  ? for shortcuts",
+    ]);
+    assert!(super::codex_prompt(&failed));
+    failed.resize(50, String::new());
+    assert!(super::failed_stop_prompt(&failed));
+    failed.insert(2, "Working (15s • esc to interrupt)".into());
+    assert!(!super::failed_stop_prompt(&failed));
+    assert!(!super::failed_stop_prompt(&codex));
     assert!(!super::codex_prompt(&l(&[
         "Update available",
         "› 1. Update now",

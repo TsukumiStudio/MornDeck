@@ -16,6 +16,7 @@ use crate::sys::{self, UnixStream};
 pub(crate) mod gateway;
 mod terminal;
 mod transcript;
+pub(crate) use transcript::codex_completion;
 
 const DEFAULT_PORT: u16 = 8765;
 /// tailscale serve に出すパス

@@ -1360,6 +1360,7 @@ pub(super) fn set_state(s: &Shared, st: &mut State, id: u32, state: Option<&'sta
         st.tabs[i].updated_at = Some(crate::web::now());
     }
     if changed {
+        st.tabs[i].failed_stop = false;
         st.tabs[i].working_since = if state == Some("working") {
             st.tabs[i].updated_at
         } else {
@@ -1667,6 +1668,43 @@ pub(super) fn auto_yes_loop(s: Shared) {
     }
 }
 
+/// Stop の失敗が画面に出たら、会話の記録が書き終わるのを待って確認する。ファイルはロックの外で読む。
+fn check_failed_stop(s: &Shared, t: &mut Tab, lines: &[String]) {
+    let failed = t.state == Some("working") && failed_stop_prompt(lines);
+    if failed == t.failed_stop {
+        return;
+    }
+    t.failed_stop = failed;
+    if !failed {
+        return;
+    }
+    let (Some(session), Some(updated)) = (t.session.clone(), t.updated_at) else {
+        return;
+    };
+    let id = t.id;
+    let s = s.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(2));
+        let root = crate::hooks::agent_dir("codex").join("sessions");
+        let Some(answer) = codex_rollout(&root, &session)
+            .and_then(|p| crate::web::codex_completion(p.as_ref(), updated))
+        else {
+            return;
+        };
+        let mut st = lock(&s);
+        let Some(t) = st.tab(id) else { return };
+        if t.state == Some("working")
+            && t.session.as_ref() == Some(&session)
+            && t.updated_at == Some(updated)
+            && failed_stop_prompt(&screen_lines(&t.term))
+        {
+            t.answer = Some(answer);
+            t.answer_seq += 1;
+            set_state(&s, &mut st, id, Some("done"));
+        }
+    });
+}
+
 /// codex の「Field n/m」の確認 (Computer Use の許可など) は PermissionRequest のフックが来ないので、画面に出たら waiting にする
 /// (choices の webhook も出る。自動 Yes のタブでは出ない)。自動 Yes で答えられるものは auto_yes_loop に任せる。確認が画面から消えたら working に戻す
 pub(super) fn screen_waits(s: &Shared, st: &mut State) {
@@ -1676,6 +1714,7 @@ pub(super) fn screen_waits(s: &Shared, st: &mut State) {
             continue;
         }
         let lines = screen_lines(&t.term);
+        check_failed_stop(s, t, &lines);
         let is_question = lines
             .iter()
             .rev()
