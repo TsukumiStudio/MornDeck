@@ -160,6 +160,11 @@ pub(super) fn turn_json(st: &State, i: usize, timed_out: bool) -> Value {
         t.answer.clone()
     };
     let mut v = json!({"ok": true, "tab": st.tab_json(i), "state": state, "seq": t.answer_seq, "answer": answer, "timed_out": timed_out});
+    if t.interrupted_choices {
+        v["hint"] = json!(
+            "A server restart interrupted a question. Ask the agent to repeat it before choosing."
+        );
+    }
     // 止まっているときと、フックでは分からないがカーソル付きのメニューが出ているとき (copilot など) に選択肢を返す。
     // 回答の文中の番号付きの行にはカーソルが付かないので、選択肢と取り違えない
     let options = screen_options(&t.term);
@@ -953,6 +958,8 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             // /clear は同じエージェントがすぐ次の会話を始めるので、終了扱いにせず次の SessionStart を待つ
             if event == "SessionEnd" && req["reason"] == "clear" {
                 t.session = None;
+                t.auto_wait = None;
+                t.interrupted_choices = false;
                 return Ok(json!({"ok": true}));
             }
             // codex の SessionStart は最初の指示を送った後に届く。作業中のまま待つ (idle に戻すと send が待たずに返る)
@@ -979,6 +986,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             if state.is_none() {
                 t.session = None;
             } else if let Some(sid) = sid.filter(|x| t.session.as_deref() != Some(x)) {
+                t.interrupted_choices = false;
                 t.session = Some(sid.to_string());
                 t.session_pgrp = pgrp;
             }
@@ -1353,6 +1361,9 @@ pub(super) fn set_state(s: &Shared, st: &mut State, id: u32, state: Option<&'sta
         st.tabs[i].line.clear();
     }
     st.tabs[i].state = state;
+    if matches!(state, Some("working" | "waiting" | "done") | None) {
+        st.tabs[i].interrupted_choices = false;
+    }
     // 作業中の追加入力やツールの実行では working のままでも時刻を進める。
     if matches!(
         state,

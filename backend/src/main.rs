@@ -311,8 +311,13 @@ fn tabs(sock: &str) -> std::io::Result<()> {
         } else {
             ""
         };
+        let interrupted = if t["interrupted_choices"] == true {
+            "  [question interrupted by restart]"
+        } else {
+            ""
+        };
         println!(
-            "{:<20} {:<8} {:<13} {:<14} {:<9} {}{me}",
+            "{:<20} {:<8} {:<13} {:<14} {:<9} {}{me}{interrupted}",
             s("name"),
             s("agent"),
             s("state"),

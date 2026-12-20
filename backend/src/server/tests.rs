@@ -2041,6 +2041,7 @@ fn stale_session_end_after_restart_keeps_the_resumed_session() {
     {
         let mut st = super::lock(&s);
         let t = &mut st.tabs[0];
+        t.interrupted_choices = true;
         (t.session, t.agent, t.starting, t.restored) = (
             Some("main".into()),
             Some("claude".into()),
@@ -2056,6 +2057,7 @@ fn stale_session_end_after_restart_keeps_the_resumed_session() {
     );
     hook("SessionStart", "");
     hook("SessionEnd", "other");
+    assert!(super::lock(&s).tabs[0].interrupted_choices);
     assert_eq!(
         now(),
         kept(false, Some("idle")),
@@ -2067,6 +2069,7 @@ fn stale_session_end_after_restart_keeps_the_resumed_session() {
     assert!(super::lock(&s).tabs[0].restored.is_some());
     hook("SessionEnd", "other");
     assert_eq!(now(), (None, None, false, None));
+    assert!(!super::lock(&s).tabs[0].interrupted_choices);
     {
         let mut st = super::lock(&s);
         let t = &mut st.tabs[0];
@@ -4809,6 +4812,62 @@ fn snapshot_does_not_save_collapsed_groups() {
     let mut st = super::lock(&s);
     st.collapsed.insert("/x/a".into());
     assert!(super::snapshot(&st).get("collapsed").is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn restart_reports_interrupted_choices_without_replaying_them() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (before, dir) = group_tabs("interrupted", &["ask", "other"]);
+    let api = |req| super::api(&before, &req).unwrap();
+    api(json!({"cmd":"update_tab","tab":"ask","owner":"bot","auto_yes":true}));
+    let id = api(json!({"cmd":"list_tabs"}))["tabs"][0]["id"].clone();
+    api(
+        json!({"cmd":"hook","agent":"claude","tab":id,"event":"PreToolUse",
+        "tool":"AskUserQuestion","input":{"questions":[{"question":"Pick a file"}]}}),
+    );
+    let mut saved = super::snapshot(&super::lock(&before));
+    assert_eq!(saved["tabs"][0]["interrupted_choices"], true);
+    assert!(!saved.to_string().contains("Pick a file"));
+    // もう一方は旧版の保存。実際のエージェントを起動しないよう、どちらも会話 ID は付けない。
+    saved["tabs"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("interrupted_choices");
+    kill_tabs(&before);
+    let after: super::Shared = Default::default();
+    {
+        let mut st = super::lock(&after);
+        st.sock = dir.join("new.sock").to_string_lossy().into_owned();
+        (st.cols, st.rows, st.sidebar) = (80, 30, 24);
+        st.owner_webhooks.insert("bot".into(), json!([]));
+        super::write_atomic(&super::tabs_path(&st.sock), &saved.to_string()).unwrap();
+    }
+    super::restore(&after);
+    let events = super::start_events(&super::lock(&after), "restart", None);
+    assert!(events[0].1["tabs"][1]["interrupted_choices"].is_null());
+    assert_eq!(events[1].1["tabs"].as_array().unwrap().len(), 1);
+    assert_eq!(events[1].1["tabs"][0]["id"], id);
+    assert_eq!(events[1].1["tabs"][0]["interrupted_choices"], true);
+    let api = |req| super::api(&after, &req).unwrap();
+    let hook = |event| api(json!({"cmd":"hook","agent":"claude","tab":id,"event":event}));
+    hook("SessionStart");
+    let turn = api(json!({"cmd":"get_answer","tab":id}));
+    assert_eq!(turn["state"], "idle");
+    assert!(turn["options"].is_null() && turn["question"].is_null());
+    assert_eq!(turn["tab"]["interrupted_choices"], true);
+    assert!(turn["hint"].as_str().unwrap().contains("restart"));
+    assert_eq!(
+        super::snapshot(&super::lock(&after))["tabs"][0]["interrupted_choices"],
+        true
+    );
+    hook("UserPromptSubmit");
+    assert!(api(json!({"cmd":"list_tabs"}))["tabs"][0]["interrupted_choices"].is_null());
+    assert_eq!(
+        super::snapshot(&super::lock(&after))["tabs"][0]["interrupted_choices"],
+        false
+    );
+    close_group_tabs(&after, &dir);
 }
 
 /// 前の版が保存した閉じたグループは読まない (全部開いた状態で始まる)

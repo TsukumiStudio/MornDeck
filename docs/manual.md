@@ -98,6 +98,10 @@ When the shell in a tab ends (`exit` and so on), the tab closes.
 
 `mdeck kill` stops the server and every tab. The tab list is saved and comes back the next time you run `mdeck`. `mdeck restart` does both at once.
 
+Resuming a conversation does not restore an open choice menu. `mdeck tabs` marks interrupted questions. The tab in `server_started`, `list_tabs` and `get_answer` carries `interrupted_choices: true` until work resumes.
+
+Ask the agent to repeat the question in the same conversation before choosing. Discard old option numbers. For tabs saved by 0.5.56 and earlier, MornDeck can only detect an unanswered `AskUserQuestion` at the end of a Claude transcript.
+
 ### After logging in again (macOS)
 
 Logging out does not stop the server and its tabs: they are left in the login session that has ended. Inside those tabs, name lookups (DNS), GUI apps (anything that opens a window) and the keychain do not work. The bottom of the sidebar then shows `! old login session`, and `mdeck doctor` shows `session LOST`.

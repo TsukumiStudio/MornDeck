@@ -33,6 +33,14 @@ fn safe_session(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+fn claude_path(root: &Path, session: &str) -> Option<PathBuf> {
+    std::fs::read_dir(root.join("projects"))
+        .ok()?
+        .flatten()
+        .map(|d| d.path().join(format!("{session}.jsonl")))
+        .find(|p| p.is_file())
+}
+
 impl Finder {
     pub(crate) fn new(claude: PathBuf, codex: PathBuf) -> Self {
         Finder {
@@ -52,11 +60,7 @@ impl Finder {
             return Some(p.clone());
         }
         let found = match agent {
-            "claude" => std::fs::read_dir(self.claude.join("projects"))
-                .ok()?
-                .flatten()
-                .map(|d| d.path().join(format!("{session}.jsonl")))
-                .find(|p| p.is_file()),
+            "claude" => claude_path(&self.claude, session),
             "codex" => walk_find(&self.codex.join("sessions"), &format!("-{session}.jsonl")),
             _ => None,
         }?;
@@ -75,7 +79,7 @@ impl Finder {
             return hit.time;
         }
         drop(questions);
-        let body = read_tail(&path);
+        let body = read_tail(&path, TAIL_BYTES);
         let time = if body.contains("request_user_input_async") {
             let messages = parse("codex", &body);
             messages
@@ -148,12 +152,12 @@ pub(crate) fn parse_time(s: &str) -> Option<f64> {
     Some((days * 86400 + h * 3600 + mi * 60 + sec - offset) as f64 + frac)
 }
 
-fn read_tail(path: &Path) -> String {
+fn read_tail(path: &Path, limit: u64) -> String {
     let Ok(mut f) = std::fs::File::open(path) else {
         return String::new();
     };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let skip = len.saturating_sub(TAIL_BYTES);
+    let skip = len.saturating_sub(limit);
     if skip > 0 && f.seek(SeekFrom::Start(skip)).is_err() {
         return String::new();
     }
@@ -170,9 +174,35 @@ fn read_tail(path: &Path) -> String {
     s
 }
 
+/// 選択待ちを保存しなかった版からの移行用。会話の最後が質問のままで、回答がない場合だけ知らせる。
+pub(crate) fn claude_question_pending(root: &Path, session: &str) -> bool {
+    if !safe_session(session) {
+        return false;
+    }
+    let Some(path) = claude_path(root, session) else {
+        return false;
+    };
+    for line in read_tail(&path, 256 * 1024).lines().rev() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        if v["isSidechain"] == true || !matches!(v["type"].as_str(), Some("assistant" | "user")) {
+            continue;
+        }
+        return v["type"] == "assistant"
+            && v["sessionId"] == session
+            && v["message"]["content"].as_array().is_some_and(|blocks| {
+                blocks
+                    .iter()
+                    .any(|b| b["type"] == "tool_use" && b["name"] == "AskUserQuestion")
+            });
+    }
+    false
+}
+
 /// Stop が届かなかったときだけ使う。次のターンを過去の回答で終わらせないよう、末尾の 1 件だけを見る。
 pub(crate) fn codex_completion(path: &Path, after: f64) -> Option<String> {
-    let last = read_tail(path);
+    let last = read_tail(path, TAIL_BYTES);
     let event: Value = serde_json::from_str(last.lines().next_back()?).ok()?;
     let payload = &event["payload"];
     if event["type"] != "event_msg"
@@ -353,12 +383,35 @@ pub(crate) fn parse(agent: &str, body: &str) -> Vec<Value> {
 }
 
 pub(crate) fn read(agent: &str, path: &Path) -> Vec<Value> {
-    parse(agent, &read_tail(path))
+    parse(agent, &read_tail(path, TAIL_BYTES))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_question_pending_requires_an_unanswered_final_ask() {
+        let root = std::env::temp_dir().join(format!("mdeck-ask-{}", std::process::id()));
+        let dir = root.join("projects/work");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("session.jsonl");
+        let ask = json!({"type":"assistant","sessionId":"session","message":{"content":[
+            {"type":"tool_use","name":"AskUserQuestion","id":"q"}]}});
+        let pending = |tail: &str| {
+            std::fs::write(&path, format!("{ask}\n{tail}\n")).unwrap();
+            claude_question_pending(&root, "session")
+        };
+        assert!(pending(r#"{"type":"summary"}"#));
+        std::fs::write(dir.join("other.jsonl"), ask.to_string()).unwrap();
+        assert!(!claude_question_pending(&root, "other"));
+        assert!(!pending(
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"q"}]}}"#
+        ));
+        assert!(!pending(r#"{"type":"assistant","message":{"content":[]}}"#));
+        assert!(!pending("{"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn codex_completion_requires_a_fresh_final_event() {

@@ -64,6 +64,7 @@ pub(super) fn snapshot(st: &State) -> Value {
             let cwd = tab_cwd(t);
             json!({"id": t.uid, "legacy_id": t.legacy, "name": t.name, "cwd": cwd, "agent": t.agent, "session": t.session, "args": t.args, "args_agent": t.args_agent, "seq": t.answer_seq,
                    "owner": t.owner, "last_used": t.last_used, "updated_at": t.updated_at, "auto_yes": t.auto_yes, "unread": t.unread,
+                   "interrupted_choices": t.interrupted_choices || t.state == Some("waiting") || t.auto_wait.is_some(),
                    "model": t.model, "effort": t.effort})
         })
         .collect();
@@ -334,6 +335,14 @@ pub(super) fn restore(s: &Shared) {
                 .filter(|_| args_agent(t) == t["agent"].as_str()),
             cwd.is_some(),
         );
+        // 旧版の Claude だけ、再開コマンドが記録を更新する前に調べる。
+        let interrupted = t["interrupted_choices"].as_bool().unwrap_or_else(|| {
+            run.is_some()
+                && t["agent"] == "claude"
+                && t["session"].as_str().is_some_and(|sid| {
+                    crate::web::claude_question_pending(&crate::hooks::agent_dir("claude"), sid)
+                })
+        });
         lock(s).next_ident = Some(ident);
         let name = t["name"].as_str().map(str::to_string);
         // 名前が壊れていても他のタブは戻す
@@ -369,6 +378,7 @@ pub(super) fn restore(s: &Shared) {
             }
             tab.owner = t["owner"].as_str().map(str::to_string);
             tab.auto_yes = t["auto_yes"].as_bool().unwrap_or(false);
+            tab.interrupted_choices = interrupted;
             tab.unread = t["unread"].as_bool().unwrap_or(false);
             tab.last_used = t["last_used"].as_u64().unwrap_or_else(now_secs);
             tab.updated_at = t["updated_at"].as_f64();

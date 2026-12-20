@@ -63,7 +63,7 @@ mdeck api '{"cmd":"open_tab","cwd":"/path/to/repo","name":"work","owner":"me","a
 | --- | --- | --- |
 | `starting` | The agent has not come up yet | wait: `get_answer {tab, timeout_ms}` |
 | `blocked` | A startup prompt is on screen | `choose` from `options` |
-| `idle` | The agent is ready and has not been asked anything | `send` |
+| `idle` | The agent is ready for input | `send` |
 | `working` | The agent is working | wait; `send` is refused with `busy` |
 | `waiting` | The agent asks a question or a permission | `choose` from `options`; `send` is refused with `tab_waiting` |
 | `done` | The agent finished a reply | read `answer`, then `send` the next instruction |
@@ -72,6 +72,7 @@ mdeck api '{"cmd":"open_tab","cwd":"/path/to/repo","name":"work","owner":"me","a
 
 - `answer` is null while the state is `starting`, `blocked`, `working`, `waiting` or `auth_required`.
 - `seq` counts the agent's replies. `send` returns `expect_seq`, the `seq` its reply will have. If you wait later, the reply is yours when `seq >= expect_seq`.
+- `interrupted_choices: true` in a tab means a restart closed a question. Check `server_started.tabs`, `list_tabs` or `get_answer.tab`. Once idle, ask the agent to repeat the question in the same conversation. Use only the new options.
 - `options` is a list of `{n, label, selected, numbered}`. Pass `n` to `choose`. `selected` marks where the cursor is.
 - Claude Code's `AskUserQuestion` can hold several questions (`question.input.questions`). Answer them in order with one `choose` each: after each one but the last, `choose` returns at once with `state: "waiting"` and the next question's `options`. After the last one, MornDeck presses "Submit answers" itself and waits for the reply.
 - To answer a prompt with free text, type it with `press_keys {tab, keys}` and then send `"\r"` in a second call.

@@ -73,6 +73,8 @@ struct Tab {
     answer: Option<String>,
     answer_seq: u64,
     question: Value,
+    /// 再起動で前の選択画面が閉じた。新しい質問や作業が始まるまで知らせる。
+    interrupted_choices: bool,
     /// 復元時にエージェントの会話を再開するための情報
     session: Option<String>,
     /// session を受け入れたときの前面のプロセス群。別の会話のフックが、起動し直した会話か中で動く別の会話かを見分ける
@@ -1203,12 +1205,16 @@ impl State {
         } else {
             t.working_since
         };
-        json!({
+        let mut tab = json!({
             "id": t.uid, "legacy_id": t.legacy, "name": t.name, "title": t.title, "agent": t.agent, "state": status(t), "busy": is_busy, "active": i == self.active,
             "working_since": working_since,
             "owner": t.owner, "cwd": tab_cwd(t), "group": t.group, "last_used": t.last_used, "updated_at": t.updated_at,
             "auto_yes": t.auto_yes, "unread": t.unread, "model": t.model, "effort": t.effort, "yolo": t.args.as_deref().filter(|_| t.agent.is_none() || t.agent == t.args_agent).is_some_and(|a| YOLO.iter().any(|(_, f)| a.contains(f))),
-        })
+        });
+        if t.interrupted_choices {
+            tab["interrupted_choices"] = json!(true);
+        }
+        tab
     }
     /// API の `tab` は番号 (id) でも名前でもよい。
     /// API の tab は番号でも名前でもよい。数字だけの文字列は番号として探す (数字だけの名前は付けられない)
@@ -1598,6 +1604,7 @@ fn new_tab(
         answer: None,
         answer_seq: 0,
         question: Value::Null,
+        interrupted_choices: false,
         session: None,
         session_pgrp: None,
         args: None,
