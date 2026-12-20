@@ -1,4 +1,4 @@
-import { folderOf, loadTabOrder, newestTabs, saveTabOrder, tabModel, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
+import { elapsedTime, folderOf, loadTabOrder, newestTabs, saveTabOrder, tabModel, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const WEB_HEADERS = { "X-MornDeck-Web": "1" };
@@ -38,7 +38,7 @@ const STRINGS = {
     "cannot.waiting": "Choose an option above",
     "cannot.starting": "Starting…",
     "cannot.auth_required": "Log in again in the terminal",
-    previewWorking: "Working…",
+    elapsed: "Elapsed",
     previewWaiting: "Waiting for your choice",
     you: "You: {text}",
     noTabs: "No tabs yet.",
@@ -114,7 +114,7 @@ const STRINGS = {
     "cannot.waiting": "上の選択肢から選んでください",
     "cannot.starting": "起動中…",
     "cannot.auth_required": "端末でログインし直してください",
-    previewWorking: "作業中…",
+    elapsed: "経過",
     previewWaiting: "選択を待っています",
     you: "あなた: {text}",
     noTabs: "タブがありません。",
@@ -220,10 +220,19 @@ function avatar(t) {
   return el;
 }
 
-function stateChip(state) {
+function appendElapsed(el, tab) {
+  if (!tab?.working_since || stopped.has(tab.id)) return;
+  const timer = document.createElement("span");
+  timer.dataset.since = tab.working_since;
+  timer.textContent = elapsedTime(tab.working_since);
+  el.append(" ", timer);
+}
+
+function stateChip(state, tab) {
   const el = document.createElement("span");
   el.className = `state ${state || "none"}`;
   el.textContent = tr(STRINGS.en[`state.${state}`] ? `state.${state}` : "state.shell");
+  appendElapsed(el, tab);
   return el;
 }
 
@@ -239,7 +248,7 @@ function shortTime(sec) {
 
 function previewOf(t) {
   if (t.question_at && t.state === "working") return tr("needsAnswer");
-  if (t.state === "working") return tr("previewWorking");
+  if (tabState(t) === "working") return tr(t.working_since ? "elapsed" : "working");
   if (t.state === "waiting" || t.state === "blocked") return tr("previewWaiting");
   const m = t.last;
   if (!m) return folderOf(t);
@@ -291,7 +300,7 @@ function renderRecents() {
     name.textContent = tabTitle(tab);
     const note = document.createElement("small");
     note.textContent = [tabModel(tab) || agentKind(tab), folderOf(tab)].filter(Boolean).join(" · ");
-    link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tabState(tab)));
+    link.append(avatar(tab), name, note, tab.unread ? unreadBadge() : stateChip(tabState(tab), tab));
     if (tab.unread) link.classList.add("is-unread");
     box.append(link);
   }
@@ -367,10 +376,11 @@ function renderTab(ul, t, grouped) {
   const preview = document.createElement("span");
   preview.className = "tab-preview";
   preview.textContent = previewOf(t);
+  appendElapsed(preview, t);
   const meta = document.createElement("span");
   meta.className = "tab-meta";
   const unread = t.unread && t.id !== current;
-  if (!unread || t.state !== "done") meta.append(stateChip(tabState(t) ?? (t.busy ? "working" : null)));
+  if (!unread || t.state !== "done") meta.append(stateChip(tabState(t)));
   if (unread) {
     b.classList.add("is-unread");
     meta.append(unreadBadge());
@@ -531,7 +541,7 @@ function renderHead(t) {
   const sub = [folderOf(t), tabModel(t) || t.agent || "shell"].filter(Boolean).join(" · ");
   $("chat-sub").textContent = sub;
   $("chat-sub").title = t.cwd || "";
-  const chip = stateChip(t.state);
+  const chip = stateChip(shownState(t.id, t.state) ?? tabState(t), t);
   chip.id = "chat-state";
   $("chat-state").replaceWith(chip);
 }
@@ -1309,6 +1319,12 @@ async function start() {
     if (denied) return;
   }
   if (current) openTab(current, false);
+  setInterval(() => {
+    if (document.hidden) return;
+    for (const timer of document.querySelectorAll("[data-since]")) {
+      timer.textContent = elapsedTime(timer.dataset.since);
+    }
+  }, 1000);
   setInterval(() => {
     if (!denied && !document.hidden) scheduleRefresh(true);
   }, 10000);

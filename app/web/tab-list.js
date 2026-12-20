@@ -8,7 +8,16 @@ export function tabModel(t) {
 
 // 作業を続けたまま質問できる。要確認の表示だけを変え、送信方法や実行順は変えない。
 export function tabState(t) {
-  return t.question_at && t.state === 'working' ? 'waiting' : t.state
+  if (t.question_at && t.state === 'working') return 'waiting'
+  return t.state ?? (t.busy ? 'working' : null)
+}
+
+export function elapsedTime(since, now = Date.now() / 1000) {
+  const seconds = Math.max(0, Math.floor(now - since))
+  const minutes = Math.floor(seconds / 60)
+  const pad = n => String(n).padStart(2, '0')
+  const prefix = minutes < 60 ? minutes : Math.floor(minutes / 60) + ':' + pad(minutes % 60)
+  return prefix + ':' + pad(seconds % 60)
 }
 
 const parts = (path) => path.split(/[\\/]/).filter(Boolean)

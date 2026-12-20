@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tabModel, tabState, tabTime, webGroups } from './tab-list.js'
+import { elapsedTime, tabModel, tabState, tabTime, webGroups } from './tab-list.js'
+
+test('経過時間は分秒で表示し、1時間から時も添える', () => {
+  assert.equal(elapsedTime(100, 99), '0:00')
+  assert.equal(elapsedTime(100, 165.9), '1:05')
+  assert.equal(elapsedTime(100, 3699), '59:59')
+  assert.equal(elapsedTime(100, 3700), '1:00:00')
+  assert.equal(elapsedTime(100, 90162), '25:01:02')
+})
 
 test('モデル名に取得できた effort を省略せず添える', () => {
   const model = 'gpt-6.3-astra'
