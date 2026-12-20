@@ -1,4 +1,4 @@
-import { folderOf, loadTabOrder, saveTabOrder, tabModel, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
+import { folderOf, loadTabOrder, newestTabs, saveTabOrder, tabModel, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const WEB_HEADERS = { "X-MornDeck-Web": "1" };
@@ -278,7 +278,7 @@ for (const button of document.querySelectorAll("[data-filter]")) {
 function renderRecents() {
   const box = $("recents");
   box.replaceChildren();
-  const recent = webGroups(tabs, current).flatMap(g => g.tabs).slice(0, 5);
+  const recent = newestTabs(tabs).slice(0, 5);
   for (const tab of recent) {
     const link = document.createElement("a");
     link.href = "?tab=" + encodeURIComponent(tab.id);
@@ -310,7 +310,7 @@ function renderTabs() {
   }
   if (!current) renderRecents();
   const visible = matches.filter(filters[filter]);
-  for (const g of webGroups(visible, current, order.value)) {
+  for (const g of webGroups(visible, order.value)) {
     if (g.label && !query && filter === "all") {
       const h = document.createElement("li");
       h.className = "group-head";

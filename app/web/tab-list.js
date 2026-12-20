@@ -54,7 +54,17 @@ export function saveTabOrder(order) {
 const running = (t) => Number(t.busy || t.state === 'working')
 const byExecution = (a, b) => running(b) - running(a) || (b.last_used ?? 0) - (a.last_used ?? 0)
 
-export function groupTabs(tabs, order = 'name') {
+// last_used は閲覧でも進むので、更新記録がない旧版のタブにだけ使う。
+export function tabTime(t) {
+  return Math.max(t.updated_at ?? 0, t.question_at ?? 0, t.last?.time ?? 0) || t.last_used || 0
+}
+
+export function newestTabs(tabs) {
+  return [...tabs].sort((a, b) => tabTime(b) - tabTime(a) || byName(a, b))
+}
+
+export function webGroups(tabs, order = 'recent') {
+  if (order === 'recent') return [{ key: '', label: null, tabs: newestTabs(tabs) }]
   const map = new Map()
   for (const t of tabs) {
     const g = t.group && t.group !== '?' ? t.group : t.cwd || ''
@@ -84,25 +94,4 @@ export function groupTabs(tabs, order = 'name') {
   // 実行順はフォルダの先頭タブと単独のタブを比較する。同順位は元の名前順を保つ。
   const loose = singles.map((t) => ({ key: t.id, label: null, tabs: [t] }))
   return [...loose, ...groups].sort((a, b) => byExecution(a.tabs[0], b.tabs[0]))
-}
-
-// last_used は閲覧でも進むので、更新記録がない旧版のタブにだけ使う。
-export function tabTime(t) {
-  return Math.max(t.updated_at ?? 0, t.question_at ?? 0, t.last?.time ?? 0) || t.last_used || 0
-}
-const newest = (a, b) => tabTime(b) - tabTime(a) || byName(a, b)
-
-export function webGroups(tabs, current, order = 'recent') {
-  // 未読は折りたたんだフォルダからも取り出し、一覧に一度だけ出す。
-  const unread = []
-  const read = []
-  for (const t of tabs) {
-    if (t.unread && t.id !== current) unread.push(t)
-    else read.push(t)
-  }
-  const groups = order === 'recent'
-    ? [{ key: '', label: null, tabs: read.sort(newest) }]
-    : groupTabs(read, order)
-  if (unread.length) groups.unshift({ key: 'unread', label: null, tabs: unread.sort(newest) })
-  return groups
 }
