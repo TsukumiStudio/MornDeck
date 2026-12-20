@@ -81,7 +81,7 @@ async function attach() {
     const response = await post({ action: "attach", cols: term.cols, rows: term.rows });
     id = response.headers.get("X-MornDeck-Screen");
     if (!response.ok || !response.body || !id) throw new Error();
-    status.textContent = host.tr("shared");
+    status.textContent = status.dataset.shared;
     term.onData(queue);
     term.attachCustomKeyEventHandler(event => {
       if (event.key !== "F12") return true;
@@ -109,6 +109,6 @@ async function attach() {
     if (id) post({ action: "detach", id }, true).catch(() => {});
     term.dispose();
     viewport.replaceChildren();
-    if (dialog.open) status.textContent = host.tr("disconnected");
+    if (dialog.open) status.textContent = status.dataset.disconnected;
   }
 }

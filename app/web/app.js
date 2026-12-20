@@ -450,7 +450,10 @@ function renderUsage(rows) {
 $("usage").addEventListener("click", () => $("usage-dialog").showModal());
 $("terminal").title = tr("terminal");
 $("terminal").addEventListener("click", () => {
-  $("screen-status").textContent = tr("connecting");
+  const status = $("screen-status");
+  status.textContent = tr("connecting");
+  status.dataset.shared = tr("shared");
+  status.dataset.disconnected = tr("disconnected");
   $("screen").showModal();
   $("desk").src = new URL("terminal.html", BASE);
 });

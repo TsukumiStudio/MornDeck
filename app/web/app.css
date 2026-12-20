@@ -803,4 +803,5 @@ code, pre { font-family: var(--mono); font-size: 0.9em; }
   #screen button:hover { background: #464c50; }
 }
 #keys { justify-content: safe center; overflow-x: auto; }
+#keys button { flex: none; }
 #desk { flex: 1; width: auto; min-height: 0; margin: var(--gap); border: 0; }
