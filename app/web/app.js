@@ -1,4 +1,4 @@
-import { folderOf, loadTabOrder, saveTabOrder, tabState, tabTitle, webGroups } from "./tab-list.js";
+import { folderOf, loadTabOrder, saveTabOrder, tabState, tabTime, tabTitle, webGroups } from "./tab-list.js";
 
 const $ = (id) => document.getElementById(id);
 const WEB_HEADERS = { "X-MornDeck-Web": "1" };
@@ -228,7 +228,7 @@ function stateChip(state) {
 }
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dateFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const dateFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 function shortTime(sec) {
@@ -363,7 +363,7 @@ function renderTab(ul, t, grouped) {
   name.textContent = tabTitle(t);
   const time = document.createElement("span");
   time.className = "tab-time";
-  time.textContent = shortTime(t.question_at || t.last?.time || t.last_used);
+  time.textContent = shortTime(tabTime(t));
   const preview = document.createElement("span");
   preview.className = "tab-preview";
   preview.textContent = previewOf(t);

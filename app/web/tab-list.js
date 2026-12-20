@@ -82,9 +82,11 @@ export function groupTabs(tabs, order = 'name') {
   return [...loose, ...groups].sort((a, b) => byExecution(a.tabs[0], b.tabs[0]))
 }
 
-// 閲覧時刻より会話の時刻を優先し、開いただけでは新しいメッセージを追い越さない。
-const messageTime = (t) => t.question_at || t.last?.time || t.last_used || 0
-const newest = (a, b) => messageTime(b) - messageTime(a) || byName(a, b)
+// last_used は閲覧でも進むので、更新記録がない旧版のタブにだけ使う。
+export function tabTime(t) {
+  return Math.max(t.updated_at ?? 0, t.question_at ?? 0, t.last?.time ?? 0) || t.last_used || 0
+}
+const newest = (a, b) => tabTime(b) - tabTime(a) || byName(a, b)
 
 export function webGroups(tabs, current, order = 'recent') {
   // 未読は折りたたんだフォルダからも取り出し、一覧に一度だけ出す。

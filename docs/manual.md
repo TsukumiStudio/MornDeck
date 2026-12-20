@@ -88,7 +88,7 @@ The sidebar groups tabs by the folder they are in. Inside a git repository, the 
 - Click a heading, or select it with `F12` and press `Enter` or `→`, to collapse or expand the group. A collapsed heading reads `▸ folder-name (number of tabs)`.
 - A collapsed heading shows `●` when a tab inside is Unread, and the tab's mark when one is asking for approval or needs a login. The tab on screen stays visible under its heading even when the group is collapsed.
 - Press `F12` then `s`, or use `←` and `→` on “Tab order” in Config. The choice survives a restart.
-- On the Web, select Recent (default), Name or Execution above the tab list. The browser remembers your choice. Unread tabs always come first.
+- On the Web, select Newest (default), Name or Execution above the tab list. The browser remembers your choice. Unread tabs stay at the top in order of latest activity. The time updates when you send a request or the agent responds.
 - Name (default) lists single tabs first, followed by groups in folder hierarchy order. Single tabs and tabs within each group sort by name, ignoring case. Unnamed tabs use their title.
 - Execution puts working agents and shells running commands first. Within each set, the most recently used tabs come first. Input and API reads of answers or screens update `last_used`. Each folder stays together and ranks alongside single tabs by its first tab. Ties use the Name rules.
 - Groups start expanded. Collapsing is not saved, so all groups are expanded again after `mdeck restart`.

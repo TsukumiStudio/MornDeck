@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { tabState, webGroups } from './tab-list.js'
+import { tabState, tabTime, webGroups } from './tab-list.js'
 
 test('未読はフォルダをまたいで新着順。開いたタブは既読の並びに戻す', () => {
   const tabs = [
@@ -15,6 +15,17 @@ test('未読はフォルダをまたいで新着順。開いたタブは既読�
   assert.deepEqual(rows(null, 'name'), ['c', 'b', 'a', 'd'])
   assert.deepEqual(rows(null, 'execution'), ['c', 'b', 'd', 'a'])
   assert.deepEqual(tabs.map(t => t.id), ['a', 'b', 'c', 'd'])
+})
+
+test('作業中は前の返事より新しい依頼や反応を使い、閲覧だけでは新着にしない', () => {
+  const task = { id: 'a', state: 'working', last: { time: 10 }, updated_at: 30, last_used: 50 }
+  const other = { id: 'b', last: { time: 20 } }
+  const first = () => webGroups([other, task], null)[0].tabs[0]
+  assert.equal(tabTime(task), 30)
+  assert.equal(first(), task)
+  assert.equal(tabTime({ ...task, question_at: 25 }), 30)
+  assert.equal(tabTime({ ...task, last: { time: 40 } }), 40)
+  assert.equal(tabTime({ ...task, last: null }), 30)
 })
 
 test('作業中の質問は要確認に表示し、新着順では質問の時刻を使う', () => {
