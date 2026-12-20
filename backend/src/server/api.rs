@@ -556,6 +556,8 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     mark(s, &mut st);
                 } else if t.agent.is_some() {
                     set_state(s, &mut st, id, Some("working"));
+                } else {
+                    t.updated_at = Some(crate::web::now());
                 }
             }
             if !wait {
@@ -579,6 +581,9 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 .writer
                 .write_all(keys.as_bytes())
                 .map_err(|e| format!("failed: {e}"))?;
+            if keys.contains(['\r', '\n']) {
+                st.tabs[i].updated_at = Some(crate::web::now());
+            }
             let hidden = inputlog::no_echo(&st.tabs[i]);
             inputlog::record(
                 &st,
@@ -617,6 +622,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 };
                 let before = plain(&t.term);
                 press_choice(t, &options, target).map_err(|e| format!("failed: {e}"))?;
+                t.updated_at = Some(crate::web::now());
                 let logged = json!({
                     "question": inputlog::question_text(&active_question(&t.question,&options)),
                     "choice": options[target]["label"].as_str().map(inputlog::summary),
@@ -1346,6 +1352,13 @@ pub(super) fn set_state(s: &Shared, st: &mut State, id: u32, state: Option<&'sta
         st.tabs[i].line.clear();
     }
     st.tabs[i].state = state;
+    // 作業中の追加入力やツールの実行では working のままでも時刻を進める。
+    if matches!(
+        state,
+        Some("working" | "waiting" | "done" | "auth_required")
+    ) {
+        st.tabs[i].updated_at = Some(crate::web::now());
+    }
     if matches!(state, Some("done" | "idle")) {
         st.tabs[i].auth_alerted = false;
     }

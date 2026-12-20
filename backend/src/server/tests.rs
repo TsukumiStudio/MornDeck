@@ -5939,6 +5939,45 @@ fn auto_yes_notifications_are_not_sent_to_webhooks() {
     assert!(got.contains("\"auth_required\""), "{got}");
 }
 
+#[cfg(unix)]
+#[test]
+fn tab_updated_at_tracks_submissions_and_work_but_not_reads() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("updated", &["work"]);
+    let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
+    let tab = || api(json!({"cmd": "list_tabs"}))["tabs"][0].clone();
+    let id = tab()["id"].clone();
+    let updated = || tab()["updated_at"].as_f64().unwrap();
+    let opened = updated();
+    super::input::flush(&s, &mut b"echo hi".to_vec());
+    assert_eq!(updated(), opened);
+    super::input::flush(&s, &mut vec![b'\r']);
+    let typed = updated();
+    assert!(typed > opened);
+
+    let hook = |event| api(json!({"cmd":"hook","tab":id,"agent":"claude","event":event}));
+    hook("SessionStart");
+    assert_eq!(updated(), typed);
+    let send = json!({"cmd":"send","tab":id,"text":"echo test","wait":false});
+    api(send.clone());
+    let sent = updated();
+    assert!(sent > typed);
+    assert_eq!(tab()["state"], "working");
+    for cmd in ["get_answer", "get_screen"] {
+        api(json!({"cmd":cmd,"tab":id}));
+    }
+    assert!(super::api(&s, &send).unwrap_err().starts_with("busy:"));
+    assert_eq!(updated(), sent);
+
+    hook("PostToolUse");
+    assert_eq!(tab()["state"], "working");
+    assert!(updated() > sent);
+    hook("Stop");
+    let saved = super::snapshot(&super::lock(&s));
+    assert_eq!(saved["tabs"][0]["updated_at"], tab()["updated_at"]);
+    close_group_tabs(&s, &dir);
+}
+
 /// 入力の記録: 画面からの手入力 (Enter で 1 件)・send・press_keys を logs/inputs-<日付>.jsonl に残し、list_inputs で読む。
 /// 秘密っぽい値は伏せ、端末が入力を表示しない間 (stty -echo) の手入力は中身を残さない
 #[cfg(unix)]

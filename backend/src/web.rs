@@ -203,7 +203,12 @@ impl Chats {
         }
     }
     /// エージェントの返事を残す。同じ seq は 1 回だけ (subscribe と get_answer の両方から届く)
-    pub(crate) fn record_answer(&self, tab: &str, seq: u64, text: &str) {
+    fn record_answer(&self, event: &Value) {
+        let Some(tab) = event["tab"]["id"].as_str() else {
+            return;
+        };
+        let seq = event["seq"].as_u64().unwrap_or(0);
+        let text = event["answer"].as_str().unwrap_or("");
         if text.is_empty() || seq == 0 {
             return;
         }
@@ -220,9 +225,10 @@ impl Chats {
             return;
         }
         last.insert(tab.to_string(), seq);
+        let time = event["tab"]["updated_at"].as_f64().unwrap_or_else(now);
         self.append(
             tab,
-            &json!({"time": now(), "role": "agent", "text": text, "seq": seq}),
+            &json!({"time": time, "role": "agent", "text": text, "seq": seq}),
         );
     }
     /// 閉じたタブの記録を、最後に書いてから KEEP_CLOSED_DAYS 日たったら消す
@@ -317,12 +323,7 @@ fn record_loop(sock: String, chats: Arc<Chats>) {
                     continue;
                 };
                 if ev["event"] == "state" && ev["state"] == "done" {
-                    let id = ev["tab"]["id"].as_str().unwrap_or("");
-                    chats.record_answer(
-                        id,
-                        ev["seq"].as_u64().unwrap_or(0),
-                        ev["answer"].as_str().unwrap_or(""),
-                    );
+                    chats.record_answer(&ev);
                 }
             }
         }
@@ -696,11 +697,7 @@ pub(crate) fn handle_api(ctx: &Ctx, req: &Request) -> (u16, Value) {
                 }
             }
             if ans["state"] == "done" {
-                ctx.chats.record_answer(
-                    &tab,
-                    ans["seq"].as_u64().unwrap_or(0),
-                    ans["answer"].as_str().unwrap_or(""),
-                );
+                ctx.chats.record_answer(&ans);
             }
             let since = now() - 7.0 * 86400.0;
             let inputs = call(
@@ -1284,14 +1281,15 @@ mod tests {
     fn answers_are_recorded_once_per_seq() {
         let d = tmp("chats");
         let c = Chats::new(d.join("chats"));
-        c.record_answer("k3x9q2ab", 1, "one");
-        c.record_answer("k3x9q2ab", 1, "one");
-        c.record_answer("k3x9q2ab", 2, "two");
-        c.record_answer("k3x9q2ab", 0, "ignored");
-        c.record_answer("../evil", 1, "ignored");
+        let answer = |id, seq, text| json!({"tab":{"id":id},"seq":seq,"answer":text});
+        c.record_answer(&answer("k3x9q2ab", 1, "one"));
+        c.record_answer(&answer("k3x9q2ab", 1, "one"));
+        c.record_answer(&answer("k3x9q2ab", 2, "two"));
+        c.record_answer(&answer("k3x9q2ab", 0, "ignored"));
+        c.record_answer(&answer("../evil", 1, "ignored"));
         // 別のプロセス (起動し直したWeb 画面) でも、記録済みの seq は足さない
         let c2 = Chats::new(d.join("chats"));
-        c2.record_answer("k3x9q2ab", 2, "two");
+        c2.record_answer(&answer("k3x9q2ab", 2, "two"));
         let got: Vec<String> = c2
             .read("k3x9q2ab")
             .iter()
@@ -1742,7 +1740,7 @@ mod tests {
         let d = tmp("transcript");
         let (sock, _) = fake_server(&d, |r| match r["cmd"].as_str().unwrap() {
             "get_answer" => {
-                json!({"ok": true, "tab": {"id": "k3x9q2ab"}, "state": "done", "seq": 9, "answer": "short"})
+                json!({"ok": true, "tab": {"id": "k3x9q2ab", "updated_at": 1797260410.0}, "state": "done", "seq": 9, "answer": "short"})
             }
             "list_inputs" => {
                 json!({"ok": true, "inputs": [{"time": 1797260401.0, "kind": "typed", "text": "cut at 200"}]})
@@ -1773,6 +1771,8 @@ mod tests {
         };
         ctx.chats.append("k3x9q2ab", &json!({"time": 1797260405.0, "role": "user", "kind": "choose", "text": "Yes", "source": "app"}));
         let (_, v) = handle_api(&ctx, &req("GET", "/api/chat?tab=k3x9q2ab", Value::Null));
+        // 中継が見逃した回答も、会話を開いた時刻ではなく完了時刻で記録する。
+        assert_eq!(ctx.chats.read("k3x9q2ab")[1]["time"], 1797260410.0);
         let texts: Vec<&str> = v["messages"]
             .as_array()
             .unwrap()

@@ -24,6 +24,8 @@ export interface Tab {
   busy?: boolean
   /** 入力や API からの閲覧を含む最終利用時刻 (Unix 秒) */
   last_used?: number | null
+  /** 作成・依頼・エージェントの反応のうち最新の時刻 (Unix 秒)。閲覧では変わらない */
+  updated_at?: number | null
   auto_yes?: boolean
   unread?: boolean
   model?: string | null

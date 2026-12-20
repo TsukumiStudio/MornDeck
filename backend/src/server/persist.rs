@@ -63,7 +63,7 @@ pub(super) fn snapshot(st: &State) -> Value {
         .map(|t| {
             let cwd = tab_cwd(t);
             json!({"id": t.uid, "legacy_id": t.legacy, "name": t.name, "cwd": cwd, "agent": t.agent, "session": t.session, "args": t.args, "args_agent": t.args_agent, "seq": t.answer_seq,
-                   "owner": t.owner, "last_used": t.last_used, "auto_yes": t.auto_yes, "unread": t.unread,
+                   "owner": t.owner, "last_used": t.last_used, "updated_at": t.updated_at, "auto_yes": t.auto_yes, "unread": t.unread,
                    "model": t.model, "effort": t.effort})
         })
         .collect();
@@ -361,6 +361,7 @@ pub(super) fn restore(s: &Shared) {
             tab.auto_yes = t["auto_yes"].as_bool().unwrap_or(false);
             tab.unread = t["unread"].as_bool().unwrap_or(false);
             tab.last_used = t["last_used"].as_u64().unwrap_or_else(now_secs);
+            tab.updated_at = t["updated_at"].as_f64();
         }
     }
     let mut st = lock(s);
