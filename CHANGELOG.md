@@ -2,6 +2,11 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.54
+
+- Web のタブ一覧と会話で、モデル名に effort を添えます（例 `gpt-6.3-astra(xhigh)`）。
+- Web の新着順では既読・未読を問わず、更新の新しい順に並べます。未読は背景色と「未読」で示します。
+
 ## 0.5.53
 
 - Web のタブ一覧で、作業中も依頼やエージェントの反応に合わせて日時と新着順を更新します。前日以前のタブにも時刻を表示します。
