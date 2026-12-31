@@ -22,10 +22,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # macOS。PR (fork と Dependabot を含む) は GitHub のランナー、main はセルフホストのランナーで動かす。
-  # セルフホストのランナーは、PR と main 以外の ref のジョブを開始フックで断る
+  # macOS
   test:
-    runs-on: ${{ github.event_name == 'push' && fromJSON('["self-hosted", "morndeck"]') || 'macos-latest' }}
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

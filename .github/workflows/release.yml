@@ -15,11 +15,11 @@ on:
 permissions: {}
 
 jobs:
-  # mac 版。セルフホストのランナーは、main と vN.N.N のタグ以外の ref のジョブを開始フックで断る。
+  # mac 版。GitHub のランナーで動かす。
   # タグでは変数 MORN_RELEASE_AUTOMATION が true のときだけ動く。動かなければ、これを待つ下の publish と install-check も動かない
   release:
     if: github.event_name == 'workflow_dispatch' || vars.MORN_RELEASE_AUTOMATION == 'true'
-    runs-on: [self-hosted, morndeck]
+    runs-on: macos-latest
     timeout-minutes: 60
     permissions:
       contents: write
@@ -31,7 +31,7 @@ jobs:
     env:
       PUBLISH: ${{ github.event_name == 'push' }}
       SIGN: ${{ github.event_name == 'push' || inputs.sign }}
-      # ランナーを動かすユーザーは GitHub にログインしている。gh と git はそのログインを使わず、手順ごとのトークンだけを使う:
+      # gh と git は、手順ごとのトークンだけを使う:
       # 手順が自分のトークンを渡さなければこのリポジトリのトークンになり、git はキーチェーンでなく gh にトークンを聞く
       GH_TOKEN: ${{ github.token }}
       GIT_CONFIG_NOSYSTEM: 1
@@ -249,7 +249,7 @@ jobs:
   install-check:
     if: github.event_name == 'push'
     needs: release
-    runs-on: [self-hosted, morndeck]
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
