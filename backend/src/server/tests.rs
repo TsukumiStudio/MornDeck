@@ -1378,6 +1378,11 @@ fn sidebar_shows_weekly_usage_and_one_line_title() {
     );
     assert_eq!(col(&text(super::Row::Sound)), col(&text(super::Row::Quiet)));
     assert_eq!(text(super::Row::Close), "Close (F12)");
+    st.prefix = false;
+    let close = super::menu_sel(&st, |row| *row == super::Row::Close);
+    st.menu = Some(super::Menu::new(close));
+    let drawn = all(&st);
+    assert!(drawn.contains("Close(F12)") && drawn.contains("↑↓/jkselectEnterOKF12close"));
 }
 
 /// 待つ API は、状態が変わったらすぐ返る (決まった間隔を待たない)
@@ -1461,7 +1466,9 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             links: true,
             completion: true,
             preview: true,
-            preview_width: None
+            preview_width: None,
+            input_log: true,
+            auto_update_check: true,
         }
     );
     for row in [super::Row::Popup, super::Row::Quiet] {
@@ -1481,7 +1488,9 @@ fn done_is_unread_until_read_and_alert_settings_persist() {
             links: true,
             completion: true,
             preview: true,
-            preview_width: None
+            preview_width: None,
+            input_log: true,
+            auto_update_check: true,
         }
     );
     // 前の版の「音: オン」は Glass として読む
@@ -1952,6 +1961,113 @@ fn hooks_from_another_session_in_the_tab_are_ignored() {
             .status();
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn events_mask_before_cutting_and_keep_ids() {
+    let id = "abcd1234-ef56-7890-abcd-0123456789ab";
+    let prefix = "あ".repeat(294);
+    let secret = "abcdef0123456789".repeat(2);
+    let path = std::env::temp_dir().join(format!("mdeck-private-events-{}", std::process::id()));
+    std::fs::create_dir_all(&path).unwrap();
+    let sock = path.join("t.sock");
+    let input = json!({
+        "id": id, "tab": {"id": id}, "session": id, "sessionId": id, "event_id": id,
+        "seq": 123, "text": format!("{prefix} {secret}"),
+        "items": [{"Password": "short", "access_token": ["first", "second"], "passwd": 123},
+                  {"body": "Bearer short\nkeep this"}],
+    });
+    super::log_event(sock.to_str().unwrap(), "test", &input);
+    let body = std::fs::read_to_string(path.join("events.log")).unwrap();
+    std::fs::remove_dir_all(path).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(body.splitn(3, ' ').nth(2).unwrap()).unwrap();
+    for key in ["id", "session", "sessionId", "event_id"] {
+        assert_eq!(saved[key], id);
+    }
+    assert_eq!(saved["tab"]["id"], id);
+    assert_eq!(saved["seq"], 123);
+    assert_eq!(saved["text"], format!("{prefix} ***"));
+    for key in ["Password", "access_token", "passwd"] {
+        assert_eq!(saved["items"][0][key], "***");
+    }
+    assert_eq!(saved["items"][1]["body"], "Bearer ***\nkeep this");
+    assert_eq!(input["items"][0]["Password"], "short");
+}
+
+#[cfg(unix)]
+#[test]
+fn privacy_rows_stop_and_resume_input_recording_without_restart() {
+    let _fork = crate::FORK_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (s, dir) = group_tabs("private-inputs", &["work"]);
+    let api = |req: serde_json::Value| super::api(&s, &req).unwrap();
+    let inputs = || api(json!({"cmd":"list_inputs"}));
+    let press = |row| {
+        let sel = super::menu_sel(&super::lock(&s), |r| *r == row);
+        super::lock(&s).menu = Some(super::Menu::new(sel));
+        super::menu_input(&s, b"\x1b[C");
+        super::lock(&s).menu = None;
+    };
+    let typed = || super::input::flush(&s, &mut b"echo hello\r".to_vec());
+    let defaults = super::lock(&s).alerts.clone();
+    assert!(defaults.input_log && defaults.auto_update_check);
+    press(super::Row::InputLog);
+    press(super::Row::AutoUpdateCheck);
+    let alerts = super::load_alerts(&super::lock(&s).sock);
+    assert!(!alerts.input_log && !alerts.auto_update_check);
+    assert!(super::lock(&s).next_update_check.is_none());
+    typed();
+    api(json!({"cmd":"send","tab":"work","text":"echo api","wait":false}));
+    api(json!({"cmd":"press_keys","tab":"work","keys":"\u{1b}"}));
+    assert!(!dir.join("logs").exists());
+    assert_eq!(inputs(), json!({"ok":true,"inputs":[],"more":false}));
+    // 書かなくても日付が変われば期限切れを消す。
+    let sock = super::lock(&s).sock.clone();
+    let log_dir = dir.join("logs");
+    std::fs::create_dir_all(&log_dir).unwrap();
+    let old = log_dir.join("inputs-2000-01-01.jsonl");
+    let mut last_day = super::inputlog::day(0);
+    std::fs::write(&old, "").unwrap();
+    super::inputlog::prune_new_day(&sock, super::now_secs() as i64, &mut last_day);
+    assert!(!old.exists());
+    press(super::Row::InputLog);
+    press(super::Row::AutoUpdateCheck);
+    let alerts = super::load_alerts(&sock);
+    assert!(alerts.input_log && alerts.auto_update_check);
+    assert!(
+        super::lock(&s)
+            .next_update_check
+            .is_some_and(|n| n <= std::time::Instant::now())
+    );
+    typed();
+    press(super::Row::InputLog);
+    typed();
+    assert_eq!(inputs()["inputs"].as_array().unwrap().len(), 1);
+    close_group_tabs(&s, &dir);
+}
+
+#[test]
+fn privacy_options_survive_other_config_writes() {
+    let dir = std::env::temp_dir().join(format!("mdeck-private-config-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("t.sock");
+    let sock = sock.to_str().unwrap();
+    let path = dir.join("config.json");
+    std::fs::write(
+        &path,
+        r#"{"input_log":false,"auto_update_check":false,"future":{"mode":1}}"#,
+    )
+    .unwrap();
+    let mut alerts = super::load_alerts(sock);
+    alerts.links = false;
+    super::save_alerts(sock, &alerts);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(saved["input_log"], false);
+    assert_eq!(saved["auto_update_check"], false);
+    assert_eq!(saved["future"], json!({"mode":1}));
+    assert_eq!(saved["links"], false);
 }
 
 #[test]

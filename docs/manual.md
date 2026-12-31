@@ -176,7 +176,9 @@ The bottom of the sidebar shows how much of the weekly limit (claude, codex) and
 - Tokens go only to the hosts above. They are not stored or logged.
 - Turn off "Usage gauge" in the settings and MornDeck reads no token or log and calls neither API.
 
-Apart from these two, MornDeck connects out only to check for a new version (github.com, once a day and from "Check for updates") and to the webhooks you register. It sends no usage data.
+Apart from these two, MornDeck connects out only to check for a new version (`github.com`) and to webhooks you register. It sends no usage data.
+
+"Automatic update checks" in Config is on by default: MornDeck checks one minute after the server starts and then daily. Turn it off to stop automatic checks; "Check for updates" still works. Turning it back on checks right away. The setting is saved in `~/.mdeck/config.json`.
 
 ## AutoYes
 
@@ -274,7 +276,7 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <public key>
 
 ## Input log
 
-MornDeck records every input to every tab, whoever made it, one JSON line each, in `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl`. Days are split at midnight Japan time (UTC+9), and the date in the name is that day.
+"Input log" in Config is on by default. MornDeck records inputs from all tabs as JSON lines in `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl` (Japan time, UTC+9). Turn it off to stop writing immediately. The setting is saved in `~/.mdeck/config.json`. `list_inputs` can still read existing entries until they expire.
 
 | `kind` | What counts as one input | Kept |
 | --- | --- | --- |
@@ -285,8 +287,9 @@ MornDeck records every input to every tab, whoever made it, one JSON line each, 
 
 - Text is one line, cut at 200 characters.
 - Values that look secret become `***`: URL queries and fragments, `user:pass@` in URLs, the word after `Bearer` or `Basic`, the value of `token=`, `password:`, `API_KEY=` and the like, tokens of known shapes (`sk-`, `ghp_`, `xoxb-` and others), long runs of letters and digits, and PEM keys.
-- While the terminal hides what is typed (a password prompt, or `stty -echo`), only the kind is kept, with `hidden: true` and no text.
-- Files older than 7 days (counting today) are deleted. A day's file stops growing at 4 MB. The folder and files are readable only by you.
+- On macOS and Linux, input in canonical mode with echo disabled (for example, `stty -echo`) is recorded with `hidden: true` and no text.
+- On Windows, text is kept only for a typed line that matches new text at the original cursor on the same screen row before Enter. Masked text, wrapping, editing and late redraws can leave only `hidden: true`. `send`, `choose` and `press_keys` also record only metadata and `hidden: true` on Windows.
+- Files older than 7 days (counting today) are removed at startup and when a new day begins, even with logging off. A day's file stops growing at 4 MB.
 - AutoYes answers are not recorded.
 
 `list_inputs` (API and MCP) returns the inputs after `since` (unix seconds, not included), oldest first. `owner` and `tab` (id or name) narrow the list, and `limit` caps it (default 200, at most 2000). Each `time` is unique, so when `more` is `true`, call again with `since` set to the last `time`.
@@ -344,7 +347,8 @@ With `owner`, the webhook receives only the events of tabs with the same `owner`
 - MornDeck listens on a private Unix socket and on `127.0.0.1:8765` for [Web](#web) access.
 - Anyone who can use this socket, the API or MCP can run anything on the Mac as you (`run` in `open_tab`, `send`, `press_keys`). An ssh key that may use MCP is as powerful as a shell.
 - Webhooks send the reply text to the receiver. To an `http://` URL, the text and the header secrets travel unencrypted.
-- `~/.mdeck/events.log` records API calls, replies and hook payloads; each string value is cut at 300 characters. `mcp.log` records the `SSH_CONNECTION` (client address) of each MCP session. Webhook header values are not logged, and webhook URLs are logged only up to the host.
+- `~/.mdeck/events.log` records API calls, replies and hook payloads. It masks secret-looking values before cutting strings at 300 characters. Webhook header values are not logged, and webhook URLs are logged only up to the host. `mcp.log` records the `SSH_CONNECTION` (client address) of each MCP session.
+- Web chat files in `~/.mdeck/app/chats/` also mask secret-looking values. Masking uses patterns and can miss secrets. Neither the event log nor chat recording has an off switch.
 - `~/.mdeck/logs/` keeps what was typed into the tabs for 7 days, with secret-looking values masked (see [Input log](#input-log)).
 - Webhook URLs and header values are stored as plain text in `~/.mdeck/webhooks.json` and `owner_webhooks.json`, readable only by you.
 - When the server starts, including when `mdeck api` or `mdeck mcp` starts it, saved tabs resume their agent conversations with the same `yolo` and AutoYes settings.

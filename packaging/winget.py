@@ -39,6 +39,7 @@ PackageVersion: {version}
 PackageLocale: en-US
 Publisher: {PUBLISHER}
 PublisherUrl: https://github.com/TsukumiStudio
+PrivacyUrl: {REPO}/blob/main/PRIVACY.md
 PackageName: MornDeck
 PackageUrl: {REPO}
 License: Unlicense

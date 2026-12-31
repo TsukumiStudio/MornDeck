@@ -2,6 +2,12 @@
 
 Releases use the section whose heading is the version number as their notes.
 
+## 0.5.58
+
+- Windows の入力ログは、Enter の前に画面で確認できた手入力だけ本文を残します。確認できない入力は種類だけ残します。
+- `events.log` と Web の会話記録でも、秘密らしい値を伏せます。
+- Config に「Input log」と「Automatic update checks」を追加しました。どちらも既定はオンです。
+
 ## 0.5.57
 
 - AutoYes が答えずに選択待ちになった質問を webhook に送ります。自動回答は引き続き通知しません。

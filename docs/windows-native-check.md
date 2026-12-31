@@ -8,8 +8,9 @@ WSL を使わずに Windows で直接動く `mdeck.exe` を、配る前に実機
 - 動くように作ってあるもの: PowerShell のタブ (ConPTY)、`cd` の追跡 (OSC 7)、claude・codex・copilot のフック、トースト通知、使用量、`restart` での会話の再開、Install update での自動更新、ssh から起動したサーバーの継続。
 - CI (windows-latest と windows-11-arm) は clippy とテスト、リリース時は zip の exe でのタブの起動と `cd` の追跡を確かめる。通しテスト (`ci/e2e.sh`) は Windows では動かしていない。
 - Windows に無いもの: 補完のプレビュー (zsh だけ)、完了音、ファイルのパスのリンク (macOS だけ)、`mdeck recover install` (macOS の LaunchAgent)。
-- 入力の記録は、Windows では入力が表示されない状態 (パスワードの入力など) を見分けられない (`no_echo` が常に偽)。伏せるのは秘密らしい形の値だけ。
 - 下の「確かめること」を全部通した記録は、このリポジトリには無い。
+
+0.5.58 から、入力ログは Enter 前に画面で確認できた同じ画面行の手入力だけ本文を残す。伏せ字や表示の遅れなどで確認できないときと、API の入力は `hidden: true` で本文を残さない。
 
 ## 用意
 
@@ -49,6 +50,7 @@ C:\mdeck-native\mdeck.exe --version
 | 11 | タブで `cd` してから、別の PowerShell で下の「タブのフォルダ」を実行 | そのタブの `cwd` が `cd` した先になっている |
 | 12 | 新しい版が出ているとき、F12 → Config → Install update | 新しいタブで zip を落として入れ替え、数秒で画面がつながり直す。`mdeck.exe --version` が新しい版 |
 | 13 | タブで `codex` を `cd` した先で起動して何か頼む | サイドバーの状態が working → done と変わる (フォルダで codex をタブに結び付けている) |
+| 14 | PowerShell で `Read-Host -AsSecureString` を実行し、テスト用の文字列を打って Enter。通常のコマンドもゆっくり打って Enter | `%USERPROFILE%\.mdeck\logs\inputs-*.jsonl` で、伏せられた入力は `hidden: true` で本文なし。表示を確認できたコマンドは本文あり |
 
 ### フック (5・6 の前に)
 

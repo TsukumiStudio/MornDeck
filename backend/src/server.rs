@@ -2,7 +2,7 @@ use crate::sys::{UnixListener, UnixStream};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::Term;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -147,6 +147,15 @@ struct Tab {
     effort: Option<String>,
 }
 
+impl Tab {
+    /// API・マウスなどから送るバイトは、手入力の表示の根拠にしない。
+    fn write_untracked_input(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        #[cfg(windows)]
+        self.line.invalidate_echo();
+        self.writer.write_all(bytes)
+    }
+}
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -207,6 +216,8 @@ struct State {
     hidden: bool,
     /// GitHub にある今より新しい版 (起動のあと 1 日ごとに確かめる)。サイドバーの下に控えめに出す
     update: Option<String>,
+    /// 自動確認の次の時刻 (オフなら待ち続ける)
+    next_update_check: Option<Instant>,
     /// サーバーが終わったログインセッションに取り残されている (macOS で再ログインした後)。サイドバーに警告を出す
     session_lost: bool,
     /// 終わったログインセッションに残っている codex の常駐デーモン (とその子孫) の pid。サイドバーに警告を出す
@@ -236,6 +247,8 @@ struct Alerts {
     preview: bool,
     /// 右の列の幅。None は画面に合わせる (1/4 で 24〜48 列)
     preview_width: Option<u16>,
+    input_log: bool,
+    auto_update_check: bool,
 }
 
 impl Default for Alerts {
@@ -250,6 +263,8 @@ impl Default for Alerts {
             completion: true,
             preview: true,
             preview_width: None,
+            input_log: true,
+            auto_update_check: true,
         }
     }
 }
@@ -279,11 +294,15 @@ fn config_path(sock: &str) -> std::path::PathBuf {
     std::path::Path::new(sock).with_file_name("config.json")
 }
 
-fn load_alerts(sock: &str) -> Alerts {
-    let v: Value = std::fs::read_to_string(config_path(sock))
+fn read_config(sock: &str) -> serde_json::Map<String, Value> {
+    std::fs::read_to_string(config_path(sock))
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn load_alerts(sock: &str) -> Alerts {
+    let v = Value::Object(read_config(sock));
     let d = Alerts::default();
     let b = |k: &str, d: bool| v[k].as_bool().unwrap_or(d);
     // 前の版はオン/オフ (true は Glass)
@@ -300,6 +319,8 @@ fn load_alerts(sock: &str) -> Alerts {
         links: b("links", d.links),
         completion: b("completion", d.completion),
         preview: b("preview", d.preview),
+        input_log: b("input_log", d.input_log),
+        auto_update_check: b("auto_update_check", d.auto_update_check),
         preview_width: v["preview_width"]
             .as_u64()
             .map(|w| (w.min(u16::MAX as u64) as u16).max(PREVIEW_MIN)),
@@ -311,9 +332,15 @@ fn save_alerts(sock: &str, a: &Alerts) {
         "sound": a.sound, "notify": a.notify, "quiet_hooked": a.quiet_hooked,
         "execution_order": a.execution_order, "usage": a.usage, "links": a.links,
         "completion": a.completion, "preview": a.preview, "preview_width": a.preview_width,
+        "input_log": a.input_log, "auto_update_check": a.auto_update_check,
     });
     log_event(sock, "config", &v);
-    let _ = write_atomic(&config_path(sock), &v.to_string());
+    // 別の版で追加した設定は消さない。
+    let mut saved = read_config(sock);
+    if let Value::Object(updates) = v {
+        saved.extend(updates);
+    }
+    let _ = write_atomic(&config_path(sock), &Value::Object(saved).to_string());
 }
 
 /// 完了したタブを見ていないときに、通知音と macOS の通知を出す
@@ -805,6 +832,8 @@ enum Row {
     Head(&'static str),
     /// 「更新を確認」。新しい版が見つかると「更新を反映」に変わる
     Update,
+    AutoUpdateCheck,
+    InputLog,
     /// hooks::status() の順 (claude, codex, copilot)
     Hook(usize),
     Sidebar,
@@ -830,7 +859,12 @@ enum Row {
 }
 
 fn menu_rows(st: &State) -> Vec<Row> {
-    let mut v = vec![Row::Update, Row::Head("Hooks")];
+    let mut v = vec![
+        Row::Update,
+        Row::AutoUpdateCheck,
+        Row::InputLog,
+        Row::Head("Hooks"),
+    ];
     v.extend((0..st.hooks.len()).map(Row::Hook));
     v.extend([
         Row::Head("Appearance"),
@@ -964,6 +998,11 @@ fn row_text(row: &Row, m: &Menu, st: &State) -> (String, String) {
             ),
             None => ("Check for updates".into(), String::new()),
         },
+        Row::AutoUpdateCheck => (
+            sub("Automatic update checks"),
+            format!("← {} →", on(st.alerts.auto_update_check)),
+        ),
+        Row::InputLog => (sub("Input log"), format!("← {} →", on(st.alerts.input_log))),
         Row::Hook(i) => hook_item(&st.hooks, *i),
         Row::Sidebar => (sub("Sidebar width"), format!("← {} →", st.sidebar)),
         Row::TabOrder => {
@@ -1094,7 +1133,6 @@ fn check_update() -> Result<Option<String>, String> {
     Ok((version_parts(&latest) > version_parts(env!("CARGO_PKG_VERSION"))).then_some(latest))
 }
 
-/// 起動の 1 分後と、そのあと 1 日ごとに新しい版を確かめる。ネットに出られないときは黙って次の回を待つ
 /// タブが作業中か。エージェントが working のときと、シェルの前面でエージェント以外のもの (ビルドなど) が動いているとき。
 /// 待っているだけのエージェント (done・waiting など) と、何も動かしていないシェルは作業中ではない (mdeck recover はこれが無くなるまで待つ)
 fn busy(t: &Tab) -> bool {
@@ -1110,8 +1148,9 @@ fn shell_busy(t: &Tab) -> bool {
 }
 
 /// 30 秒ごとに、サーバーと codex の常駐デーモンが終わったログインセッションに取り残されていないかを見る
-fn session_loop(s: Shared) {
+fn session_loop(s: Shared, sock: String, mut last_pruned_day: i64) {
     loop {
+        inputlog::prune_new_day(&sock, now_secs() as i64, &mut last_pruned_day);
         let lost = crate::sys::session_lost();
         let codex = crate::sys::stale_codex_daemons().0;
         {
@@ -1130,17 +1169,37 @@ fn session_loop(s: Shared) {
     }
 }
 
+/// 起動の 1 分後と、そのあと 1 日ごと。Config でオフにすると待ち、オンに戻すとすぐ確認する。
 fn update_loop(s: Shared) {
-    std::thread::sleep(std::time::Duration::from_secs(60));
+    let mut st = lock(&s);
     loop {
-        if let Ok(v) = check_update() {
-            let mut st = lock(&s);
-            if st.update != v {
-                st.update = v;
-                mark(&s, &mut st);
-            }
+        let Some(due) = st.next_update_check else {
+            st =
+                s.2.wait_while(st, |st| st.next_update_check.is_none())
+                    .unwrap_or_else(|e| e.into_inner());
+            continue;
+        };
+        let now = Instant::now();
+        if due > now {
+            st =
+                s.2.wait_timeout_while(st, due - now, |st| st.next_update_check == Some(due))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            continue;
         }
-        std::thread::sleep(std::time::Duration::from_secs(24 * 60 * 60));
+        let next = Some(now + Duration::from_secs(24 * 60 * 60));
+        st.next_update_check = next;
+        drop(st);
+        let result = check_update();
+        st = lock(&s);
+        // 確認中にオフにされたら表示は変えない。手動確認にはこの設定を使わない。
+        if st.next_update_check == next
+            && let Ok(v) = result
+            && st.update != v
+        {
+            st.update = v;
+            mark(&s, &mut st);
+        }
     }
 }
 
@@ -1393,7 +1452,8 @@ pub fn run(sock: &str) -> std::io::Result<()> {
     start_reaper(sock);
     // hook.log はフックのシェルも直に足すので、起動時にも大きさを見る
     rotate_log(&std::path::Path::new(sock).with_file_name("hook.log"));
-    inputlog::prune(sock, now_secs() as i64);
+    let now = now_secs() as i64;
+    inputlog::prune(sock, now);
     #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
@@ -1424,6 +1484,10 @@ pub fn run(sock: &str) -> std::io::Result<()> {
             eprintln!("hook update {agent}: {e}");
         }
     }
+    let alerts = load_alerts(sock);
+    let next_update_check = alerts
+        .auto_update_check
+        .then(|| Instant::now() + Duration::from_secs(60));
     let shared: Shared = Arc::new((
         Mutex::new(State {
             // 画面をつなぐまでの大きさ。狭いとエージェントの表示が折り返され、選択肢を読み違えやすい
@@ -1435,7 +1499,8 @@ pub fn run(sock: &str) -> std::io::Result<()> {
             sidebar: 24,
             webhooks: load_webhooks(sock),
             owner_webhooks: load_owner_webhooks(sock),
-            alerts: load_alerts(sock),
+            alerts,
+            next_update_check,
             ..Default::default()
         }),
         Condvar::new(),
@@ -1474,7 +1539,8 @@ pub fn run(sock: &str) -> std::io::Result<()> {
     let r = shared.clone();
     std::thread::spawn(move || update_loop(r));
     let r = shared.clone();
-    std::thread::spawn(move || session_loop(r));
+    let prune_sock = sock.to_string();
+    std::thread::spawn(move || session_loop(r, prune_sock, inputlog::day(now)));
     if crate::web::gateway::wanted(sock) {
         std::thread::spawn(|| crate::web::gateway::supervise(persist::server_exe));
     }
@@ -1942,6 +2008,10 @@ fn set_hidden(s: &Shared, st: &mut State, hidden: bool) {
 fn relayout(s: &Shared, st: &mut State) {
     let (c, r) = st.inner_size();
     for t in &mut st.tabs {
+        #[cfg(windows)]
+        if (t.term.columns(), t.term.screen_lines()) != (c as usize, r as usize) {
+            t.line.invalidate_echo_if_started();
+        }
         t.term.resize(TermSize::new(c as usize, r as usize));
         let _ = t.master.resize(PtySize {
             rows: r,
@@ -1970,7 +2040,7 @@ mod webhook;
 use api::*;
 use groups::*;
 use input::*;
-pub(crate) use inputlog::mask_text;
+pub(crate) use inputlog::{mask_json, mask_text};
 use persist::*;
 use screen::*;
 use ui::*;

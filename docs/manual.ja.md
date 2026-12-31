@@ -176,7 +176,9 @@ Claude に Fable 専用の週枠があれば、本体と Web の両方に「Fabl
 - トークンは上の送り先にだけ送り、保存も記録もしません。
 - 設定の「Usage gauge」をオフにすると、トークンも記録も読まず、API も呼びません。
 
-MornDeck が自分から通信するのは、この 2 つと、新しい版の確認 (github.com。1 日 1 回と、設定の「Check for updates」) と、登録した通知先だけです。利用状況は送りません。
+MornDeck が自分から通信するのは、この 2 つと、新しい版の確認 (`github.com`)、登録した通知先だけです。利用状況は送りません。
+
+Config の「Automatic update checks」は既定でオンです。起動の 1 分後、その後は 1 日ごとに確認します。オフでも「Check for updates」で手動確認できます。オンに戻すとすぐに確認します。設定は `~/.mdeck/config.json` に残ります。
 
 ## AutoYes
 
@@ -274,7 +276,7 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 
 ## 入力の記録
 
-だれの入力かにかかわらず、全部のタブへの入力を 1 件 1 行の JSON で `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl` に残します。日付は日本時間 (UTC+9) の 0 時で区切り、名前の日付はその日です。
+Config の「Input log」は既定でオンです。全タブの入力を 1 件 1 行の JSON で `~/.mdeck/logs/inputs-YYYY-MM-DD.jsonl` (日本時間、UTC+9) に残します。オフにすると以後は書きません。設定は `~/.mdeck/config.json` に残ります。`list_inputs` は期限まで既存の記録を読めます。
 
 | `kind` | 1 件になるもの | 残すもの |
 | --- | --- | --- |
@@ -285,8 +287,9 @@ restrict,command="/opt/homebrew/bin/mdeck mcp" ssh-ed25519 <公開鍵>
 
 - 文は 1 行にまとめ、200 文字で切ります。
 - 秘密っぽい値は `***` にします。URL のクエリと `#` 以降、URL の `user:pass@`、`Bearer`・`Basic` の次の語、`token=`・`password:`・`API_KEY=` などの値、形の決まったトークン (`sk-`・`ghp_`・`xoxb-` など)、英字と数字の長い塊、PEM の鍵です。
-- 端末が入力を表示しない間 (パスワードの入力や `stty -echo`) は、種類だけを `hidden: true` で残し、中身は残しません。
-- 7 日 (今日を含む) より古いファイルは消します。1 日のファイルは 4 MB で書くのをやめます。フォルダとファイルは本人だけが読めます。
+- macOS と Linux では、行単位の入力でエコーが無効な間 (`stty -echo` など) は `hidden: true` で中身を残しません。
+- Windows では、Enter の前に、元のカーソル位置から同じ画面行に新しく出た文字が手入力と一致したときだけ本文を残します。伏せ字・折り返し・編集・表示の遅れなどで確認できないときと、`send`・`choose`・`press_keys` は、種類などの情報と `hidden: true` だけ残します。
+- 7 日 (今日を含む) より古いファイルは、記録がオフでも起動時と日付が変わったときに消します。1 日のファイルは 4 MB で書くのをやめます。
 - AutoYes の答えは残しません。
 
 `list_inputs` (API と MCP) は、`since` (unix 秒。その時刻は含まない) より後の入力を古い順に返します。`owner` と `tab` (id か名前) で絞り、`limit` で件数を抑えます (既定 200、最大 2000)。`time` は重ならないので、`more` が `true` なら最後の `time` を `since` にしてもう一度呼びます。
@@ -346,7 +349,8 @@ mdeck api '{"cmd":"add_webhook","owner":"mytool","url":"https://example.com/hook
 - 待ち受けは本人専用の Unix ソケットと [Web](#web) 用の `127.0.0.1:8765` です。
 - このソケット・API・MCP を使える人は、その Mac であなたとして何でも実行できます (`open_tab` の `run`、`send`、`press_keys`)。ssh 越しに MCP を使わせる鍵は、シェルを渡すのと同じです。
 - Webhook は返事の本文を送り先へ送ります。`http://` の送り先には、本文もヘッダーの鍵も暗号化されずに流れます。
-- `~/.mdeck/events.log` に、API の呼び出し・返事・フックの内容が残ります (文字列の値はそれぞれ 300 文字で切ります)。`mcp.log` には MCP の接続ごとの `SSH_CONNECTION` (接続元のアドレス) が残ります。通知先のヘッダーの値はログに残さず、URL はホストまでしか残しません。
+- `~/.mdeck/events.log` に API の呼び出し・返事・フックの内容が残ります。秘密らしい値を伏せてから文字列を 300 文字で切ります。通知先のヘッダーの値は残さず、URL はホストまでです。`mcp.log` には MCP の接続ごとの `SSH_CONNECTION` (接続元のアドレス) が残ります。
+- Web の会話記録 (`~/.mdeck/app/chats/`) も秘密らしい値を伏せます。形で判定するため、伏せきれないことがあります。イベントログと会話記録を止める設定はありません。
 - `~/.mdeck/logs/` に、タブへの入力を秘密っぽい値を伏せて 7 日分残します ([入力の記録](#入力の記録))。
 - 通知先の URL とヘッダーの値は、`~/.mdeck/webhooks.json` と `owner_webhooks.json` に、本人だけが読める平文で保存します。
 - サーバーが起動すると (`mdeck api` や `mdeck mcp` が起動したときも)、保存したタブはエージェントの会話を再開します。`yolo` と AutoYes の設定も元のままです。

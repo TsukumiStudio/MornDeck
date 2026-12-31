@@ -521,8 +521,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 } else {
                     text.to_string()
                 };
-                t.writer
-                    .write_all(data.as_bytes())
+                t.write_untracked_input(data.as_bytes())
                     .map_err(|e| format!("failed: {e}"))?;
                 if let Some(rid) = request_id {
                     t.requests.push((rid, t.answer_seq + 1));
@@ -536,7 +535,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                     i,
                     "send",
                     hidden,
-                    json!({"text": inputlog::summary(text)}),
+                    || json!({"text": inputlog::summary(text)}),
                 );
                 r
             };
@@ -545,11 +544,10 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             {
                 let mut st = lock(s);
                 let t = st.tab(id).ok_or("failed: the tab closed")?;
-                if t.agent.is_none() && !inputlog::no_echo(t) {
+                if t.agent.is_none() && (!cfg!(unix) || !inputlog::no_echo(t)) {
                     t.shell_chat.begin();
                 }
-                t.writer
-                    .write_all(b"\r")
+                t.write_untracked_input(b"\r")
                     .map_err(|e| format!("failed: {e}"))?;
                 if t.agent.as_deref() == Some("codex") && text.trim() == "/clear" {
                     // /clear は Stop が来ない。新しい入力欄が落ち着くまで起動時と同じように待つ。
@@ -583,8 +581,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
             let mut st = lock(s);
             let i = st.find(&req["tab"])?;
             st.tabs[i]
-                .writer
-                .write_all(keys.as_bytes())
+                .write_untracked_input(keys.as_bytes())
                 .map_err(|e| format!("failed: {e}"))?;
             if keys.contains(['\r', '\n']) {
                 st.tabs[i].updated_at = Some(crate::web::now());
@@ -595,7 +592,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 i,
                 "press_keys",
                 hidden,
-                json!({"text": inputlog::keys_summary(keys)}),
+                || json!({"text": inputlog::keys_summary(keys)}),
             );
             Ok(json!({"ok": true, "tab": st.tab_json(i)}))
         }
@@ -628,10 +625,13 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                 let before = plain(&t.term);
                 press_choice(t, &options, target).map_err(|e| format!("failed: {e}"))?;
                 t.updated_at = Some(crate::web::now());
-                let logged = json!({
-                    "question": inputlog::question_text(&active_question(&t.question,&options)),
-                    "choice": options[target]["label"].as_str().map(inputlog::summary),
-                });
+                let t = &st.tabs[i];
+                let logged = || {
+                    json!({
+                        "question": inputlog::question_text(&active_question(&t.question,&options)),
+                        "choice": options[target]["label"].as_str().map(inputlog::summary),
+                    })
+                };
                 let hidden = inputlog::no_echo(t);
                 inputlog::record(&st, i, "choose", hidden, logged);
                 let t = &mut st.tabs[i];
@@ -661,7 +661,7 @@ pub(super) fn api_inner(s: &Shared, req: &Value) -> Result<Value, String> {
                         if plain(&t.term) == before
                             && now.get(target).is_some_and(|o| o["selected"] == true)
                         {
-                            let _ = t.writer.write_all(b"\r");
+                            let _ = t.write_untracked_input(b"\r");
                         }
                     }
                 }
@@ -1504,8 +1504,7 @@ pub(super) fn press_choice(t: &mut Tab, options: &[Value], target: usize) -> Res
             if d < 0 { up } else { down }.repeat(d.unsigned_abs() as usize)
         )
     };
-    t.writer
-        .write_all(keys.as_bytes())
+    t.write_untracked_input(keys.as_bytes())
         .map_err(|e| e.to_string())
 }
 
@@ -1590,7 +1589,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
             if let Some(at) = t.auto_ok {
                 if now.saturating_duration_since(at) >= Duration::from_millis(150) {
                     t.auto_ok = None;
-                    let _ = t.writer.write_all(b"\r");
+                    let _ = t.write_untracked_input(b"\r");
                     log_event(
                         &sock,
                         "auto_yes",
@@ -1604,7 +1603,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
                 && let Some(text) = ok_in_input(&t.term)
             {
                 // 候補の文を打つ (打ち込み済みなら空で、Enter だけ送る)
-                let _ = t.writer.write_all(text.as_bytes());
+                let _ = t.write_untracked_input(text.as_bytes());
                 t.auto_ok = Some(now);
                 t.auto_pressed = Some(lines);
                 continue;
@@ -1618,7 +1617,7 @@ pub(super) fn auto_yes_loop(s: Shared) {
                 if let Some(k) = yes_choice(&options)
                     .filter(|k| options[*k]["numbered"] == true && options[*k]["selected"] == true)
                 {
-                    let _ = t.writer.write_all(b"\r");
+                    let _ = t.write_untracked_input(b"\r");
                     log_event(
                         &sock,
                         "auto_yes",

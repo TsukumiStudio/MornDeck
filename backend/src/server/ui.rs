@@ -1201,7 +1201,14 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (Some(Row::Sound), _) => "↑↓/jk select  ←/→ sound  F12 close",
         (
             Some(
-                Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Completion | Row::Preview,
+                Row::Popup
+                | Row::Quiet
+                | Row::Usage
+                | Row::Links
+                | Row::Completion
+                | Row::Preview
+                | Row::InputLog
+                | Row::AutoUpdateCheck,
             ),
             _,
         ) => "↑↓/jk select  ←/→ on / off  F12 close",
@@ -1211,27 +1218,46 @@ pub(super) fn draw_menu(f: &mut Frame, area: Rect, m: &Menu, st: &State) -> (u16
         (Some(Row::TestAlert), _) => "↑↓/jk select  Enter send test  F12 close",
         _ => "↑↓/jk select  Enter OK  F12 close",
     };
-    if !m.report.is_empty() {
+    // 画面に入り切らないときも、選んだ行と下の案内は出す (外側の余白・枠・内側の余白を引く)。
+    let room = area.height.saturating_sub(4 + 2 * PAD_Y + 1);
+    // 見えていない行も幅の計算に使い、選んだ行で箱の幅が動かないようにする。
+    let menu_width = lines.iter().map(Line::width).max().unwrap_or(0);
+    let report = m.report.len().min((room / 2).saturating_sub(1) as usize);
+    let menu_room = room - if report == 0 { 0 } else { report as u16 + 1 };
+    let first = cursor_y.saturating_sub(menu_room.saturating_sub(1));
+    if first > 0 {
+        lines.drain(..first as usize);
+        cursor_y -= first;
+    }
+    lines.truncate(menu_room as usize);
+    if report > 0 {
         lines.push(Line::from(""));
-        lines.extend(m.report.iter().map(|l| {
+        lines.extend(m.report.iter().take(report).map(|l| {
             Line::from(format!(
                 " {}",
                 fit(l, box_inner(area).saturating_sub(1), false)
             ))
         }));
     }
-    // 高さが足りないときは案内の前の空行を省く (外側の余白・枠・内側の余白を引く)
-    if lines.len() + 2 <= area.height.saturating_sub(4 + 2 * PAD_Y) as usize {
+    if lines.len() < room as usize {
         lines.push(Line::from(""));
     }
-    lines.push(Line::styled(
+    let mut hint = Line::styled(
         fit(m.notice.as_deref().unwrap_or(hint), box_inner(area), false),
         Style::default().fg(Color::LightGreen),
+    );
+    hint.spans.push(Span::raw(
+        " ".repeat(menu_width.saturating_sub(hint.width())),
     ));
+    lines.push(hint);
     let r = draw_box(f, area, " Config ", lines);
     let (x0, y0, w) = (r.x + 1, r.y + 1 + PAD_Y, r.width.saturating_sub(2));
     let mut hits = st.hits.borrow_mut();
     for (line, k, buttons) in hit_rows {
+        if line < first || line - first >= menu_room {
+            continue;
+        }
+        let line = line - first;
         // ボタンは行より先に当てる。確認中は真ん中 (Test) の位置にボタンが無い
         if let Some(bx) = buttons {
             let bx = x0 + PAD_X + bx;
@@ -1358,6 +1384,19 @@ pub(super) fn menu_input(s: &Shared, rest: &[u8]) -> usize {
             st.alerts.sound = next;
             let sock = st.sock.clone();
             save_alerts(&sock, &st.alerts);
+        }
+        (_, Row::InputLog) if lr => {
+            st.alerts.input_log = !st.alerts.input_log;
+            for tab in &mut st.tabs {
+                tab.line.discard_text();
+            }
+            save_alerts(&st.sock, &st.alerts);
+        }
+        (_, Row::AutoUpdateCheck) if lr => {
+            st.alerts.auto_update_check = !st.alerts.auto_update_check;
+            st.next_update_check = st.alerts.auto_update_check.then(Instant::now);
+            save_alerts(&st.sock, &st.alerts);
+            s.2.notify_all();
         }
         (_, Row::Popup | Row::Quiet | Row::Usage | Row::Links | Row::Completion | Row::Preview)
             if lr =>

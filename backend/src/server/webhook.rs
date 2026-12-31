@@ -241,31 +241,23 @@ pub(super) fn log_event(sock: &str, what: &str, v: &Value) {
     );
 }
 
-/// ログ用に縮める。ヘッダー (Authorization など) の値と URL の末尾は伏せ、長い文字列は切る
+/// ログに書く値だけを伏せ、秘密が切れ目にあっても出ないように、そのあとで縮める。
 pub(super) fn brief(v: &Value) -> Value {
-    match v {
-        Value::String(s) if s.chars().count() > 300 => Value::String(format!(
-            "{}…({} chars)",
-            s.chars().take(300).collect::<String>(),
-            s.chars().count()
-        )),
-        Value::Array(a) => Value::Array(a.iter().map(brief).collect()),
-        Value::Object(o) => Value::Object(
-            o.iter()
-                .map(|(k, x)| {
-                    let x = match (k.as_str(), x) {
-                        ("headers", Value::Object(h)) => Value::Object(
-                            h.keys().map(|k| (k.clone(), json!("<hidden>"))).collect(),
-                        ),
-                        ("url", Value::String(u)) => json!(mask_url(u)),
-                        _ => brief(x),
-                    };
-                    (k.clone(), x)
-                })
-                .collect(),
-        ),
-        _ => v.clone(),
-    }
+    inputlog::mask_json_with(v, |key, s| {
+        let mut s = mask_text(s);
+        if key == "url" && s.contains("://") && !s.contains(char::is_whitespace) {
+            s = mask_url(&s);
+        }
+        let chars = s.chars().count();
+        if chars > 300 {
+            format!(
+                "{}…({chars} chars)",
+                s.chars().take(300).collect::<String>()
+            )
+        } else {
+            s
+        }
+    })
 }
 
 pub(super) fn rotate_log(path: &std::path::Path) {

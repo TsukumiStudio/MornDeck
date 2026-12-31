@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "mdeck"
-version = "0.5.57"
+version = "0.5.58"
 dependencies = [
  "alacritty_terminal",
  "block2",

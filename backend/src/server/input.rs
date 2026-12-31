@@ -487,7 +487,7 @@ impl Input {
             let up = btn & 1 == 0;
             let mode = *t.term.mode();
             if let Some(report) = mouse_report(mode, btn, x - side + 1, y + 1) {
-                let _ = t.writer.write_all(&report);
+                let _ = t.write_untracked_input(&report);
             } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
                 let key: &[u8] = match (up, mode.contains(TermMode::APP_CURSOR)) {
                     (true, true) => b"\x1bOA",
@@ -495,7 +495,7 @@ impl Input {
                     (false, true) => b"\x1bOB",
                     (false, false) => b"\x1b[B",
                 };
-                let _ = t.writer.write_all(&key.repeat(3));
+                let _ = t.write_untracked_input(&key.repeat(3));
             } else {
                 t.term
                     .scroll_display(Scroll::Delta(if up { 3 } else { -3 }));
@@ -749,11 +749,19 @@ pub(super) fn flush(s: &Shared, fwd: &mut Vec<u8>) {
     }
     let mut st = lock(s);
     let a = st.active;
+    #[cfg(windows)]
+    let enabled = st.alerts.input_log;
     if let Some(t) = st.tabs.get_mut(a) {
+        #[cfg(windows)]
+        let lines = t.line.feed_windows(fwd, &t.term, enabled);
         let _ = t.writer.write_all(fwd);
-        let hidden = super::inputlog::no_echo(t);
-        let lines = t.line.feed(fwd, hidden);
-        if lines.iter().any(|(_, hidden)| !hidden) {
+        #[cfg(not(windows))]
+        let lines = {
+            let hidden = cfg!(unix) && super::inputlog::no_echo(t);
+            t.line.feed(fwd, hidden)
+        };
+        // 記録の可否はシェルの作業状態を変えない (Unix の no-echo は従来どおり除く)。
+        if lines.iter().any(|(_, hidden)| !cfg!(unix) || !hidden) {
             t.updated_at = Some(crate::web::now());
             if t.agent.is_none() {
                 t.shell_chat.begin();
@@ -765,7 +773,7 @@ pub(super) fn flush(s: &Shared, fwd: &mut Vec<u8>) {
                 a,
                 "typed",
                 hidden,
-                json!({"text": super::inputlog::summary(&text)}),
+                || json!({"text": super::inputlog::summary(&text)}),
             );
         }
         let Some(t) = st.tabs.get_mut(a) else {

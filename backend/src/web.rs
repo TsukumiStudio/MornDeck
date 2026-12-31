@@ -194,13 +194,18 @@ impl Chats {
                 .lines()
                 .map(str::to_string)
                 .collect();
-            let tail = keep[keep.len() / 2..].join("\n") + "\n";
+            // 古い版で残した行も、詰め直すときに伏せる。
+            let tail: String = keep[keep.len() / 2..]
+                .iter()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .map(|value| format!("{}\n", crate::server::mask_json(&value)))
+                .collect();
             let _ = std::fs::write(&p, tail);
         }
         if let Ok(mut f) =
             sys::private(std::fs::OpenOptions::new().create(true).append(true)).open(&p)
         {
-            let _ = writeln!(f, "{msg}");
+            let _ = writeln!(f, "{}", crate::server::mask_json(msg));
         }
     }
     /// エージェントの返事を残す。同じ seq は 1 回だけ (subscribe と get_answer の両方から届く)
@@ -1276,6 +1281,53 @@ mod tests {
         assert_eq!(m[0]["source"], "api");
         assert_eq!(m[3]["source"], "terminal");
         assert_eq!(m[4]["question"], "Bash: ls");
+    }
+
+    #[test]
+    fn chat_masks_saved_copy_without_changing_history_deduplication() {
+        let d = tmp("private-chats");
+        let c = Chats::new(d.join("chats"));
+        let tab = "k3x9q2ab";
+        let text = "password: sample\nKeep this.";
+        let msg = json!({"time":100.0,"source":"app","role":"user","kind":"send","text":text,
+                         "extra":{"token":"short"},"session":"abcd1234-ef56-7890-abcd-0123456789ab"});
+        c.append(tab, &msg);
+        let event = json!({"tab":{"id":tab,"updated_at":200.0},"seq":1,"answer":"Bearer sample"});
+        c.record_answer(&event);
+        Chats::new(d.join("chats")).record_answer(&event);
+        let own = c.read(tab);
+        std::fs::remove_dir_all(d).unwrap();
+        assert_eq!(own.len(), 2);
+        assert_eq!(own[0]["text"], "password: ***\nKeep this.");
+        assert_eq!(own[0]["extra"]["token"], "***");
+        assert_eq!(own[0]["session"], msg["session"]);
+        assert_eq!(own[1]["text"], "Bearer ***");
+        assert_eq!(own[1]["seq"], 1);
+        assert_eq!(msg["text"], text);
+        assert_eq!(event["answer"], "Bearer sample");
+        assert_eq!(merge_history(own.clone(), &[]), own);
+        let inputs = [json!({"time":100.4,"kind":"send","text":"password: *** Keep this."})];
+        assert_eq!(merge_history(own.clone(), &inputs), own);
+    }
+
+    #[test]
+    fn chat_compaction_masks_the_old_rows_it_rewrites() {
+        let dir = tmp("chat-compact");
+        let c = Chats::new(dir.clone());
+        let tab = "k3x9q2ab";
+        let old = json!({"seq":17,"text":"password: old"});
+        let filler = json!({"text":"あ".repeat(MAX_CHAT_FILE as usize / 3 + 1)});
+        std::fs::write(c.path(tab).unwrap(), format!("{filler}\n{old}\n")).unwrap();
+        c.append(tab, &json!({"seq":18,"text":"new"}));
+        let saved = c.read(tab);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(
+            saved,
+            [
+                json!({"seq":17,"text":"password: ***"}),
+                json!({"seq":18,"text":"new"})
+            ]
+        );
     }
 
     #[test]

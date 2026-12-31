@@ -20,6 +20,90 @@ pub(super) struct LineBuf {
     paste: bool,
     /// この行を打っている間に、端末が入力を表示しない状態だった
     hidden: bool,
+    #[cfg(any(windows, test))]
+    echo: Echo,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Default)]
+enum Echo {
+    #[default]
+    Idle,
+    Started(EchoFrame),
+    Uncertain,
+}
+
+#[cfg(any(windows, test))]
+struct EchoFrame {
+    pos: Point,
+    rows: usize,
+    alt_screen: bool,
+    cells: Vec<char>,
+}
+
+#[cfg(any(windows, test))]
+impl EchoFrame {
+    fn from_term(term: &Term<Listener>) -> Option<Self> {
+        let grid = term.grid();
+        let pos = grid.cursor.point;
+        let mode = term.mode();
+        if grid.display_offset() != 0
+            || grid.cursor.input_needs_wrap
+            || !mode.contains(TermMode::SHOW_CURSOR)
+        {
+            return None;
+        }
+        let cells = (0..grid.columns())
+            .map(|col| {
+                let cell = &grid[Point::new(pos.line, Column(col))];
+                if cell
+                    .flags
+                    .intersects(Flags::HIDDEN | Flags::LEADING_WIDE_CHAR_SPACER)
+                    || cell.zerowidth().is_some()
+                    || cell.fg == cell.bg
+                {
+                    '\x01'
+                } else if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                    '\0'
+                } else {
+                    cell.c
+                }
+            })
+            .collect();
+        Some(Self {
+            pos,
+            rows: grid.screen_lines(),
+            alt_screen: mode.contains(TermMode::ALT_SCREEN),
+            cells,
+        })
+    }
+}
+
+/// カーソル位置から空きセルに新しく描かれた文字だけを、Enter を送る前に照合する。
+/// 同じ文字が前からあった場合や、別の欄・折り返し・マスク表示・遅れて届く出力は根拠にしない。
+#[cfg(any(windows, test))]
+fn confirms_echo(text: &str, before: &EchoFrame, after: &EchoFrame) -> bool {
+    let (start, end) = (before.pos.column.0, after.pos.column.0);
+    if before.pos.line != after.pos.line
+        || before.rows != after.rows
+        || before.alt_screen != after.alt_screen
+        || before.cells.len() != after.cells.len()
+        || !(start < end && end < before.cells.len())
+        || text.trim().is_empty()
+        || text
+            .chars()
+            .all(|c| matches!(c, ' ' | '*' | '•' | '●' | '＊'))
+    {
+        return false;
+    }
+    let shown = after.cells[start..end]
+        .iter()
+        .copied()
+        .filter(|c| *c != '\0');
+    before.cells[start..end].iter().all(|c| *c == ' ')
+        && before.cells[..start] == after.cells[..start]
+        && before.cells[end..] == after.cells[end..]
+        && shown.eq(text.chars())
 }
 
 #[derive(Default)]
@@ -33,6 +117,61 @@ enum Seq {
 }
 
 impl LineBuf {
+    /// 記録設定の切り替えで、打ちかけの本文を引き継がない。
+    pub(super) fn discard_text(&mut self) {
+        self.text.clear();
+        #[cfg(any(windows, test))]
+        self.invalidate_echo();
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn invalidate_echo(&mut self) {
+        self.echo = Echo::Uncertain;
+    }
+
+    #[cfg(windows)]
+    pub(super) fn invalidate_echo_if_started(&mut self) {
+        if matches!(self.echo, Echo::Started(_)) {
+            self.invalidate_echo();
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    pub(super) fn feed_windows(
+        &mut self,
+        bytes: &[u8],
+        term: &Term<Listener>,
+        enabled: bool,
+    ) -> Vec<(String, bool)> {
+        let enter =
+            matches!(bytes, [b'\r' | b'\n']) && !self.paste && matches!(self.esc, Seq::None);
+        let visible = if enter {
+            match std::mem::take(&mut self.echo) {
+                Echo::Started(before) if enabled => {
+                    std::str::from_utf8(&self.text).is_ok_and(|text| {
+                        EchoFrame::from_term(term)
+                            .is_some_and(|after| confirms_echo(text, &before, &after))
+                    })
+                }
+                _ => false,
+            }
+        } else {
+            let printable = !bytes.is_empty()
+                && std::str::from_utf8(bytes).is_ok_and(|s| s.chars().all(|c| !c.is_control()));
+            if !enabled || !printable || self.text.len() + bytes.len() > 16 << 10 {
+                self.invalidate_echo();
+            } else if matches!(self.echo, Echo::Idle) {
+                self.echo = EchoFrame::from_term(term).map_or(Echo::Uncertain, Echo::Started);
+            }
+            false
+        };
+        let mut lines = self.feed(bytes, false);
+        for (_, hidden) in &mut lines {
+            *hidden = !visible;
+        }
+        lines
+    }
+
     pub(super) fn clear(&mut self) {
         self.text.clear();
         self.hidden = false;
@@ -174,7 +313,8 @@ pub(super) fn no_echo(t: &Tab) -> bool {
 }
 #[cfg(not(unix))]
 pub(super) fn no_echo(_t: &Tab) -> bool {
-    false
+    // API の入力は表示を照合していない。Windows では種類だけを残す。
+    true
 }
 
 /// 秘密っぽい値を *** にする: URL のクエリと user:pass@、Bearer / Basic の後、token= / password: などの値、
@@ -268,6 +408,74 @@ pub(crate) fn mask_text(s: &str) -> String {
     out
 }
 
+/// 保存用の値を作る。構造化された秘密の値は、短い値や配列・オブジェクトでも丸ごと伏せる。
+pub(crate) fn mask_json(v: &Value) -> Value {
+    mask_json_with(v, |_, s| mask_text(s))
+}
+
+pub(super) fn mask_json_with(v: &Value, text: impl Fn(&str, &str) -> String + Copy) -> Value {
+    fn visit(v: &Value, key: &str, text: impl Fn(&str, &str) -> String + Copy) -> Value {
+        match v {
+            Value::String(s) if log_identifier(key, s) => v.clone(),
+            Value::String(s) => Value::String(text(key, s)),
+            Value::Array(a) => Value::Array(a.iter().map(|x| visit(x, key, text)).collect()),
+            Value::Object(o) => Value::Object(
+                o.iter()
+                    .map(|(k, x)| {
+                        let lower = k.to_ascii_lowercase();
+                        let value = if lower == "headers" {
+                            match x {
+                                Value::Object(h) => Value::Object(
+                                    h.keys()
+                                        .map(|key| (key.clone(), json!("<hidden>")))
+                                        .collect(),
+                                ),
+                                _ => json!("<hidden>"),
+                            }
+                        } else if secret_key(&lower) {
+                            json!("***")
+                        } else {
+                            visit(x, &lower, text)
+                        };
+                        (k.clone(), value)
+                    })
+                    .collect(),
+            ),
+            _ => v.clone(),
+        }
+    }
+    visit(v, "", text)
+}
+
+/// 照合に使う既知の ID は、長いという理由だけでは伏せない。
+fn log_identifier(key: &str, value: &str) -> bool {
+    matches!(
+        key,
+        "id" | "tab"
+            | "tab_id"
+            | "tabid"
+            | "session"
+            | "session_id"
+            | "sessionid"
+            | "event_id"
+            | "eventid"
+            | "request_id"
+            | "requestid"
+            | "message_id"
+            | "messageid"
+            | "tool_use_id"
+            | "tooluseid"
+            | "parent_tool_use_id"
+            | "parenttooluseid"
+            | "uuid"
+            | "parentuuid"
+    ) && value.len() <= 300
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && !known_secret(value)
+}
+
 fn mask_word(w: &str) -> String {
     if let Some(p) = w.find("://") {
         return mask_url(w, p);
@@ -342,8 +550,7 @@ fn secret_key(key: &str) -> bool {
         || k == "pass"
 }
 
-/// トークンらしい語: 既知の頭で始まる 16 文字以上、または英字と数字が混ざった 24 文字以上の塊 (/ や . の無いもの)
-fn looks_secret(w: &str) -> bool {
+fn known_secret(w: &str) -> bool {
     const PREFIX: [&str; 13] = [
         "sk-",
         "ghp_",
@@ -359,14 +566,17 @@ fn looks_secret(w: &str) -> bool {
         "AIza",
         "eyJ",
     ];
-    if w.len() >= 16 && PREFIX.iter().any(|p| w.starts_with(p)) {
-        return true;
-    }
-    w.len() >= 24
-        && w.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_+=".contains(c))
-        && w.chars().any(|c| c.is_ascii_digit())
-        && w.chars().any(|c| c.is_ascii_alphabetic())
+    w.len() >= 16 && PREFIX.iter().any(|p| w.starts_with(p))
+}
+
+/// トークンらしい語: 既知の頭で始まる 16 文字以上、または英字と数字が混ざった 24 文字以上の塊 (/ や . の無いもの)
+fn looks_secret(w: &str) -> bool {
+    known_secret(w)
+        || (w.len() >= 24
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_+=".contains(c))
+            && w.chars().any(|c| c.is_ascii_digit())
+            && w.chars().any(|c| c.is_ascii_alphabetic()))
 }
 
 /// 1 行の要約: 改行と空白を 1 つにまとめ、伏せてから MAX_CHARS で切る
@@ -501,8 +711,18 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// 最後に古いファイルを消した日 (日本時間の日数)。日が変わったら消し直す
-static PRUNED_DAY: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(i64::MIN);
+/// 日本時間の日数。入力を記録しない日も、サーバーが動いていれば期限切れを消す。
+pub(super) fn day(now: i64) -> i64 {
+    (now + OFFSET).div_euclid(86_400)
+}
+
+pub(super) fn prune_new_day(sock: &str, now: i64, last_day: &mut i64) {
+    let today = day(now);
+    if today != *last_day {
+        prune(sock, now);
+        *last_day = today;
+    }
+}
 
 /// KEEP_DAYS より古い日のファイルを消す
 pub(super) fn prune(sock: &str, now: i64) {
@@ -519,7 +739,17 @@ pub(super) fn prune(sock: &str, now: i64) {
 }
 
 /// 1 件書く。kind は typed / send / choose / press_keys。hidden なら中身 (text・question・choice) は残さない
-pub(super) fn record(st: &State, i: usize, kind: &str, hidden: bool, fields: Value) {
+pub(super) fn record(
+    st: &State,
+    i: usize,
+    kind: &str,
+    hidden: bool,
+    fields: impl FnOnce() -> Value,
+) {
+    if !st.alerts.input_log || st.sock.is_empty() {
+        return;
+    }
+    let fields = if hidden { Value::Null } else { fields() };
     // 同じミリ秒に続いた入力も time が重ならないよう、前より 1ms は進める (list_inputs の since で続きを取りこぼさない)
     let now = now_ms();
     let prev = LAST_MS.fetch_max(now, std::sync::atomic::Ordering::Relaxed);
@@ -535,7 +765,7 @@ pub(super) fn record(st: &State, i: usize, kind: &str, hidden: bool, fields: Val
 static LAST_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 pub(super) fn record_at(st: &State, i: usize, kind: &str, hidden: bool, fields: Value, ms: i64) {
-    if st.sock.is_empty() {
+    if !st.alerts.input_log || st.sock.is_empty() {
         return;
     }
     let t = &st.tabs[i];
@@ -553,10 +783,6 @@ pub(super) fn record_at(st: &State, i: usize, kind: &str, hidden: bool, fields: 
         }
     }
     let d = dir(&st.sock);
-    let day = (secs + OFFSET).div_euclid(86_400);
-    if PRUNED_DAY.swap(day, std::sync::atomic::Ordering::Relaxed) != day {
-        prune(&st.sock, secs);
-    }
     if std::fs::create_dir_all(&d).is_err() {
         return;
     }
@@ -675,6 +901,56 @@ mod t {
         assert_eq!(
             b.feed("あい\x7f\r".as_bytes(), false),
             vec![("あ".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn windows_logs_only_new_echo_at_the_original_cursor() {
+        let mut term = Term::new(
+            alacritty_terminal::term::Config::default(),
+            &TermSize::new(10, 3),
+            Listener(std::sync::mpsc::channel().0),
+        );
+        let mut parser = Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new();
+        for (input, drawn, hidden) in [
+            ("hello", "hello", false),
+            ("あい", "あい", false),
+            ("sample", "", true), // 応答なし・Enter に間に合わない出力
+            ("sample", "******", true),
+            ("******", "******", true),
+            ("hello1234", "hello1234", true), // 折り返し
+            ("ok", "o", true),
+            ("ok", "\x1b[2;3Hok", true),      // エージェントの別の欄
+            ("ok", "\x1b[8mok\x1b[0m", true), // SGR conceal
+        ] {
+            parser.advance(&mut term, b"\x1b[2J\x1b[H> ");
+            let mut b = LineBuf::default();
+            assert!(b.feed_windows(input.as_bytes(), &term, true).is_empty());
+            parser.advance(&mut term, drawn.as_bytes());
+            assert_eq!(
+                b.feed_windows(b"\r", &term, true),
+                vec![(input.into(), hidden)]
+            );
+        }
+        let mut b = LineBuf::default();
+        parser.advance(&mut term, b"\x1b[2J\x1b[Hseen\x1b[H");
+        b.feed_windows(b"seen", &term, true);
+        parser.advance(&mut term, b"\x1b[5G");
+        assert_eq!(
+            b.feed_windows(b"\r", &term, true),
+            vec![("seen".into(), true)]
+        );
+        // まとめて届く Enter・編集・非対応の制御列は、同じ文字が後で見えても残さない
+        assert_eq!(
+            b.feed_windows(b"seen\r", &term, true),
+            vec![("seen".into(), true)]
+        );
+        parser.advance(&mut term, b"\x1b[2J\x1b[H> ");
+        b.feed_windows(b"old\x15ok", &term, true);
+        parser.advance(&mut term, b"ok");
+        assert_eq!(
+            b.feed_windows(b"\r", &term, true),
+            vec![("ok".into(), true)]
         );
     }
 
